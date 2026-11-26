@@ -1,0 +1,40 @@
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db
+
+# --- STM32CubeIDE / Eclipse ---
+.metadata/
+Debug/
+Release/
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.launch
+.mxproject
+.osx.project
+
+# --- ESP-IDF ---
+firmware/esp32/build/
+firmware/esp32/managed_components/
+sdkconfig.old
+
+# --- MATLAB / Simulink / Embedded Coder (cache temporanee) ---
+slprj/
+*.slxc
+*.asv
+*.mex*
+*.autosave
+
+# --- Doxygen (output generato, rigenerabile da Doxyfile) ---
+docs/doxygen/html/
+docs/doxygen/latex/
+
+# --- IDE / Editor vari ---
+.vscode/
+*.swp
