@@ -57,6 +57,10 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define SONAR_FRONT_ECHO_Pin GPIO_PIN_8
+#define SONAR_FRONT_ECHO_GPIO_Port GPIOA
+#define SONAR_FRONT_TRIG_Pin GPIO_PIN_9
+#define SONAR_FRONT_TRIG_GPIO_Port GPIOA
 
 /* USER CODE BEGIN Private defines */
 

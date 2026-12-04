@@ -38,3 +38,5 @@ docs/doxygen/latex/
 # --- IDE / Editor vari ---
 .vscode/
 *.swp
+
+language.settings.xml
