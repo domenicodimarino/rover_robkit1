@@ -32,7 +32,12 @@
 
 /* USER CODE END 1 */
 
-/** Configure pins
+/** Configure pins as
+        * Analog
+        * Input
+        * Output
+        * EVENT_OUT
+        * EXTI
 */
 void MX_GPIO_Init(void)
 {
@@ -40,17 +45,32 @@ void MX_GPIO_Init(void)
   GPIO_InitTypeDef GPIO_InitStruct = {0};
 
   /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(SONAR_FRONT_TRIG_GPIO_Port, SONAR_FRONT_TRIG_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, SONAR_FRONT_TRIG_Pin|SONAR_LEFT_TRIG_Pin|SONAR_RIGHT_TRIG_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : SONAR_FRONT_TRIG_Pin */
-  GPIO_InitStruct.Pin = SONAR_FRONT_TRIG_Pin;
+  /*Configure GPIO pins : BTN_ESTOP_Pin BTN_STOP_Pin */
+  GPIO_InitStruct.Pin = BTN_ESTOP_Pin|BTN_STOP_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : SONAR_FRONT_TRIG_Pin SONAR_LEFT_TRIG_Pin SONAR_RIGHT_TRIG_Pin */
+  GPIO_InitStruct.Pin = SONAR_FRONT_TRIG_Pin|SONAR_LEFT_TRIG_Pin|SONAR_RIGHT_TRIG_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(SONAR_FRONT_TRIG_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI1_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI1_IRQn);
+
+  HAL_NVIC_SetPriority(EXTI2_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI2_IRQn);
 
 }
 
