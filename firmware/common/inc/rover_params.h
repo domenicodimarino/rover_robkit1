@@ -25,6 +25,7 @@
  * 2. SONAR E RILEVAMENTO OSTACOLI (REQ-OBB-09..14)
  * ========================================================================= */
 #define SONAR_TRIG_PULSE_US         (12U)      /**< Impulso trigger minimo >= 10 us */
+#define SONAR_SOUND_SPEED_MS        (343U)     /**< Velocita del suono a 20 C [m/s] */
 #define SONAR_SLOT_PERIOD_MS        (40U)      /**< Periodo slot sequenza F-L-F-R [ms] */
 #define SONAR_ECHO_TIMEOUT_US       (25000U)   /**< Timeout eco (~4,2 m) [us] */
 #define SONAR_MIN_VALID_MM          (20U)      /**< Portata minima valida [mm] */
@@ -60,6 +61,7 @@
 
 /** Temperatura interna da sensore TMP36 espressa in decimi di grado Celsius
  *  (es. 500 = 50,0 C). Parametri formali per Guasto 9 (REQ-OBB-18). */
+#define TMP36_OFFSET_MV             (500)      /**< Tensione TMP36 a 0,0 C [mV] (10 mV/C) */
 #define TEMP_ALARM_THRESHOLD_DC     (500)      /**< Soglia allarme termico: 50,0 C */
 #define TEMP_ALARM_HYST_DC          (30)       /**< Isteresi di rientro: 3,0 C (rientro a 47,0 C) */
 #define TEMP_ALARM_HOLD_MS          (3000U)    /**< Durata continua richiesta per allarme [ms] */
