@@ -18,9 +18,10 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
-#define APP_HEARTBEAT_MS    (1000U)
+#define APP_HEARTBEAT_MS    (1000U) /**< Periodo di attesa del loop principale [ms] */
 
-static const char *TAG = "ESP32_BRIDGE";
+/** @brief Prototipo entry point richiesto dal runtime ESP-IDF (MISRA Rule 8.4). */
+void app_main(void);
 
 /**
  * @brief Configura i GPIO di uscita della scheda (LED RGB e sonda WCET).
@@ -63,6 +64,8 @@ static void board_led_set_rgb(bool red, bool green, bool blue)
  */
 void app_main(void)
 {
+    static const char *const TAG = "ESP32_BRIDGE";
+
     board_gpio_init();
     board_led_set_rgb(false, false, true);
 
