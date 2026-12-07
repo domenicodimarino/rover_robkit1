@@ -1,5 +1,5 @@
 Codice generato automaticamente - NON modificare a mano.
 Modello sorgente: models/matlab_stateflow/g4_safety_demo.slx
 Script generatore: models/matlab_stateflow/build_g4_safety_demo.m
-Toolchain: MATLAB/Simulink 2025a + Stateflow Truth Table + Embedded Coder (ert.tlc)
+Toolchain: MATLAB/Simulink 2025a + Stateflow Chart + Embedded Coder (ert.tlc)
 Target: ARM Cortex-M4 (STM32G474RE), aritmetica intera pura (PurelyIntegerCode=on)

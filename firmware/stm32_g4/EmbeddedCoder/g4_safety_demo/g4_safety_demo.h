@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.1 (R2025a) 21-Nov-2024
- * C/C++ source code generated on : Sat Dec  5 16:38:13 2026
+ * C/C++ source code generated on : Mon Dec  7 09:34:01 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -37,7 +37,8 @@
 
 /* Block states (default storage) for system '<Root>' */
 typedef struct {
-  uint8_T prev_mode;                   /* '<Root>/G4_Safety_Table' */
+  uint8_T is_active_c3_g4_safety_demo; /* '<Root>/G4_Safety_Chart' */
+  uint8_T is_c3_g4_safety_demo;        /* '<Root>/G4_Safety_Chart' */
 } DW_g4_safety_demo_T;
 
 /* External inputs (root inport signals with default storage) */
@@ -90,7 +91,7 @@ extern RT_MODEL_g4_safety_demo_T *const g4_safety_demo_M;
  * Here is the system hierarchy for this model
  *
  * '<Root>' : 'g4_safety_demo'
- * '<S1>'   : 'g4_safety_demo/G4_Safety_Table'
+ * '<S1>'   : 'g4_safety_demo/G4_Safety_Chart'
  */
 #endif                                 /* g4_safety_demo_h_ */
 

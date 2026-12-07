@@ -1,8 +1,8 @@
 %% build_g4_safety_demo.m
 % @file    build_g4_safety_demo.m
 % @author  Giovanni Adinolfi (P2 - STM32G4)
-% @brief   Genera il modello di prova Stateflow a tabelle (int16/int32)
-%          e il codice C tramite Embedded Coder (T02).
+% @brief   Genera il modello di prova Stateflow a grafico in aritmetica intera
+%          (int16/int32) e il codice C tramite Embedded Coder (T02).
 %
 % SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -56,9 +56,9 @@ function build_g4_safety_demo()
         'CombineOutputUpdateFcns', 'on', ...
         'ERTCustomFileBanners', 'on');
 
-    % Aggiunta blocco Stateflow Truth Table (diversita G4 a tabelle)
-    chartBlock = [modelName '/G4_Safety_Table'];
-    add_block('sflib/Truth Table', chartBlock, ...
+    % Aggiunta blocco Stateflow Chart a grafico
+    chartBlock = [modelName '/G4_Safety_Chart'];
+    add_block('sflib/Chart', chartBlock, ...
               'Position', [240 80 460 280]);
 
     % Ingressi e uscite in tipi interi nativi (uint16 / int16 / uint8)
@@ -84,64 +84,93 @@ function build_g4_safety_demo()
         set_param(blk, 'OutDataTypeStr', outSpecs{i, 2}, 'PortDimensions', '1');
     end
 
-    % Configurazione Truth Table Stateflow in aritmetica intera pura
+    % Configurazione Stateflow Chart in linguaggio C intero puro
     rt = sfroot();
     m  = rt.find('-isa', 'Simulink.BlockDiagram', 'Name', modelName);
-    ch = m.find('-isa', 'Stateflow.TruthTableChart', 'Path', chartBlock);
-
-    % Rimuove le porte di default ('u', 'y') create dal blocco libreria
-    existingData = ch.find('-isa', 'Stateflow.Data');
-    for k = 1:numel(existingData)
-        delete(existingData(k));
-    end
+    ch = m.find('-isa', 'Stateflow.Chart', 'Path', chartBlock);
+    ch.ActionLanguage = 'C';
 
     for i = 1:size(inSpecs, 1)
         d = Stateflow.Data(ch);
-        d.Name     = inSpecs{i, 1};
-        d.Scope    = 'Input';
-        d.DataType = inSpecs{i, 2};
+        d.Name             = inSpecs{i, 1};
+        d.Scope            = 'Input';
+        d.DataType         = inSpecs{i, 2};
         d.Props.Array.Size = '1';
     end
     for i = 1:size(outSpecs, 1)
         d = Stateflow.Data(ch);
-        d.Name     = outSpecs{i, 1};
-        d.Scope    = 'Output';
-        d.DataType = outSpecs{i, 2};
+        d.Name             = outSpecs{i, 1};
+        d.Scope            = 'Output';
+        d.DataType         = outSpecs{i, 2};
         d.Props.Array.Size = '1';
     end
 
-    % Stato persistente interno per isteresi (1=NORMAL, 2=DEGRADED, 3=ESTOP)
-    dPrev = Stateflow.Data(ch);
-    dPrev.Name               = 'prev_mode';
-    dPrev.Scope              = 'Local';
-    dPrev.DataType           = 'uint8';
-    dPrev.Props.InitialValue = '1';
+    % Stati grafici (valori coerenti con rover_params.h)
+    % sys_mode: 1=NORMAL, 2=DEGRADED, 3=ESTOP
+    sNormal = Stateflow.State(ch);
+    sNormal.Position    = [60 80 210 110];
+    sNormal.LabelString = sprintf('NORMAL\nentry:\nsys_mode = 1;\nvel_limit_mms = 500;');
 
-    % Tabella condizioni (valori coerenti con rover_params.h, zero double)
-    ch.ConditionTable = {
-        'Pulsante E-Stop premuto',       'estop_btn ~= uint8(0)',                                   'T', '-', '-', '-', '-', '-';
-        'Ostacolo emergenza < 750 mm',   'dist_front_mm < uint16(750)',                             '-', 'T', '-', '-', '-', '-';
-        'Ostacolo rientrato >= 850 mm',  'dist_front_mm >= uint16(850)',                            '-', '-', 'F', '-', '-', '-';
-        'Allarme temp o batteria',       'temp_dc >= int16(500) || batt_mv <= uint16(6900)',        '-', '-', '-', 'T', '-', '-';
-        'Rientro isteresi temp e batt',  'temp_dc <= int16(470) && batt_mv >= uint16(7200)',        '-', '-', '-', '-', 'F', '-';
-        'Stato precedente ESTOP',        'prev_mode == uint8(3)',                                   '-', '-', 'T', '-', '-', '-';
-        'Stato precedente DEGRADED',     'prev_mode == uint8(2)',                                   '-', '-', '-', '-', 'T', '-';
-        'Azioni',                        '',                                                        '3', '3', '3', '2', '2', '1';
-    };
+    sDegraded = Stateflow.State(ch);
+    sDegraded.Position    = [470 80 210 110];
+    sDegraded.LabelString = sprintf('DEGRADED\nentry:\nsys_mode = 2;\nvel_limit_mms = 250;');
 
-    % Tabella azioni (solo interi nativi)
-    ch.ActionTable = {
-        'Modalita NORMAL (500 mm/s)',    sprintf('prev_mode = uint8(1);\nsys_mode = uint8(1);\nvel_limit_mms = int16(500);');
-        'Modalita DEGRADED (250 mm/s)',  sprintf('prev_mode = uint8(2);\nsys_mode = uint8(2);\nvel_limit_mms = int16(250);');
-        'Modalita ESTOP (0 mm/s)',       sprintf('prev_mode = uint8(3);\nsys_mode = uint8(3);\nvel_limit_mms = int16(0);');
-    };
+    sEstop = Stateflow.State(ch);
+    sEstop.Position    = [265 320 210 110];
+    sEstop.LabelString = sprintf('ESTOP\nentry:\nsys_mode = 3;\nvel_limit_mms = 0;');
 
-    % Collegamento porte
+    % Transizione di default -> NORMAL
+    tDef = Stateflow.Transition(ch);
+    tDef.Destination        = sNormal;
+    tDef.DestinationOClock  = 0;
+    tDef.SourceEndpoint     = [165 40];
+    tDef.MidPoint           = [165 60];
+
+    % Transizioni da NORMAL (priorita 1: ESTOP, priorita 2: DEGRADED)
+    tN2E = Stateflow.Transition(ch);
+    tN2E.Source         = sNormal;
+    tN2E.Destination    = sEstop;
+    tN2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750]';
+    tN2E.ExecutionOrder = 1;
+
+    tN2D = Stateflow.Transition(ch);
+    tN2D.Source         = sNormal;
+    tN2D.Destination    = sDegraded;
+    tN2D.LabelString    = '[temp_dc >= 500 || batt_mv <= 6900]';
+    tN2D.ExecutionOrder = 2;
+
+    % Transizioni da DEGRADED (priorita 1: ESTOP, priorita 2: NORMAL con isteresi)
+    tD2E = Stateflow.Transition(ch);
+    tD2E.Source         = sDegraded;
+    tD2E.Destination    = sEstop;
+    tD2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750]';
+    tD2E.ExecutionOrder = 1;
+
+    tD2N = Stateflow.Transition(ch);
+    tD2N.Source         = sDegraded;
+    tD2N.Destination    = sNormal;
+    tD2N.LabelString    = '[temp_dc <= 470 && batt_mv >= 7200]';
+    tD2N.ExecutionOrder = 2;
+
+    % Transizioni da ESTOP (rientro solo con estop_btn == 0 e dist >= 850 mm)
+    tE2D = Stateflow.Transition(ch);
+    tE2D.Source         = sEstop;
+    tE2D.Destination    = sDegraded;
+    tE2D.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && (temp_dc >= 500 || batt_mv <= 6900)]';
+    tE2D.ExecutionOrder = 1;
+
+    tE2N = Stateflow.Transition(ch);
+    tE2N.Source         = sEstop;
+    tE2N.Destination    = sNormal;
+    tE2N.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && temp_dc < 500 && batt_mv > 6900]';
+    tE2N.ExecutionOrder = 2;
+
+    % Collegamento porte Simulink
     for i = 1:size(inSpecs, 1)
-        add_line(modelName, [inSpecs{i, 1} '/1'], ['G4_Safety_Table/' num2str(i)], 'autorouting', 'on');
+        add_line(modelName, [inSpecs{i, 1} '/1'], ['G4_Safety_Chart/' num2str(i)], 'autorouting', 'on');
     end
     for i = 1:size(outSpecs, 1)
-        add_line(modelName, ['G4_Safety_Table/' num2str(i)], [outSpecs{i, 1} '/1'], 'autorouting', 'on');
+        add_line(modelName, ['G4_Safety_Chart/' num2str(i)], [outSpecs{i, 1} '/1'], 'autorouting', 'on');
     end
 
     % Salvataggio modello nel repository
@@ -172,7 +201,7 @@ function build_g4_safety_demo()
     fprintf(fid, 'Codice generato automaticamente - NON modificare a mano.\n');
     fprintf(fid, 'Modello sorgente: models/matlab_stateflow/%s.slx\n', modelName);
     fprintf(fid, 'Script generatore: models/matlab_stateflow/build_g4_safety_demo.m\n');
-    fprintf(fid, 'Toolchain: MATLAB/Simulink %s + Stateflow Truth Table + Embedded Coder (ert.tlc)\n', version('-release'));
+    fprintf(fid, 'Toolchain: MATLAB/Simulink %s + Stateflow Chart + Embedded Coder (ert.tlc)\n', version('-release'));
     fprintf(fid, 'Target: ARM Cortex-M4 (STM32G474RE), aritmetica intera pura (PurelyIntegerCode=on)\n');
     fclose(fid);
 
