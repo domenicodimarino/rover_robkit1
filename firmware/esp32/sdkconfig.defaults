@@ -1,4 +1,4 @@
-# Mini Rover STEVAL-ROBKIT1 - Configurazione base ESP-IDF (T05)
+# Mini Rover STEVAL-ROBKIT1 - Configurazione base ESP-IDF (T05 / T10 RTSA)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Target hardware
@@ -7,8 +7,11 @@ CONFIG_IDF_TARGET="esp32s3"
 # Tick FreeRTOS 1000Hz (1ms). Per pacing CAN 4ms e timeout 150/200ms
 CONFIG_FREERTOS_HZ=1000
 
-# Statistiche runtime FreeRTOS per misure WCET
+# Statistiche runtime FreeRTOS e allocazione statica per misure WCET (T10)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_SUPPORT_STATIC_ALLOCATION=y
 
 # Watchdog tasks
 CONFIG_ESP_TASK_WDT_EN=y
