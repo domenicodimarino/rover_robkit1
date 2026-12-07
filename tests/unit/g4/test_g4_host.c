@@ -55,10 +55,15 @@ static void test_rover_params_invariants(void)
     ASSERT_TRUE(OBSTACLE_BRAKE_TARGET_MM < OBSTACLE_BRAKE_START_MM);
     ASSERT_TRUE(OBSTACLE_MOVING_MIN_MM < OBSTACLE_MOVING_MAX_MM);
     ASSERT_TRUE(OBSTACLE_DETECT_MAX_MM >= 3000U);
-    ASSERT_TRUE(VEL_MAX_DEGRADED_MMS < VEL_MAX_NOMINAL_MMS);
-    ASSERT_TRUE(VEL_MAX_DEGRADED_MMS >= VEL_MIN_CTRL_MMS);
-    ASSERT_TRUE(TEMP_ALARM_HYST_DC > 0);
-    ASSERT_TRUE(TEMP_ALARM_HYST_DC < TEMP_ALARM_THRESHOLD_DC);
+    ASSERT_TRUE(MOVING_OBS_WIN_MIN_MS == SONAR_CYCLE_PERIOD_MS);
+    ASSERT_TRUE(VEL_DEGRADED_L2_MMS < VEL_DEGRADED_L1_MMS);
+    ASSERT_TRUE(VEL_DEGRADED_L1_MMS < VEL_MAX_NOMINAL_MMS);
+    ASSERT_TRUE(TEMP_WARN_THRESHOLD_DC < TEMP_STOP_THRESHOLD_DC);
+    ASSERT_TRUE(TEMP_HYST_DC > 0);
+    ASSERT_TRUE(BATT_STOP_THRESHOLD_MV < BATT_WARN_THRESHOLD_MV);
+    ASSERT_TRUE(BOARD_SILENT_DEGRADED_MS < ESP32_SWITCH_TIMEOUT_MS);
+    ASSERT_TRUE(ESP32_SWITCH_TIMEOUT_MS < ESP32_STOP_TIMEOUT_MS);
+    ASSERT_TRUE(ESP32_STOP_TIMEOUT_MS < G0_STOP_TIMEOUT_MS);
     ASSERT_TRUE(E2E_MAX_LATENCY_MS <= 250U);
 }
 
@@ -70,11 +75,17 @@ static void test_battery_conversion(void)
     /* Pacco 6x AA a 9,0 V: con partitore 33k/10k (1:4,3), V_pin = 2093 mV -> ADC ~ 2597 */
     ASSERT_NEAR_INT(9000, g4_adc_to_batt_mv(2597U), 20);
 
-    /* Soglia batteria scarica 6,9 V -> V_pin = 1605 mV -> ADC ~ 1991 */
-    ASSERT_NEAR_INT(BATT_LOW_THRESHOLD_MV, g4_adc_to_batt_mv(1991U), 20);
+    /* Pre-allarme 7,2 V -> V_pin = 1674 mV -> ADC ~ 2077 */
+    ASSERT_NEAR_INT(BATT_WARN_THRESHOLD_MV, g4_adc_to_batt_mv(2077U), 20);
 
-    /* Saturazione oltre 12 bit (4095): non deve andare in overflow */
+    /* Saturazione oltre 12 bit (4095) */
     ASSERT_EQ_INT(g4_adc_to_batt_mv(4095U), g4_adc_to_batt_mv(5000U));
+
+    /* Stima percentuale su 6x AA (6000..9000 mV) */
+    ASSERT_EQ_INT(0, g4_batt_mv_to_pct(6000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9600U));
+    ASSERT_NEAR_INT(50, g4_batt_mv_to_pct(7500U), 1);
 }
 
 static void test_tmp36_conversion(void)
@@ -85,8 +96,11 @@ static void test_tmp36_conversion(void)
     /* 25,0 C -> 750 mV -> ADC ~ 931 */
     ASSERT_NEAR_INT(250, g4_adc_to_temp_dc(931U), 5);
 
-    /* Soglia allarme 50,0 C -> 1000 mV -> ADC ~ 1241 */
-    ASSERT_NEAR_INT(TEMP_ALARM_THRESHOLD_DC, g4_adc_to_temp_dc(1241U), 5);
+    /* Pre-allarme 45,0 C -> 950 mV -> ADC ~ 1179 */
+    ASSERT_NEAR_INT(TEMP_WARN_THRESHOLD_DC, g4_adc_to_temp_dc(1179U), 5);
+
+    /* Stop critico 55,0 C -> 1050 mV -> ADC ~ 1303 */
+    ASSERT_NEAR_INT(TEMP_STOP_THRESHOLD_DC, g4_adc_to_temp_dc(1303U), 5);
 
     /* Temperatura negativa: -10,0 C -> 400 mV -> ADC ~ 496 */
     ASSERT_NEAR_INT(-100, g4_adc_to_temp_dc(496U), 5);
@@ -122,7 +136,7 @@ static void test_embedded_coder_safety_demo(void)
 {
     g4_safety_demo_initialize();
 
-    /* Condizioni nominali: NORMAL (1), 500 mm/s */
+    /* Condizioni nominali: NORMAL (1), 250 mm/s */
     g4_safety_demo_U.dist_front_mm = 2000U;
     g4_safety_demo_U.temp_dc       = 250;
     g4_safety_demo_U.batt_mv       = 8400U;
@@ -131,19 +145,36 @@ static void test_embedded_coder_safety_demo(void)
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
     ASSERT_EQ_INT(VEL_MAX_NOMINAL_MMS, g4_safety_demo_Y.vel_limit_mms);
 
-    /* Allarme termico >= 50,0 C -> DEGRADED (2), 250 mm/s */
-    g4_safety_demo_U.temp_dc = TEMP_ALARM_THRESHOLD_DC;
+    /* Pre-allarme termico >= 45,0 C -> DEGRADED L1 (2), 120 mm/s */
+    g4_safety_demo_U.temp_dc = TEMP_WARN_THRESHOLD_DC;
     g4_safety_demo_step();
     ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
-    ASSERT_EQ_INT(VEL_MAX_DEGRADED_MMS, g4_safety_demo_Y.vel_limit_mms);
+    ASSERT_EQ_INT(VEL_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
 
-    /* Isteresi termica: a 48,0 C resta DEGRADED */
-    g4_safety_demo_U.temp_dc = 480;
+    /* Isteresi termica: a 43,0 C resta DEGRADED */
+    g4_safety_demo_U.temp_dc = 430;
     g4_safety_demo_step();
     ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
 
-    /* Rientro sotto 47,0 C con batteria >= 7,2 V -> NORMAL */
-    g4_safety_demo_U.temp_dc = TEMP_ALARM_THRESHOLD_DC - TEMP_ALARM_HYST_DC;
+    /* Rientro sotto 42,0 C con batteria >= 7,5 V -> NORMAL */
+    g4_safety_demo_U.temp_dc = TEMP_WARN_THRESHOLD_DC - TEMP_HYST_DC;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
+
+    /* Temperatura critica >= 55,0 C -> ESTOP (3), 0 mm/s */
+    g4_safety_demo_U.temp_dc = TEMP_STOP_THRESHOLD_DC;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Rientro da 55 C a 46 C -> scende in DEGRADED (non NORMAL) */
+    g4_safety_demo_U.temp_dc = 460;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(VEL_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Rientro completo a 25 C -> NORMAL */
+    g4_safety_demo_U.temp_dc = 250;
     g4_safety_demo_step();
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
 

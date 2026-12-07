@@ -20,6 +20,21 @@ uint16_t g4_adc_to_batt_mv(uint16_t adc_raw)
     return (uint16_t)batt_mv;
 }
 
+uint8_t g4_batt_mv_to_pct(uint16_t batt_mv)
+{
+    uint32_t empty_mv = (uint32_t)BATT_CELL_COUNT * BATT_CELL_EMPTY_MV;
+    uint32_t full_mv  = (uint32_t)BATT_CELL_COUNT * BATT_CELL_FULL_MV;
+
+    if ((uint32_t)batt_mv <= empty_mv) {
+        return 0U;
+    }
+    if ((uint32_t)batt_mv >= full_mv) {
+        return 100U;
+    }
+    uint32_t pct = (((uint32_t)batt_mv - empty_mv) * 100U) / (full_mv - empty_mv);
+    return (uint8_t)pct;
+}
+
 int16_t g4_adc_to_temp_dc(uint16_t adc_raw)
 {
     uint32_t clamped = (adc_raw > JOY_ADC_MAX) ? JOY_ADC_MAX : (uint32_t)adc_raw;

@@ -23,6 +23,13 @@ extern "C" {
 uint16_t g4_adc_to_batt_mv(uint16_t adc_raw);
 
 /**
+ * @brief Stima la percentuale di carica residua della batteria [0..100] in interi.
+ * @param batt_mv Tensione batteria in millivolt.
+ * @return Percentuale di carica compresa tra 0 e 100.
+ */
+uint8_t g4_batt_mv_to_pct(uint16_t batt_mv);
+
+/**
  * @brief Converte una lettura grezza ADC del sensore TMP36 in decimi di grado Celsius.
  * @param adc_raw Valore ADC grezzo (0..4095).
  * @return Temperatura in decimi di grado Celsius (es. 250 = 25,0 C).

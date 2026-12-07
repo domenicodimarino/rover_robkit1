@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.1 (R2025a) 21-Nov-2024
- * C/C++ source code generated on : Mon Dec  7 09:34:01 2026
+ * C/C++ source code generated on : Mon Dec  7 10:26:17 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -57,7 +57,7 @@ void g4_safety_demo_step(void)
     g4_safety_demo_Y.sys_mode = 1U;
 
     /* Outport: '<Root>/vel_limit_mms' */
-    g4_safety_demo_Y.vel_limit_mms = 500;
+    g4_safety_demo_Y.vel_limit_mms = 250;
   } else {
     switch (g4_safety_demo_DW.is_c3_g4_safety_demo) {
      case g4_safety_demo_IN_DEGRADED:
@@ -65,9 +65,10 @@ void g4_safety_demo_step(void)
       g4_safety_demo_Y.sys_mode = 2U;
 
       /* Outport: '<Root>/vel_limit_mms' */
-      g4_safety_demo_Y.vel_limit_mms = 250;
+      g4_safety_demo_Y.vel_limit_mms = 120;
       if ((g4_safety_demo_U.estop_btn != 0) || (g4_safety_demo_U.dist_front_mm <
-           750)) {
+           750) || (g4_safety_demo_U.temp_dc >= 550) ||
+          (g4_safety_demo_U.batt_mv <= 6600)) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_ESTOP;
 
         /* Outport: '<Root>/sys_mode' */
@@ -75,15 +76,15 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 0;
-      } else if ((g4_safety_demo_U.temp_dc <= 470) && (g4_safety_demo_U.batt_mv >=
-                  7200)) {
+      } else if ((g4_safety_demo_U.temp_dc <= 420) && (g4_safety_demo_U.batt_mv >=
+                  7500)) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_NORMAL;
 
         /* Outport: '<Root>/sys_mode' */
         g4_safety_demo_Y.sys_mode = 1U;
 
         /* Outport: '<Root>/vel_limit_mms' */
-        g4_safety_demo_Y.vel_limit_mms = 500;
+        g4_safety_demo_Y.vel_limit_mms = 250;
       }
       break;
 
@@ -95,24 +96,25 @@ void g4_safety_demo_step(void)
       g4_safety_demo_Y.vel_limit_mms = 0;
       tmp = ((g4_safety_demo_U.estop_btn == 0) &&
              (g4_safety_demo_U.dist_front_mm >= 850));
-      if (tmp && ((g4_safety_demo_U.temp_dc >= 500) || (g4_safety_demo_U.batt_mv
-            <= 6900))) {
+      if (tmp && (g4_safety_demo_U.temp_dc < 520) && (g4_safety_demo_U.batt_mv >
+           6900) && ((g4_safety_demo_U.temp_dc >= 450) ||
+                     (g4_safety_demo_U.batt_mv <= 7200))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_DEGRADED;
 
         /* Outport: '<Root>/sys_mode' */
         g4_safety_demo_Y.sys_mode = 2U;
 
         /* Outport: '<Root>/vel_limit_mms' */
-        g4_safety_demo_Y.vel_limit_mms = 250;
-      } else if (tmp && (g4_safety_demo_U.temp_dc < 500) &&
-                 (g4_safety_demo_U.batt_mv > 6900)) {
+        g4_safety_demo_Y.vel_limit_mms = 120;
+      } else if (tmp && (g4_safety_demo_U.temp_dc < 450) &&
+                 (g4_safety_demo_U.batt_mv > 7200)) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_NORMAL;
 
         /* Outport: '<Root>/sys_mode' */
         g4_safety_demo_Y.sys_mode = 1U;
 
         /* Outport: '<Root>/vel_limit_mms' */
-        g4_safety_demo_Y.vel_limit_mms = 500;
+        g4_safety_demo_Y.vel_limit_mms = 250;
       }
       break;
 
@@ -122,9 +124,10 @@ void g4_safety_demo_step(void)
       g4_safety_demo_Y.sys_mode = 1U;
 
       /* Outport: '<Root>/vel_limit_mms' */
-      g4_safety_demo_Y.vel_limit_mms = 500;
+      g4_safety_demo_Y.vel_limit_mms = 250;
       if ((g4_safety_demo_U.estop_btn != 0) || (g4_safety_demo_U.dist_front_mm <
-           750)) {
+           750) || (g4_safety_demo_U.temp_dc >= 550) ||
+          (g4_safety_demo_U.batt_mv <= 6600)) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_ESTOP;
 
         /* Outport: '<Root>/sys_mode' */
@@ -132,15 +135,15 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 0;
-      } else if ((g4_safety_demo_U.temp_dc >= 500) || (g4_safety_demo_U.batt_mv <=
-                  6900)) {
+      } else if ((g4_safety_demo_U.temp_dc >= 450) || (g4_safety_demo_U.batt_mv <=
+                  7200)) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_DEGRADED;
 
         /* Outport: '<Root>/sys_mode' */
         g4_safety_demo_Y.sys_mode = 2U;
 
         /* Outport: '<Root>/vel_limit_mms' */
-        g4_safety_demo_Y.vel_limit_mms = 250;
+        g4_safety_demo_Y.vel_limit_mms = 120;
       }
       break;
     }

@@ -105,64 +105,64 @@ function build_g4_safety_demo()
         d.Props.Array.Size = '1';
     end
 
-    % Stati grafici (valori coerenti con rover_params.h)
-    % sys_mode: 1=NORMAL, 2=DEGRADED, 3=ESTOP
+    % Stati grafici (valori ufficiali da Specifiche_di_progetto.md / rover_params.h)
+    % sys_mode: 1=NORMAL (250 mm/s), 2=DEGRADED_L1 (120 mm/s), 3=ESTOP (0 mm/s)
     sNormal = Stateflow.State(ch);
-    sNormal.Position    = [60 80 210 110];
-    sNormal.LabelString = sprintf('NORMAL\nentry:\nsys_mode = 1;\nvel_limit_mms = 500;');
+    sNormal.Position    = [60 80 220 110];
+    sNormal.LabelString = sprintf('NORMAL\nentry:\nsys_mode = 1;\nvel_limit_mms = 250;');
 
     sDegraded = Stateflow.State(ch);
-    sDegraded.Position    = [470 80 210 110];
-    sDegraded.LabelString = sprintf('DEGRADED\nentry:\nsys_mode = 2;\nvel_limit_mms = 250;');
+    sDegraded.Position    = [480 80 220 110];
+    sDegraded.LabelString = sprintf('DEGRADED\nentry:\nsys_mode = 2;\nvel_limit_mms = 120;');
 
     sEstop = Stateflow.State(ch);
-    sEstop.Position    = [265 320 210 110];
+    sEstop.Position    = [270 330 220 110];
     sEstop.LabelString = sprintf('ESTOP\nentry:\nsys_mode = 3;\nvel_limit_mms = 0;');
 
     % Transizione di default -> NORMAL
     tDef = Stateflow.Transition(ch);
     tDef.Destination        = sNormal;
     tDef.DestinationOClock  = 0;
-    tDef.SourceEndpoint     = [165 40];
-    tDef.MidPoint           = [165 60];
+    tDef.SourceEndpoint     = [170 40];
+    tDef.MidPoint           = [170 60];
 
-    % Transizioni da NORMAL (priorita 1: ESTOP, priorita 2: DEGRADED)
+    % Transizioni da NORMAL (priorita 1: ESTOP critico, priorita 2: DEGRADED L1)
     tN2E = Stateflow.Transition(ch);
     tN2E.Source         = sNormal;
     tN2E.Destination    = sEstop;
-    tN2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750]';
+    tN2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750 || temp_dc >= 550 || batt_mv <= 6600]';
     tN2E.ExecutionOrder = 1;
 
     tN2D = Stateflow.Transition(ch);
     tN2D.Source         = sNormal;
     tN2D.Destination    = sDegraded;
-    tN2D.LabelString    = '[temp_dc >= 500 || batt_mv <= 6900]';
+    tN2D.LabelString    = '[temp_dc >= 450 || batt_mv <= 7200]';
     tN2D.ExecutionOrder = 2;
 
-    % Transizioni da DEGRADED (priorita 1: ESTOP, priorita 2: NORMAL con isteresi)
+    % Transizioni da DEGRADED (priorita 1: ESTOP critico, priorita 2: NORMAL con isteresi)
     tD2E = Stateflow.Transition(ch);
     tD2E.Source         = sDegraded;
     tD2E.Destination    = sEstop;
-    tD2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750]';
+    tD2E.LabelString    = '[estop_btn != 0 || dist_front_mm < 750 || temp_dc >= 550 || batt_mv <= 6600]';
     tD2E.ExecutionOrder = 1;
 
     tD2N = Stateflow.Transition(ch);
     tD2N.Source         = sDegraded;
     tD2N.Destination    = sNormal;
-    tD2N.LabelString    = '[temp_dc <= 470 && batt_mv >= 7200]';
+    tD2N.LabelString    = '[temp_dc <= 420 && batt_mv >= 7500]';
     tD2N.ExecutionOrder = 2;
 
-    % Transizioni da ESTOP (rientro solo con estop_btn == 0 e dist >= 850 mm)
+    % Transizioni da ESTOP (rientro solo se condizioni critiche rientrate + isteresi)
     tE2D = Stateflow.Transition(ch);
     tE2D.Source         = sEstop;
     tE2D.Destination    = sDegraded;
-    tE2D.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && (temp_dc >= 500 || batt_mv <= 6900)]';
+    tE2D.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && temp_dc < 520 && batt_mv > 6900 && (temp_dc >= 450 || batt_mv <= 7200)]';
     tE2D.ExecutionOrder = 1;
 
     tE2N = Stateflow.Transition(ch);
     tE2N.Source         = sEstop;
     tE2N.Destination    = sNormal;
-    tE2N.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && temp_dc < 500 && batt_mv > 6900]';
+    tE2N.LabelString    = '[estop_btn == 0 && dist_front_mm >= 850 && temp_dc < 450 && batt_mv > 7200]';
     tE2N.ExecutionOrder = 2;
 
     % Collegamento porte Simulink
