@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'g0_filtro_test'.
  *
- * Model version                  : 1.2
+ * Model version                  : 1.3
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Wed Dec  9 18:28:52 2026
+ * C/C++ source code generated on : Wed Dec  9 19:18:39 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
