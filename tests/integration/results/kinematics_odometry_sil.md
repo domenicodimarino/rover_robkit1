@@ -1,7 +1,7 @@
 # Evidenze Validazione Cinematica Uniciclo, Odometria Midpoint e SIL (STM32G0)
 
 **Data prova:** 9 dicembre 2026  
-**Branch:** `models/t23-unicycle-odometry`  
+**Branch:** `models/unicycle-odometry`  
 **Strumenti:** MATLAB R2026b + Simulink + Embedded Coder (`ert.tlc`, `ARM Cortex-M`, `C99`, `single`) · `gcc` C99 (`-Wall -Wextra -Werror`) · `cppcheck --addon=misra` · `doxygen`
 
 ---
