@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "rover_params.h"
+#include "g4_hw_params.h"
 #include "g4_sensors_math.h"
 #include "g4_safety_demo.h"
 
@@ -50,21 +51,21 @@ static int g_tests_failed = 0;
 
 static void test_rover_params_invariants(void)
 {
-    ASSERT_TRUE(OBSTACLE_SUDDEN_MM < OBSTACLE_STOP_EMERG_MM);
-    ASSERT_TRUE(OBSTACLE_STOP_EMERG_MM < OBSTACLE_BRAKE_TARGET_MM);
-    ASSERT_TRUE(OBSTACLE_BRAKE_TARGET_MM < OBSTACLE_BRAKE_START_MM);
-    ASSERT_TRUE(OBSTACLE_MOVING_MIN_MM < OBSTACLE_MOVING_MAX_MM);
-    ASSERT_TRUE(OBSTACLE_DETECT_MAX_MM >= 3000U);
-    ASSERT_TRUE(MOVING_OBS_WIN_MIN_MS == SONAR_CYCLE_PERIOD_MS);
-    ASSERT_TRUE(VEL_DEGRADED_L2_MMS < VEL_DEGRADED_L1_MMS);
-    ASSERT_TRUE(VEL_DEGRADED_L1_MMS < VEL_MAX_NOMINAL_MMS);
-    ASSERT_TRUE(TEMP_WARN_THRESHOLD_DC < TEMP_STOP_THRESHOLD_DC);
-    ASSERT_TRUE(TEMP_HYST_DC > 0);
-    ASSERT_TRUE(BATT_STOP_THRESHOLD_MV < BATT_WARN_THRESHOLD_MV);
-    ASSERT_TRUE(BOARD_SILENT_DEGRADED_MS < ESP32_SWITCH_TIMEOUT_MS);
-    ASSERT_TRUE(ESP32_SWITCH_TIMEOUT_MS < ESP32_STOP_TIMEOUT_MS);
-    ASSERT_TRUE(ESP32_STOP_TIMEOUT_MS < G0_STOP_TIMEOUT_MS);
-    ASSERT_TRUE(E2E_MAX_LATENCY_MS <= 250U);
+    ASSERT_TRUE(ROVER_SONAR_SUDDEN_MM < ROVER_SONAR_EMERG_STOP_MM);
+    ASSERT_TRUE(ROVER_SONAR_EMERG_STOP_MM < G4_SONAR_BRAKE_TARGET_MM);
+    ASSERT_TRUE(G4_SONAR_BRAKE_TARGET_MM < ROVER_SONAR_SMOOTH_STOP_MM);
+    ASSERT_TRUE(ROVER_SONAR_MOVING_MIN_MM < ROVER_SONAR_MOVING_MAX_MM);
+    ASSERT_TRUE(ROVER_SONAR_MAX_RANGE_MM >= 3000U);
+    ASSERT_TRUE(ROVER_V_DEGRADED_L2_MMS < ROVER_V_DEGRADED_L1_MMS);
+    ASSERT_TRUE(ROVER_V_DEGRADED_L1_MMS < ROVER_V_MAX_MMS);
+    ASSERT_TRUE(ROVER_TEMP_WARN_DECI_C < ROVER_TEMP_CRIT_DECI_C);
+    ASSERT_TRUE(G4_TEMP_HYST_DECI_C > 0);
+    ASSERT_TRUE(G4_BATT_CRIT_MV < G4_BATT_WARN_MV);
+    ASSERT_TRUE(ROVER_BATT_CRIT_PCT < ROVER_BATT_WARN_PCT);
+    ASSERT_TRUE(ROVER_TIMEOUT_BOARD_MS < ROVER_TIMEOUT_ESP32_FAILOVER_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_FAILOVER_MS < ROVER_TIMEOUT_ESP32_STOP_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_WATCHDOG_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_G0_WATCHDOG_MS <= 250U);
 }
 
 static void test_battery_conversion(void)
@@ -76,7 +77,7 @@ static void test_battery_conversion(void)
     ASSERT_NEAR_INT(9000, g4_adc_to_batt_mv(2597U), 20);
 
     /* Pre-allarme 7,2 V -> V_pin = 1674 mV -> ADC ~ 2077 */
-    ASSERT_NEAR_INT(BATT_WARN_THRESHOLD_MV, g4_adc_to_batt_mv(2077U), 20);
+    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(2077U), 20);
 
     /* Saturazione oltre 12 bit (4095) */
     ASSERT_EQ_INT(g4_adc_to_batt_mv(4095U), g4_adc_to_batt_mv(5000U));
@@ -97,10 +98,10 @@ static void test_tmp36_conversion(void)
     ASSERT_NEAR_INT(250, g4_adc_to_temp_dc(931U), 5);
 
     /* Pre-allarme 45,0 C -> 950 mV -> ADC ~ 1179 */
-    ASSERT_NEAR_INT(TEMP_WARN_THRESHOLD_DC, g4_adc_to_temp_dc(1179U), 5);
+    ASSERT_NEAR_INT(ROVER_TEMP_WARN_DECI_C, g4_adc_to_temp_dc(1179U), 5);
 
     /* Stop critico 55,0 C -> 1050 mV -> ADC ~ 1303 */
-    ASSERT_NEAR_INT(TEMP_STOP_THRESHOLD_DC, g4_adc_to_temp_dc(1303U), 5);
+    ASSERT_NEAR_INT(ROVER_TEMP_CRIT_DECI_C, g4_adc_to_temp_dc(1303U), 5);
 
     /* Temperatura negativa: -10,0 C -> 400 mV -> ADC ~ 496 */
     ASSERT_NEAR_INT(-100, g4_adc_to_temp_dc(496U), 5);
@@ -108,12 +109,12 @@ static void test_tmp36_conversion(void)
 
 static void test_joystick_deadzone_and_scaling(void)
 {
-    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10(JOY_ADC_CENTER));
-    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10(JOY_ADC_CENTER + JOY_DEADZONE_RAW - 1U));
-    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10(JOY_ADC_CENTER - JOY_DEADZONE_RAW + 1U));
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10(G4_JOY_ADC_CENTER));
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10((uint16_t)(G4_JOY_ADC_CENTER + G4_JOY_DEADZONE_RAW - 1U)));
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10((uint16_t)(G4_JOY_ADC_CENTER - G4_JOY_DEADZONE_RAW + 1U)));
 
-    ASSERT_EQ_INT(1000, g4_joy_raw_to_pct10(JOY_ADC_MAX));
-    ASSERT_EQ_INT(-1000, g4_joy_raw_to_pct10(JOY_ADC_MIN));
+    ASSERT_EQ_INT(1000, g4_joy_raw_to_pct10(G4_ADC_RAW_MAX));
+    ASSERT_EQ_INT(-1000, g4_joy_raw_to_pct10(G4_ADC_RAW_MIN));
     ASSERT_EQ_INT(1000, g4_joy_raw_to_pct10(6000U));
 }
 
@@ -128,8 +129,8 @@ static void test_sonar_distance_conversion(void)
     /* Offset negativo grande: nessun underflow uint16 */
     ASSERT_EQ_INT(0, g4_sonar_us_to_mm(100U, -50));
 
-    /* Timeout eco oltre SONAR_ECHO_TIMEOUT_US -> satura a SONAR_MAX_VALID_MM */
-    ASSERT_EQ_INT(SONAR_MAX_VALID_MM, g4_sonar_us_to_mm(30000U, 0));
+    /* Timeout eco oltre G4_SONAR_ECHO_TIMEOUT_US -> satura a G4_SONAR_MAX_VALID_MM */
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_us_to_mm(30000U, 0));
 }
 
 static void test_embedded_coder_safety_demo(void)
@@ -143,13 +144,13 @@ static void test_embedded_coder_safety_demo(void)
     g4_safety_demo_U.estop_btn     = 0U;
     g4_safety_demo_step();
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
-    ASSERT_EQ_INT(VEL_MAX_NOMINAL_MMS, g4_safety_demo_Y.vel_limit_mms);
+    ASSERT_EQ_INT(ROVER_V_MAX_MMS, g4_safety_demo_Y.vel_limit_mms);
 
     /* Pre-allarme termico >= 45,0 C -> DEGRADED L1 (2), 120 mm/s */
-    g4_safety_demo_U.temp_dc = TEMP_WARN_THRESHOLD_DC;
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_WARN_DECI_C;
     g4_safety_demo_step();
     ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
-    ASSERT_EQ_INT(VEL_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
+    ASSERT_EQ_INT(ROVER_V_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
 
     /* Isteresi termica: a 43,0 C resta DEGRADED */
     g4_safety_demo_U.temp_dc = 430;
@@ -157,12 +158,12 @@ static void test_embedded_coder_safety_demo(void)
     ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
 
     /* Rientro sotto 42,0 C con batteria >= 7,5 V -> NORMAL */
-    g4_safety_demo_U.temp_dc = TEMP_WARN_THRESHOLD_DC - TEMP_HYST_DC;
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_WARN_DECI_C - G4_TEMP_HYST_DECI_C;
     g4_safety_demo_step();
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
 
     /* Temperatura critica >= 55,0 C -> ESTOP (3), 0 mm/s */
-    g4_safety_demo_U.temp_dc = TEMP_STOP_THRESHOLD_DC;
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_CRIT_DECI_C;
     g4_safety_demo_step();
     ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
     ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
@@ -171,7 +172,7 @@ static void test_embedded_coder_safety_demo(void)
     g4_safety_demo_U.temp_dc = 460;
     g4_safety_demo_step();
     ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
-    ASSERT_EQ_INT(VEL_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
+    ASSERT_EQ_INT(ROVER_V_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
 
     /* Rientro completo a 25 C -> NORMAL */
     g4_safety_demo_U.temp_dc = 250;
@@ -179,7 +180,7 @@ static void test_embedded_coder_safety_demo(void)
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
 
     /* Ostacolo < 750 mm -> ESTOP (3), 0 mm/s */
-    g4_safety_demo_U.dist_front_mm = OBSTACLE_STOP_EMERG_MM - 10U;
+    g4_safety_demo_U.dist_front_mm = (uint16_t)(ROVER_SONAR_EMERG_STOP_MM - 10U);
     g4_safety_demo_step();
     ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
     ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
@@ -190,10 +191,10 @@ static void test_embedded_coder_safety_demo(void)
     ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
 
     /* Ostacolo allontanato >= 850 mm -> torna NORMAL */
-    g4_safety_demo_U.dist_front_mm = OBSTACLE_BRAKE_TARGET_MM;
+    g4_safety_demo_U.dist_front_mm = G4_SONAR_BRAKE_TARGET_MM;
     g4_safety_demo_step();
     ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
-    ASSERT_EQ_INT(VEL_MAX_NOMINAL_MMS, g4_safety_demo_Y.vel_limit_mms);
+    ASSERT_EQ_INT(ROVER_V_MAX_MMS, g4_safety_demo_Y.vel_limit_mms);
 
     /* Pulsante E-Stop ha priorita assoluta */
     g4_safety_demo_U.estop_btn = 1U;

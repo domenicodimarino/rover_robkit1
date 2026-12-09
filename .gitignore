@@ -22,6 +22,10 @@ Release/
 # --- ESP-IDF ---
 firmware/esp32/build/
 firmware/esp32/managed_components/
+firmware/esp32/sdkconfig
+firmware/esp32_sim/build/
+firmware/esp32_sim/managed_components/
+firmware/esp32_sim/sdkconfig
 sdkconfig.old
 
 # --- MATLAB / Simulink / Embedded Coder (cache temporanee) ---
@@ -36,6 +40,7 @@ docs/doxygen/html/
 docs/doxygen/latex/
 
 # --- Unit test host ---
+tests/unit/build/
 tests/unit/*/build/
 
 # --- IDE / Editor vari ---
