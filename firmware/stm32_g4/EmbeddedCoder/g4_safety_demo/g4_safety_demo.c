@@ -8,8 +8,8 @@
  * Code generated for Simulink model 'g4_safety_demo'.
  *
  * Model version                  : 1.1
- * Simulink Coder version         : 25.1 (R2025a) 21-Nov-2024
- * C/C++ source code generated on : Mon Dec  7 10:26:17 2026
+ * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
+ * C/C++ source code generated on : Wed Dec  9 17:51:26 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
