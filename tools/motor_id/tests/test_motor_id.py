@@ -1,0 +1,521 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Suite unittest per acquisizione e identificazione motori open-loop (T22-acq)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+import importlib.util
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tools.motor_id.acquire import (
+    acquire_from_lines,
+    build_acquisition_metadata,
+    format_step_command,
+    run_active_step_sequence,
+)
+from tools.motor_id.common import (
+    ENCODER_TICKS_PER_REV,
+    MOTOR_CSV_HEADER,
+    MotorDataset,
+    MotorSample,
+    WHEEL_RADIUS_MM,
+    build_log_filename,
+    delta_ticks_to_omega_rads,
+    format_metadata_lines,
+    omega_rads_to_vel_mms,
+    parse_metadata_line,
+    parse_motor_row,
+    pwm_deci_to_pct,
+    pwm_pct_to_deci,
+    read_motor_csv,
+    vel_mms_to_omega_rads,
+    write_motor_csv,
+)
+from tools.motor_id.identify import (
+    detect_encoder_mode,
+    format_markdown_report,
+    identify_datasets,
+)
+from tools.motor_id.sim_g0 import MotorPlantParams, SimConfig, simulate_open_loop
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _run_module(module: str, args: list[str], *, stdin_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Esegue un modulo Python del repo in un sottoprocesso."""
+    return subprocess.run(
+        [sys.executable, "-m", module, *args],
+        cwd=REPO_ROOT,
+        input=stdin_text,
+        capture_output=True,
+        text=True,
+    )
+
+
+class TestCommon(unittest.TestCase):
+    """Verifica costanti, conversioni, parsing e I/O CSV di ``common.py``."""
+
+    def test_unit_conversions_and_bounds(self) -> None:
+        self.assertAlmostEqual(pwm_deci_to_pct(200), 20.0)
+        self.assertAlmostEqual(pwm_deci_to_pct(-450), -45.0)
+        self.assertEqual(pwm_pct_to_deci(40.0), 400)
+        self.assertEqual(pwm_pct_to_deci(-100.0), -1000)
+
+        self.assertAlmostEqual(vel_mms_to_omega_rads(325.0), 10.0)
+        self.assertAlmostEqual(omega_rads_to_vel_mms(10.0), 325.0)
+        self.assertAlmostEqual(
+            delta_ticks_to_omega_rads(ENCODER_TICKS_PER_REV, 1.0),
+            2.0 * math.pi,
+        )
+
+        with self.assertRaises(ValueError):
+            pwm_pct_to_deci(100.1)
+        with self.assertRaises(ValueError):
+            pwm_pct_to_deci(float("nan"))
+        with self.assertRaises(ValueError):
+            vel_mms_to_omega_rads(100.0, wheel_radius_mm=0.0)
+        with self.assertRaises(ValueError):
+            delta_ticks_to_omega_rads(10, dt_s=0.0)
+
+    def test_parse_motor_row_valid_and_invalid(self) -> None:
+        fwd = parse_motor_row("100,200,200,45,44,325,325,6000")
+        self.assertEqual(fwd.t_ms, 100)
+        self.assertAlmostEqual(fwd.pwm_pct("l"), 20.0)
+        self.assertAlmostEqual(fwd.omega_rads("r"), 10.0)
+
+        rev = parse_motor_row("200,-400,-400,-90,-88,-650,-650,5920")
+        self.assertAlmostEqual(rev.pwm_pct("l"), -40.0)
+        self.assertEqual(rev.vel_mms("l"), -650)
+
+        invalid_rows = (
+            "",
+            "10,1001,0,0,0,0,0,6000",
+            "10,-1001,0,0,0,0,0,6000",
+            "-1,0,0,0,0,0,0,6000",
+            "10,0,0,0,0,0,0",
+            "10,20.5,0,0,0,0,0,6000",
+        )
+        for bad in invalid_rows:
+            with self.assertRaises(ValueError, msg=f"Atteso ValueError per '{bad}'"):
+                parse_motor_row(bad)
+
+    def test_metadata_and_filename_helpers(self) -> None:
+        self.assertEqual(parse_metadata_line("# board=G0"), ("board", "G0"))
+        self.assertIsNone(parse_metadata_line("# solo commento"))
+        self.assertEqual(
+            format_metadata_lines({"board": "G0", "surface": "floor"}),
+            ["# board=G0", "# surface=floor"],
+        )
+        with self.assertRaises(ValueError):
+            format_metadata_lines({"notes": "riga1\nriga2"})
+
+        fname = build_log_filename(
+            "Step Open-Loop 6V!",
+            timestamp=datetime(2026, 12, 21, 10, 30),
+        )
+        self.assertEqual(fname, "20261221_1030_g0_motor_step_open_loop_6v.csv")
+
+    def test_csv_roundtrip_utf8_lf_and_monotonic_check(self) -> None:
+        samples = [
+            MotorSample(0, 0, 0, 0, 0, 0, 0, 6010),
+            MotorSample(10, 200, 200, 3, 3, 110, 108, 5990),
+            MotorSample(20, 200, 200, 7, 7, 130, 128, 5985),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "test_motor.csv"
+            written = write_motor_csv(
+                csv_path,
+                samples,
+                metadata={"board": "G0", "test": "roundtrip"},
+            )
+            self.assertEqual(written, 3)
+            raw = csv_path.read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn(b"\r", raw)
+
+            ds = read_motor_csv(csv_path, strict_monotonic=True)
+            self.assertEqual(ds.metadata, {"board": "G0", "test": "roundtrip"})
+            self.assertEqual(ds.samples, samples)
+
+            bad_mono = Path(tmp) / "dup_t.csv"
+            write_motor_csv(
+                bad_mono,
+                [samples[0], samples[1], samples[1]],
+            )
+            with self.assertRaises(ValueError):
+                read_motor_csv(bad_mono, strict_monotonic=True)
+
+            bad_hdr = Path(tmp) / "bad_hdr.csv"
+            bad_hdr.write_text("t_ms,wrong\n0,1\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                read_motor_csv(bad_hdr)
+
+
+class TestSimG0(unittest.TestCase):
+    """Verifica il simulatore offline ``sim_g0.py``."""
+
+    def test_noiseless_first_order_step_and_63_percent_point(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, dead_time_s=0.0),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064, dead_time_s=0.0),
+            vel_source="continuous",
+        )
+        ds = simulate_open_loop(cfg)
+        by_t = {s.t_ms: s for s in ds.samples}
+        stride_ms = cfg.step_duration_ms + cfg.between_rest_ms
+
+        for idx, level in enumerate(cfg.step_levels_pct):
+            t_onset = cfg.pre_rest_ms + idx * stride_ms
+            t_end = t_onset + cfg.step_duration_ms - cfg.ts_ms
+            expected_l = 0.20 * level
+            self.assertAlmostEqual(by_t[t_end].omega_rads("l"), expected_l, delta=0.02)
+            ratio_63 = by_t[t_onset + 60].omega_rads("l") / expected_l
+            self.assertAlmostEqual(ratio_63, 1.0 - math.exp(-1.0), delta=0.01)
+
+            dticks = by_t[t_end].enc_l_ticks - by_t[t_end - 300].enc_l_ticks
+            self.assertAlmostEqual(delta_ticks_to_omega_rads(dticks, 0.300), expected_l, delta=0.05)
+
+    def test_delay_deadzone_ticks_and_vbatt_sag(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, dead_time_s=0.010, deadzone_pct=5.0),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064, dead_time_s=0.010, deadzone_pct=5.0),
+            step_levels_pct=(20.0, 80.0),
+            vel_source="ticks",
+        )
+        ds = simulate_open_loop(cfg)
+        by_t = {s.t_ms: s for s in ds.samples}
+
+        # A t_onset + 10 ms il ritardo puro L=10 ms mantiene velocità nulla
+        self.assertEqual(by_t[310].vel_l_mms, 0)
+        # A t=2500 ms (durante il gradino 80%) la tensione batteria scende sotto carico
+        self.assertGreater(by_t[0].v_batt_mv, by_t[2500].v_batt_mv)
+
+        dticks_20 = by_t[1490].enc_l_ticks - by_t[1190].enc_l_ticks
+        self.assertAlmostEqual(delta_ticks_to_omega_rads(dticks_20, 0.300), 0.20 * 15.0, delta=0.05)
+
+    def test_cli_output_file_and_stream_banner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_csv = Path(tmp) / "sim_cli.csv"
+            res_file = _run_module("tools.motor_id.sim_g0", ["--output", str(out_csv)])
+            self.assertEqual(res_file.returncode, 0, res_file.stderr)
+            ds = read_motor_csv(out_csv, strict_monotonic=True)
+            self.assertEqual(len(ds.samples), 750)
+
+            res_stream = _run_module(
+                "tools.motor_id.sim_g0",
+                ["--stream-banner", "--steps", "20"],
+            )
+            self.assertEqual(res_stream.returncode, 0, res_stream.stderr)
+            lines = res_stream.stdout.splitlines()
+            self.assertTrue(lines[0].startswith("[G0-SIM]"))
+            self.assertIn(MOTOR_CSV_HEADER, lines)
+
+
+class TestIdentify(unittest.TestCase):
+    """Verifica segmentazione gradini, stima K/tau/L, qualità ed export."""
+
+    def test_ideal_four_step_identification(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, dead_time_s=0.0),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064, dead_time_s=0.0),
+            vel_source="continuous",
+        )
+        ds = simulate_open_loop(cfg)
+        rep = identify_datasets([ds])
+
+        self.assertEqual(len(rep.left.steps), 4)
+        self.assertEqual(len(rep.right.steps), 4)
+        self.assertEqual(rep.quality.enc_mode, "cumulative")
+
+        assert rep.left.k_mean is not None and rep.right.k_mean is not None
+        assert rep.left.k_linear_origin is not None and rep.right.k_linear_origin is not None
+        assert rep.left.tau_63_mean_s is not None and rep.right.tau_63_mean_s is not None
+        assert rep.left.tau_fit_mean_s is not None and rep.right.tau_fit_mean_s is not None
+        assert rep.left.r2_mean is not None and rep.right.r2_mean is not None
+
+        self.assertAlmostEqual(rep.left.k_mean, 0.20, delta=0.20 * 0.005)
+        self.assertAlmostEqual(rep.right.k_mean, 0.194, delta=0.194 * 0.005)
+        self.assertAlmostEqual(rep.left.k_linear_origin, 0.20, delta=0.20 * 0.005)
+        self.assertAlmostEqual(rep.left.tau_63_mean_s, 0.060, delta=0.002)
+        self.assertAlmostEqual(rep.left.tau_fit_mean_s, 0.060, delta=0.002)
+        self.assertAlmostEqual(rep.right.tau_63_mean_s, 0.064, delta=0.002)
+        self.assertAlmostEqual(rep.right.tau_fit_mean_s, 0.064, delta=0.002)
+        self.assertGreater(rep.left.r2_mean, 0.999)
+        self.assertGreater(rep.right.r2_mean, 0.999)
+
+        for step in rep.left.steps:
+            assert step.omega_ss_enc_rads is not None
+            self.assertAlmostEqual(step.omega_ss_enc_rads, step.omega_ss_rads, delta=0.05)
+
+    def test_realistic_delayed_deadzone_and_ticks_identification(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, dead_time_s=0.010, deadzone_pct=5.0),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064, dead_time_s=0.010, deadzone_pct=5.0),
+            vel_source="ticks",
+        )
+        ds = simulate_open_loop(cfg)
+        rep = identify_datasets([ds])
+
+        assert rep.left.delay_l_mean_s is not None and rep.right.delay_l_mean_s is not None
+        assert rep.left.tau_fopdt_mean_s is not None and rep.right.tau_fopdt_mean_s is not None
+        assert rep.left.k_affine_slope is not None and rep.right.k_affine_slope is not None
+        assert rep.left.deadzone_est_pct is not None and rep.right.deadzone_est_pct is not None
+
+        self.assertAlmostEqual(rep.left.delay_l_mean_s, 0.010, delta=0.005)
+        self.assertAlmostEqual(rep.right.delay_l_mean_s, 0.010, delta=0.005)
+        self.assertAlmostEqual(rep.left.tau_fopdt_mean_s, 0.060, delta=0.008)
+        self.assertAlmostEqual(rep.right.tau_fopdt_mean_s, 0.064, delta=0.008)
+        self.assertAlmostEqual(rep.left.k_affine_slope, 0.20, delta=0.20 * 0.05)
+        self.assertAlmostEqual(rep.right.k_affine_slope, 0.194, delta=0.194 * 0.05)
+        self.assertAlmostEqual(rep.left.deadzone_est_pct, 5.0, delta=1.0)
+        self.assertAlmostEqual(rep.right.deadzone_est_pct, 5.0, delta=1.0)
+        self.assertTrue(any("zona morta" in w for w in rep.quality.warnings))
+
+    def test_delta_encoder_mode_and_omega_source_encoder(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, dead_time_s=0.0),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064, dead_time_s=0.0),
+            step_levels_pct=(40.0, 60.0),
+            vel_source="continuous",
+        )
+        ds_cum = simulate_open_loop(cfg)
+        delta_samples: list[MotorSample] = []
+        for idx, s in enumerate(ds_cum.samples):
+            dl = 0 if idx == 0 else s.enc_l_ticks - ds_cum.samples[idx - 1].enc_l_ticks
+            dr = 0 if idx == 0 else s.enc_r_ticks - ds_cum.samples[idx - 1].enc_r_ticks
+            delta_samples.append(
+                MotorSample(
+                    t_ms=s.t_ms,
+                    pwm_l_pct=s.pwm_l_pct,
+                    pwm_r_pct=s.pwm_r_pct,
+                    enc_l_ticks=dl,
+                    enc_r_ticks=dr,
+                    vel_l_mms=s.vel_l_mms,
+                    vel_r_mms=s.vel_r_mms,
+                    v_batt_mv=s.v_batt_mv,
+                )
+            )
+
+        mode, _, _ = detect_encoder_mode(delta_samples)
+        self.assertEqual(mode, "delta")
+
+        ds_delta = MotorDataset(metadata=ds_cum.metadata, samples=delta_samples)
+        rep = identify_datasets([ds_delta], omega_source="encoder")
+        assert rep.left.k_mean is not None and rep.left.tau_63_mean_s is not None
+        self.assertAlmostEqual(rep.left.k_mean, 0.20, delta=0.005)
+        self.assertAlmostEqual(rep.left.tau_63_mean_s, 0.060, delta=0.008)
+
+    def test_stalled_and_reverse_steps(self) -> None:
+        cfg_stall = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060, deadzone_pct=10.0),
+            right=MotorPlantParams(gain_k=0.20, tau_s=0.060, deadzone_pct=10.0),
+            step_levels_pct=(5.0, 40.0),
+            vel_source="continuous",
+        )
+        rep_stall = identify_datasets([simulate_open_loop(cfg_stall)])
+        self.assertEqual(len(rep_stall.left.steps), 2)
+        self.assertTrue(rep_stall.left.steps[0].stalled)
+        self.assertFalse(rep_stall.left.steps[1].stalled)
+        assert rep_stall.left.k_mean is not None
+        self.assertAlmostEqual(rep_stall.left.k_mean, 0.20 * (30.0 / 40.0), delta=0.005)
+        self.assertTrue(any("stallo" in w for w in rep_stall.quality.warnings))
+
+        cfg_rev = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064),
+            step_levels_pct=(-40.0,),
+            vel_source="continuous",
+        )
+        rep_rev = identify_datasets([simulate_open_loop(cfg_rev)])
+        step_l = rep_rev.left.steps[0]
+        self.assertLess(step_l.omega_ss_rads, 0.0)
+        self.assertAlmostEqual(step_l.k_rads_per_pct, 0.20, delta=0.002)
+        assert step_l.tau_63_s is not None
+        self.assertAlmostEqual(step_l.tau_63_s, 0.060, delta=0.002)
+
+    def test_multifile_and_cli_exports(self) -> None:
+        ds_20 = simulate_open_loop(
+            SimConfig(
+                left=MotorPlantParams(gain_k=0.20, tau_s=0.060),
+                right=MotorPlantParams(gain_k=0.194, tau_s=0.064),
+                step_levels_pct=(20.0,),
+            )
+        )
+        ds_60 = simulate_open_loop(
+            SimConfig(
+                left=MotorPlantParams(gain_k=0.20, tau_s=0.060),
+                right=MotorPlantParams(gain_k=0.194, tau_s=0.064),
+                step_levels_pct=(60.0,),
+            )
+        )
+        rep_multi = identify_datasets([ds_20, ds_60])
+        self.assertEqual(len(rep_multi.left.steps), 2)
+        self.assertEqual(rep_multi.quality.non_nominal_dt_count, 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            csv1 = tmp_dir / "s20.csv"
+            csv2 = tmp_dir / "s60.csv"
+            md_out = tmp_dir / "report.md"
+            json_out = tmp_dir / "report.json"
+            m_out = tmp_dir / "plot_id.m"
+            write_motor_csv(csv1, ds_20.samples, metadata=ds_20.metadata)
+            write_motor_csv(csv2, ds_60.samples, metadata=ds_60.metadata)
+
+            proc = _run_module(
+                "tools.motor_id.identify",
+                [
+                    str(csv1),
+                    str(csv2),
+                    "--md-out",
+                    str(md_out),
+                    "--json-out",
+                    str(json_out),
+                    "--matlab-out",
+                    str(m_out),
+                ],
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Riepilogo modello G(s)", md_out.read_text(encoding="utf-8"))
+            parsed = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(len(parsed["source_files"]), 2)
+            self.assertIn("detectImportOptions", m_out.read_text(encoding="utf-8"))
+            self.assertIn("Riferimenti iniziali PID", format_markdown_report(rep_multi))
+
+
+class TestAcquire(unittest.TestCase):
+    """Verifica filtro stream, modalità attiva e CLI di ``acquire.py``."""
+
+    def test_acquire_from_lines_filtering_and_drop_non_monotonic(self) -> None:
+        lines = [
+            "[BOOT] G0 Motor Test\n",
+            "# board=G0\n",
+            "\n",
+            f"{MOTOR_CSV_HEADER}\n",
+            "0,0,0,0,0,0,0,6000\n",
+            "10,200,200,5,5,100,100,5980\n",
+            "10,200,200,5,5,100,100,5980\n",
+            "15,1001,200,5,5,100,100,5980\n",
+            "20,200,200,10,10,110,110,5980\n",
+            "30,200,200,15,15,120,120,5980\n",
+        ]
+        samples, meta, ignored, malformed, non_mono = acquire_from_lines(
+            lines, max_samples=3, drop_non_monotonic=True
+        )
+        self.assertEqual(meta, {"board": "G0"})
+        self.assertEqual(ignored, 1)
+        self.assertEqual(malformed, 1)
+        self.assertEqual(non_mono, 1)
+        self.assertEqual([s.t_ms for s in samples], [0, 10, 20])
+
+        merged = build_acquisition_metadata(
+            meta,
+            board="G0",
+            description="step_openloop",
+            surface="bench",
+            baud=115200,
+            fw_commit="abc1234",
+            notes="prova banco",
+        )
+        self.assertEqual(merged["baud"], "115200")
+        self.assertEqual(merged["fw_commit"], "abc1234")
+        self.assertEqual(merged["surface"], "bench")
+
+    def test_active_step_sequence_and_stop_on_interrupt(self) -> None:
+        self.assertEqual(format_step_command(40.0, 40.0, 1200), "STEP 400 400 1200\n")
+
+        sent: list[str] = []
+        t_cur = [0.0]
+
+        def fake_clock() -> float:
+            t_cur[0] += 0.25
+            return t_cur[0]
+
+        collected = run_active_step_sequence(
+            lambda: "0,200,200,0,0,0,0,6000\n",
+            lambda data: sent.append(data.decode("ascii")),
+            [20.0],
+            pre_rest_ms=100,
+            step_ms=400,
+            rest_ms=100,
+            clock_fn=fake_clock,
+        )
+        self.assertEqual(sent[0], "STEP 200 200 400\n")
+        self.assertEqual(sent[-1], "STOP\n")
+        self.assertGreaterEqual(len(collected), 1)
+
+        sent_ki: list[str] = []
+
+        def raise_ki() -> str | None:
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            run_active_step_sequence(
+                raise_ki,
+                lambda data: sent_ki.append(data.decode("ascii")),
+                [20.0],
+                pre_rest_ms=100,
+                step_ms=400,
+                rest_ms=100,
+                clock_fn=lambda: 0.0,
+            )
+        self.assertEqual(sent_ki, ["STOP\n"])
+
+    def test_cli_pipe_sim_to_acquire_and_identify(self) -> None:
+        sim_proc = _run_module(
+            "tools.motor_id.sim_g0",
+            ["--stream-banner", "--steps", "20,40,60,80"],
+        )
+        self.assertEqual(sim_proc.returncode, 0, sim_proc.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            acq_proc = _run_module(
+                "tools.motor_id.acquire",
+                [
+                    "--stdin",
+                    "--out-dir",
+                    str(tmp_dir),
+                    "--description",
+                    "step_openloop_sim",
+                    "--surface",
+                    "sim",
+                    "--identify",
+                ],
+                stdin_text=sim_proc.stdout,
+            )
+            self.assertEqual(acq_proc.returncode, 0, acq_proc.stderr)
+            self.assertIn("ignorate=3, malformate=0, non_monotone=0", acq_proc.stderr)
+            self.assertIn("## Riepilogo modello G(s)", acq_proc.stdout)
+
+            csv_files = list(tmp_dir.glob("*_g0_motor_step_openloop_sim.csv"))
+            self.assertEqual(len(csv_files), 1)
+            raw = csv_files[0].read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+            self.assertNotIn(b"\r", raw)
+            ds = read_motor_csv(csv_files[0], strict_monotonic=True)
+            self.assertEqual(len(ds.samples), 750)
+
+    @unittest.skipIf(
+        importlib.util.find_spec("serial") is not None,
+        "pyserial è installato in questo ambiente",
+    )
+    def test_missing_pyserial_reports_clean_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = _run_module(
+                "tools.motor_id.acquire",
+                ["--port", "/dev/null", "--out-dir", tmp],
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("pyserial", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
