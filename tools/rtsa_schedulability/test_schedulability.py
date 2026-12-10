@@ -69,15 +69,20 @@ class TestGlobalSchedulability(unittest.TestCase):
         self.assertTrue(res["tasks"][0]["schedulable"])
         self.assertFalse(res["tasks"][1]["schedulable"])
 
-    def test_g4_rta_matches_real_measurements(self) -> None:
-        g4_board = next(b for b in self.model["boards"] if b["name"] == "STM32G4")
-        res = compute_board_rta(g4_board, "NORMAL")
-        self.assertTrue(res["all_schedulable"])
-        self.assertTrue(res["ll_pass"])
-        # Ogni WCRT teorico RTA deve essere superiore o vicino al WCRT misurato (entro jitter di 150 us)
-        for task in res["tasks"]:
-            if task["measured_wcrt_us"] is not None:
-                self.assertLessEqual(task["measured_wcrt_us"], task["rta_wcrt_us"] + 200.0)
+    def test_rta_strictly_bounds_all_measured_wcrts(self) -> None:
+        """Verifica che R_RTA >= WCRT_mis su tutte le board con dati empirici (G4 ed ESP32)."""
+        for board in self.model["boards"]:
+            for mode in board["modes"]:
+                res = compute_board_rta(board, mode)
+                self.assertTrue(res["all_schedulable"])
+                for task in res["tasks"]:
+                    if task["measured_wcrt_us"] is not None:
+                        self.assertGreaterEqual(
+                            task["rta_wcrt_us"],
+                            task["measured_wcrt_us"],
+                            msg=f"{board['name']}.{task['name']} ({mode}): "
+                                f"R_RTA={task['rta_wcrt_us']} < WCRT_mis={task['measured_wcrt_us']}",
+                        )
 
     def test_can_bus_rta_schedulable_and_realistic_load(self) -> None:
         can_res = compute_can_rta(self.model["can_bus"])

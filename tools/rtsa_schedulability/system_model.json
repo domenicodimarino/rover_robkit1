@@ -13,6 +13,7 @@
       "mcu": "STM32H725 (Cortex-M7 @ 550 MHz)",
       "wcet_status": "ESTIMATED",
       "blocking_us": 20.0,
+      "release_jitter_us": 20.0,
       "modes": ["NORMAL", "DEGRADED"],
       "tasks": [
         {
@@ -103,6 +104,7 @@
       "mcu": "STM32G474RE (Cortex-M4F @ 170 MHz)",
       "wcet_status": "MEASURED_T10_STUB",
       "blocking_us": 20.0,
+      "release_jitter_us": 20.0,
       "modes": ["NORMAL", "DEGRADED"],
       "tasks": [
         {
@@ -182,7 +184,8 @@
       "name": "ESP32",
       "mcu": "ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz)",
       "wcet_status": "MEASURED_T10_STUB",
-      "blocking_us": 25.0,
+      "blocking_us": 50.0,
+      "release_jitter_us": 250.0,
       "modes": ["NORMAL", "DEGRADED"],
       "tasks": [
         {
@@ -192,6 +195,7 @@
           "period_us": 10000.0,
           "deadline_us": 2000.0,
           "wcet_us": 229.0,
+          "release_jitter_us": 0.0,
           "measured_wcrt_us": 251.0,
           "modes": ["NORMAL", "DEGRADED"]
         },
@@ -243,6 +247,7 @@
       "mcu": "STM32G071 (Cortex-M0+ @ 64 MHz, soft-float)",
       "wcet_status": "ESTIMATED",
       "blocking_us": 30.0,
+      "release_jitter_us": 30.0,
       "modes": ["NORMAL"],
       "tasks": [
         {

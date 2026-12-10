@@ -37,8 +37,9 @@ def liu_layland_bound(n_tasks: int) -> float:
 
 
 def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
-    """Esegue Utilizzazione + RTA esatta su una singola board in una data modalita."""
+    """Esegue Utilizzazione + RTA esatta con release jitter (Audsley / Burns & Wellings)."""
     blocking_us = float(board.get("blocking_us", 0.0))
+    default_jitter_us = float(board.get("release_jitter_us", 0.0))
     active_tasks = [
         dict(t) for t in board["tasks"] if mode in t.get("modes", ["NORMAL"])
     ]
@@ -54,27 +55,30 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
         c_i = float(task["wcet_us"])
         d_i = float(task["deadline_us"])
         p_i = int(task["priority"])
+        j_i = float(task.get("release_jitter_us", default_jitter_us))
         # I task a priorita piu alta (escludendo se stessi); l'ultimo task non subisce blocking
         hp_tasks = [t for j, t in enumerate(active_tasks) if j < idx and int(t["priority"]) >= p_i]
         b_i = blocking_us if idx < (len(active_tasks) - 1) else 0.0
 
-        r_curr = c_i + b_i
+        w_curr = c_i + b_i
         converged = False
         for _ in range(MAX_RTA_ITERATIONS):
             interference = 0.0
             for hp in hp_tasks:
-                interference += math.ceil(r_curr / float(hp["period_us"])) * float(hp["wcet_us"])
-            r_next = c_i + b_i + interference
-            if r_next > d_i:
-                r_curr = r_next
+                j_hp = float(hp.get("release_jitter_us", default_jitter_us))
+                interference += math.ceil((w_curr + j_hp) / float(hp["period_us"])) * float(hp["wcet_us"])
+            w_next = c_i + b_i + interference
+            if (w_next + j_i) > d_i:
+                w_curr = w_next
                 converged = False
                 break
-            if math.isclose(r_next, r_curr, rel_tol=1e-9, abs_tol=1e-6):
-                r_curr = r_next
+            if math.isclose(w_next, w_curr, rel_tol=1e-9, abs_tol=1e-6):
+                w_curr = w_next
                 converged = True
                 break
-            r_curr = r_next
+            w_curr = w_next
 
+        r_curr = w_curr + j_i
         schedulable = converged and (r_curr <= d_i)
         if not schedulable:
             all_schedulable = False
@@ -87,6 +91,7 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
                 "period_us": float(task["period_us"]),
                 "deadline_us": d_i,
                 "wcet_us": c_i,
+                "release_jitter_us": j_i,
                 "rta_wcrt_us": r_curr,
                 "measured_wcrt_us": task.get("measured_wcrt_us"),
                 "margin_us": d_i - r_curr,
@@ -209,59 +214,93 @@ def compute_end_to_end_chains(
 
     h7_norm = board_results[("STM32H7", "NORMAL")]
     g4_norm = board_results[("STM32G4", "NORMAL")]
+    g4_deg = board_results[("STM32G4", "DEGRADED")]
     esp_norm = board_results[("ESP32", "NORMAL")]
     g0_norm = board_results[("STM32G0", "NORMAL")]
 
-    g4_chain_ms = _lookup_rta_ms(g4_norm, "task_supervision") + _lookup_rta_ms(g4_norm, "task_tx")
+    g4_norm_chain_ms = _lookup_rta_ms(g4_norm, "task_supervision") + _lookup_rta_ms(g4_norm, "task_tx")
+    g4_deg_chain_ms = _lookup_rta_ms(g4_deg, "task_degraded") + _lookup_rta_ms(g4_deg, "task_tx")
     h7_chain_ms = _lookup_rta_ms(h7_norm, "task_supervision") + _lookup_rta_ms(h7_norm, "task_tx")
     esp_fwd_ms = 4.0 + _lookup_rta_ms(esp_norm, "task_can_rx_fwd")
     g0_act_ms = 10.0 + _lookup_rta_ms(g0_norm, "task_pid_ramps")
 
     chains = [
         {
-            "name": "Catena 1: Sonar frontale (F-L-F-R) -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID",
+            "name": "Catena 1 (NORMAL via H7): Sonar frontale -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID",
             "components_ms": {
                 "attesa_slot_sonar_frontale (2x40ms)": 80.0,
                 "volo_eco_sonar_3m": 18.0,
                 "attesa_periodo_G4_sup": 20.0,
-                "WCRT_G4_sup_plus_tx": g4_chain_ms,
-                "WCRT_CAN_CMD_G4": _lookup_can_ms(can_res, "CMD_G4"),
+                "WCRT_G4_sup_plus_tx": g4_norm_chain_ms,
+                "WCRT_CAN_G4_SONAR_DIST_0x038": _lookup_can_ms(can_res, "G4_SONAR_DIST"),
+                "attesa_periodo_H7_sup": 20.0,
+                "WCRT_H7_sup_plus_tx": h7_chain_ms,
+                "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
         {
-            "name": "Catena 2: Sonar laterale +/-45 deg (F-L-F-R) -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID",
+            "name": "Catena 2 (NORMAL via H7, emergenza <75cm): Sonar laterale +/-45 deg -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID",
+            "components_ms": {
+                "attesa_slot_sonar_laterale (4x40ms)": 160.0,
+                "volo_eco_sonar_75cm": 4.4,
+                "attesa_periodo_G4_sup": 20.0,
+                "WCRT_G4_sup_plus_tx": g4_norm_chain_ms,
+                "WCRT_CAN_G4_SONAR_DIST_0x038": _lookup_can_ms(can_res, "G4_SONAR_DIST"),
+                "attesa_periodo_H7_sup": 20.0,
+                "WCRT_H7_sup_plus_tx": h7_chain_ms,
+                "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
+                "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
+                "UART_ESP32_G0_14B": uart_tx_ms,
+                "G0_periodo_plus_WCRT_pid": g0_act_ms,
+            },
+        },
+        {
+            "name": "Catena 3 (DEGRADED solo G4): Sonar frontale -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID",
+            "components_ms": {
+                "attesa_slot_sonar_frontale (2x40ms)": 80.0,
+                "volo_eco_sonar_3m": 18.0,
+                "attesa_periodo_G4_deg": 20.0,
+                "WCRT_G4_deg_plus_tx": g4_deg_chain_ms,
+                "WCRT_CAN_CMD_G4_0x021": _lookup_can_ms(can_res, "CMD_G4"),
+                "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
+                "UART_ESP32_G0_14B": uart_tx_ms,
+                "G0_periodo_plus_WCRT_pid": g0_act_ms,
+            },
+        },
+        {
+            "name": "Catena 4 (DEGRADED solo G4): Sonar laterale +/-45 deg -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID",
             "components_ms": {
                 "attesa_slot_sonar_laterale (4x40ms)": 160.0,
                 "volo_eco_sonar_3m": 18.0,
-                "attesa_periodo_G4_sup": 20.0,
-                "WCRT_G4_sup_plus_tx": g4_chain_ms,
-                "WCRT_CAN_CMD_G4": _lookup_can_ms(can_res, "CMD_G4"),
+                "attesa_periodo_G4_deg": 20.0,
+                "WCRT_G4_deg_plus_tx": g4_deg_chain_ms,
+                "WCRT_CAN_CMD_G4_0x021": _lookup_can_ms(can_res, "CMD_G4"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
         {
-            "name": "Catena 3: ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID",
+            "name": "Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID",
             "components_ms": {
                 "periodo_ToF_15Hz": 66.67,
                 "WCRT_H7_tof": _lookup_rta_ms(h7_norm, "task_tof"),
                 "attesa_periodo_H7_sup": 20.0,
                 "WCRT_H7_sup_plus_tx": h7_chain_ms,
-                "WCRT_CAN_CMD_H7": _lookup_can_ms(can_res, "CMD_H7"),
+                "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
         {
-            "name": "Catena 4: E-Stop locale G4 (PB1) -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety",
+            "name": "Catena 6 (E-Stop diretto): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety",
             "components_ms": {
                 "WCRT_G4_task_stop": _lookup_rta_ms(g4_norm, "task_stop"),
-                "WCRT_CAN_ESTOP_G4": _lookup_can_ms(can_res, "ESTOP_G4"),
+                "WCRT_CAN_ESTOP_G4_0x011": _lookup_can_ms(can_res, "ESTOP_G4"),
                 "WCRT_ESP32_task_estop": _lookup_rta_ms(esp_norm, "task_estop"),
                 "UART_ESP32_G0_14B": uart_tx_ms,
                 "WCRT_G0_task_safety": _lookup_rta_ms(g0_norm, "task_safety"),
@@ -362,15 +401,15 @@ def render_markdown_report(
         )
         lines.append("")
         lines.append(
-            "| Task | Prio | $T$ [ms] | $D$ [us] | $C$ [us] | $R_{RTA}$ [us] | $WCRT_{mis}$ [us] | Margine [us] | Esito |"
+            "| Task | Prio | $T$ [ms] | $D$ [us] | $C$ [us] | $J$ [us] | $R_{RTA}$ [us] | $WCRT_{mis}$ [us] | Margine [us] | Esito |"
         )
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---|")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---|")
         for t in br["tasks"]:
             meas_str = f"{t['measured_wcrt_us']:.0f}" if t["measured_wcrt_us"] is not None else "N/D"
             status_str = "PASS" if t["schedulable"] else "FAIL"
             lines.append(
                 f"| `{t['name']}` | {t['priority']} | {t['period_us'] / 1000.0:.1f} "
-                f"| {t['deadline_us']:.0f} | {t['wcet_us']:.0f} | {t['rta_wcrt_us']:.0f} "
+                f"| {t['deadline_us']:.0f} | {t['wcet_us']:.0f} | {t['release_jitter_us']:.0f} | {t['rta_wcrt_us']:.0f} "
                 f"| {meas_str} | {t['margin_us']:.0f} | {status_str} |"
             )
         lines.append("")
@@ -426,6 +465,14 @@ def render_markdown_report(
         for comp, val in ch["components_ms"].items():
             lines.append(f"  - `{comp}`: `{val:.3f} ms`")
 
+    lines.append("")
+    lines.append(
+        "**Nota sulla Catena 2 (Sonar laterale in `NORMAL` via `H7`):** per un ostacolo critico/improvviso "
+        "entro `75 cm` il tempo di volo dell'eco e `4.4 ms` e la catena rispetta il vincolo (`<= 250 ms`); "
+        "inoltre, in caso di emergenza, `G4` emette direttamente `ESTOP_G4 (0x011)` senza attendere il ciclo "
+        "di `H7` (Spec. Sez. 4.5), riducendo ulteriormente il ritardo di arresto. A `3 m` (tracking ostacolo "
+        "in movimento `1.5-3 m`) il tempo di volo sale a `18 ms` (~`+13.6 ms`), senza vincolo di arresto immediato."
+    )
     lines.append("")
     return "\n".join(lines)
 
