@@ -9,10 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "rover_params.h"
 #include "g4_hw_params.h"
 #include "g4_sensors_math.h"
+#include "g4_mode.h"
+#include "g4_timing.h"
 #include "g4_safety_demo.h"
 
 static int g_tests_run = 0;
@@ -203,6 +206,97 @@ static void test_embedded_coder_safety_demo(void)
     ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
 }
 
+static void test_g4_mode_state_machine(void)
+{
+    g4_mode_state_t st;
+
+    g4_mode_init(&st);
+    ASSERT_EQ_INT(ROVER_MODE_INIT, st.mode);
+    ASSERT_EQ_INT(G4_STOP_NONE, st.stop_reason);
+    ASSERT_TRUE(!st.h7_isolated);
+    ASSERT_TRUE(!st.tx_inhibited);
+
+    /* INIT -> NORMAL */
+    ASSERT_TRUE(g4_mode_start_normal(&st));
+    ASSERT_EQ_INT(ROVER_MODE_NORMAL, st.mode);
+    ASSERT_TRUE(!g4_mode_start_normal(&st));
+
+    /* NORMAL -> DEGRADED_L1 senza isolare H7, poi ripresa a NORMAL */
+    ASSERT_TRUE(g4_mode_enter_degraded(&st, ROVER_MODE_DEGRADED_L1, false));
+    ASSERT_EQ_INT(ROVER_MODE_DEGRADED_L1, st.mode);
+    ASSERT_TRUE(g4_mode_is_degraded(st.mode));
+    ASSERT_TRUE(!g4_mode_request_resume(&st, false, true)); /* non fermo -> rifiutato */
+    ASSERT_EQ_INT(1, st.recovery_denied_count);
+    ASSERT_TRUE(g4_mode_request_resume(&st, true, true));
+    ASSERT_EQ_INT(ROVER_MODE_NORMAL, st.mode);
+
+    /* Isolamento permanente H7: anche dopo STOP e recovery deve restare in DEGRADED_L1 */
+    ASSERT_TRUE(g4_mode_enter_degraded(&st, ROVER_MODE_DEGRADED_L1, true));
+    ASSERT_TRUE(st.h7_isolated);
+    ASSERT_TRUE(g4_mode_enter_degraded(&st, ROVER_MODE_DEGRADED_L2, false));
+    ASSERT_EQ_INT(ROVER_MODE_DEGRADED_L2, st.mode);
+    g4_mode_enter_stop(&st, G4_STOP_BTN_STOP);
+    ASSERT_EQ_INT(ROVER_MODE_STOP, st.mode);
+    ASSERT_EQ_INT(G4_STOP_BTN_STOP, st.stop_reason);
+    /* Da STOP non si puo passare direttamente a DEGRADED senza recovery */
+    ASSERT_TRUE(!g4_mode_enter_degraded(&st, ROVER_MODE_DEGRADED_L1, false));
+    /* Recovery con operatore da fermo: torna DEGRADED_L1, non NORMAL */
+    ASSERT_TRUE(g4_mode_request_resume(&st, true, true));
+    ASSERT_EQ_INT(ROVER_MODE_DEGRADED_L1, st.mode);
+    ASSERT_TRUE(st.h7_isolated);
+
+    /* 3 deadline miss -> STOP + tx_inhibited permanente (recovery sempre negato) */
+    g4_mode_enter_stop(&st, G4_STOP_DEADLINE_MISS);
+    ASSERT_EQ_INT(ROVER_MODE_STOP, st.mode);
+    ASSERT_TRUE(st.tx_inhibited);
+    ASSERT_TRUE(!g4_mode_request_resume(&st, true, true));
+    ASSERT_EQ_INT(ROVER_MODE_STOP, st.mode);
+}
+
+static void test_g4_timing_deadlines_precedence_and_csv(void)
+{
+    g4_timing_ctx_t ctx;
+    g4_rtsa_sample_t sample;
+    char line[128];
+    size_t len;
+
+    g4_timing_ctx_init(&ctx);
+    ASSERT_TRUE(g4_timing_get_spec(G4_TASK_STOP) != NULL);
+    ASSERT_TRUE(g4_timing_get_spec(G4_TASK_COUNT) == NULL);
+
+    /* 2 miss consecutivi seguiti da 1 job in tempo azzerano il contatore */
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 100U, 1000U, 1010U, 11500U, &sample));
+    ASSERT_EQ_INT(1, sample.missed);
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 110U, 11000U, 11010U, 21500U, &sample));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 120U, 21000U, 21010U, 21400U, &sample));
+    ASSERT_EQ_INT(0, sample.missed);
+    ASSERT_EQ_INT(0, ctx.stats[G4_TASK_JOY_TEMP].consecutive_misses);
+
+    /* 3 miss consecutivi su task critico attivano il fault */
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 130U, 31000U, 31010U, 42000U, NULL));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 140U, 41000U, 41010U, 52000U, NULL));
+    ASSERT_TRUE(g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 150U, 51000U, 51010U, 62000U, &sample));
+    ASSERT_EQ_INT(3, ctx.stats[G4_TASK_JOY_TEMP].consecutive_misses);
+
+    /* Task non critico (DIAG) non attiva fault nemmeno con 3 miss */
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_DIAG, 200U, 0U, 10U, 110000U, NULL));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_DIAG, 300U, 0U, 10U, 110000U, NULL));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_DIAG, 400U, 0U, 10U, 110000U, NULL));
+
+    /* Verifica precedenza Supervision/Degraded -> TX */
+    ASSERT_TRUE(!g4_timing_check_tx_precedence(&ctx));
+    ASSERT_EQ_INT(1, ctx.precedence_violations);
+    ASSERT_EQ_INT(1, g4_timing_mark_producer_done(&ctx));
+    ASSERT_TRUE(g4_timing_check_tx_precedence(&ctx));
+    ASSERT_TRUE(!g4_timing_check_tx_precedence(&ctx));
+    ASSERT_EQ_INT(2, ctx.precedence_violations);
+
+    /* Verifica formato CSV rtsa (log_format.md Sez. 3.5) */
+    len = g4_timing_format_csv_line(&sample, line, sizeof(line));
+    ASSERT_TRUE(len > 0U);
+    ASSERT_EQ_INT(0, strcmp(line, "150,2,1,51000,51010,62000,10990,11000,10000,1\n"));
+}
+
 int main(void)
 {
     test_rover_params_invariants();
@@ -211,6 +305,8 @@ int main(void)
     test_joystick_deadzone_and_scaling();
     test_sonar_distance_conversion();
     test_embedded_coder_safety_demo();
+    test_g4_mode_state_machine();
+    test_g4_timing_deadlines_precedence_and_csv();
 
     printf("Unit test G4 host: %d asserzioni eseguite, %d fallite.\n",
            g_tests_run, g_tests_failed);
