@@ -1,12 +1,19 @@
-function g0_codegen_config(mdl, Ts)
+function g0_codegen_config(mdl, Ts, packaging)
 %G0_CODEGEN_CONFIG Impostazioni di Embedded Coder comuni ai modelli del G0.
 %   G0_CODEGEN_CONFIG(MDL, TS) configura il modello MDL (già caricato) per
 %   la generazione di codice C per lo STM32G071 (Cortex-M0+, senza FPU),
 %   con passo fisso TS in secondi.
+%   G0_CODEGEN_CONFIG(MDL, TS, PACKAGING) sceglie l'interfaccia del codice:
+%   'Nonreusable function' (predefinita, una sola istanza) oppure
+%   'Reusable function' (rientrante, un'istanza per ogni chiamante).
 %
 % Mini Rover STEVAL-ROBKIT1
 % Copyright (C) 2026 Mini Rover Team
 % SPDX-License-Identifier: GPL-3.0-or-later
+
+if nargin < 3
+    packaging = 'Nonreusable function';
+end
 
 % Risolutore: passo fisso discreto, come il task che chiamerà step().
 set_param(mdl, 'SolverType', 'Fixed-step', ...
@@ -34,9 +41,9 @@ set_param(mdl, 'DefaultUnderspecifiedDataType', 'single', ...
                'SupportComplex', 'off', ...
                'DefaultParameterBehavior', 'Inlined');
 
-% Interfaccia: una funzione step() per periodo, dati statici, niente
-% tempo assoluto, niente logging su file.
-set_param(mdl, 'CodeInterfacePackaging', 'Nonreusable function', ...
+% Interfaccia: una funzione step() per periodo, niente tempo assoluto,
+% niente logging su file.
+set_param(mdl, 'CodeInterfacePackaging', packaging, ...
                'CombineOutputUpdateFcns', 'on', ...
                'IncludeMdlTerminateFcn', 'off', ...
                'SupportAbsoluteTime', 'off', ...
