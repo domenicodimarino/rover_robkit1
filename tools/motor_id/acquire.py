@@ -50,7 +50,7 @@ STOP_COMMAND: str = "STOP\n"
 CSV_COMMA_COUNT: int = EXPECTED_COLUMN_COUNT - 1
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class AcquisitionResult:
     """Esito completo di una sessione di acquisizione ``motor``."""
 
@@ -142,7 +142,7 @@ def _open_serial_port(port: str, baudrate: int, timeout_s: float) -> Any:
     except ImportError as exc:
         raise RuntimeError(
             "Modulo 'pyserial' non installato in questo ambiente Python. "
-            "Installarlo in laboratorio con '~/.venvs/rover/bin/pip install pyserial' "
+            "Installarlo in laboratorio con 'python3 -m pip install pyserial' "
             "oppure usare --input-file / --stdin."
         ) from exc
 

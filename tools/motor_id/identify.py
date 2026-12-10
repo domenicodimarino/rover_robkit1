@@ -65,7 +65,7 @@ VALID_OMEGA_SOURCES: tuple[str, str] = ("vel", "encoder")
 VALID_ENC_MODES: tuple[str, str, str] = ("cumulative", "delta", "unknown")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class StepSegment:
     """Intervallo di campioni corrispondente a un singolo gradino di PWM."""
 
@@ -77,7 +77,7 @@ class StepSegment:
     pwm_pct: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class StepIdentification:
     """Risultati di identificazione per un singolo gradino di un motore."""
 
@@ -102,7 +102,7 @@ class StepIdentification:
     stalled: bool
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MotorSummary:
     """Riepilogo aggregato dei parametri identificati su tutti i gradini di un lato."""
 
@@ -122,7 +122,7 @@ class MotorSummary:
     r2_fopdt_mean: float | None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class QualityReport:
     """Diagnostica di qualità del dataset acquisito."""
 
@@ -142,7 +142,7 @@ class QualityReport:
     warnings: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class IdentificationReport:
     """Report completo di identificazione per entrambi i motori (L e R)."""
 

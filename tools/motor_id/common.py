@@ -74,7 +74,7 @@ def _check_int_range(name: str, value: int, min_val: int, max_val: int) -> int:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MotorSample:
     """Singolo campione dello schema CSV ``motor`` (campionamento nominale 10 ms)."""
 
@@ -128,7 +128,7 @@ class MotorSample:
         return self.enc_l_ticks if side == "l" else self.enc_r_ticks
 
 
-@dataclass(slots=True)
+@dataclass
 class MotorDataset:
     """Dataset completo letto da un CSV ``motor`` con metadati e campioni."""
 

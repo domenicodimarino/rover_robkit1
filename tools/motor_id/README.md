@@ -1,6 +1,6 @@
 # Strumenti Acquisizione e Identificazione Motori (`T22-acq`)
 
-Pacchetto Python (stdlib pura, `pyserial` opzionale solo per la porta seriale reale) per acquisire da `STM32G0` le risposte al gradino open-loop e stimare la funzione di trasferimento del primo ordine:
+Pacchetto Python >= 3.9 (stdlib pura, `pyserial` opzionale solo per la porta seriale reale) per acquisire da `STM32G0` le risposte al gradino open-loop e stimare la funzione di trasferimento del primo ordine:
 
 $$G(s) = \frac{\Omega(s)}{U(s)} = \frac{K}{\tau s + 1}$$
 
@@ -28,13 +28,13 @@ t_ms,pwm_l_pct,pwm_r_pct,enc_l_ticks,enc_r_ticks,vel_l_mms,vel_r_mms,v_batt_mv
 |---|---|---|---|
 | `t_ms` | `uint32` | `ms` | Timestamp monotono (passo nominale `10 ms`) |
 | `pwm_l_pct`, `pwm_r_pct` | `int16` | decimi di `%` | Dominio `-1000..1000` (es. `20%` PWM = `200`, `40%` = `400`) |
-| `enc_l_ticks`, `enc_r_ticks` | `int32` | `tick` | Contatore cumulativo oppure delta per passo (`identify.py` rileva la modalità automaticamente) |
+| `enc_l_ticks`, `enc_r_ticks` | `int32` | `tick` | Contatore cumulativo (scelto sul G0) oppure delta per passo; a bassi PWM permette di ricalcolare la velocità su finestre più ampie (`1 tick / 10 ms` a `540 tick/giro` ≈ `1,16 rad/s`) |
 | `vel_l_mms`, `vel_r_mms` | `int16` | `mm/s` | Convertita internamente in `rad/s` dividendo per `r = 32.5 mm` |
 | `v_batt_mv` | `uint16` | `mV` | Tensione batteria/rail durante la prova |
 
 ## Contratto seriale PC <-> STM32G0 (per P3)
 
-1. **Modalità predefinita passiva (consigliata):** il G0 esegue la propria sequenza di test (`20%, 40%, 60%, 80%` PWM da fermo, `Ts = 10 ms`) e invia su `USART2` (`115200` baud, 8N1) oppure `USART1` (`460800` baud) prima la riga header `t_ms,pwm_l_pct,...` e poi una riga CSV ogni `10 ms`. Eventuali messaggi di debug/boot che non hanno 8 campi separati da virgola vengono scartati automaticamente da `acquire.py`.
+1. **Modalità predefinita passiva (partenza prevista lato G0):** il G0 esegue la propria sequenza di test (`20%, 40%, 60%, 80%` PWM da fermo, `Ts = 10 ms`) e invia su **`USART2`** (`PA2/PA3`, `115200` baud, 8N1) prima la riga header `t_ms,pwm_l_pct,...` e poi una riga CSV ogni `10 ms` con `enc_l_ticks` / `enc_r_ticks` cumulativi (`USART1` a `460800` baud è riservata al collegamento con `ESP32`). Eventuali messaggi di debug/boot che non hanno 8 campi separati da virgola vengono scartati automaticamente da `acquire.py`.
 2. **Modalità attiva opzionale (`--send-steps`):** se il firmware G0 espone un parser testuale su UART, `acquire.py` può pilotare i gradini inviando comandi ASCII terminati da `\n`:
    - `STEP <pwm_l_d10> <pwm_r_d10> <dur_ms>\n` (es. `STEP 400 400 1200\n`)
    - `STOP\n` (inviato a fine gradino e automaticamente su `Ctrl+C`)
@@ -53,19 +53,19 @@ printf("%lu,%d,%d,%ld,%ld,%d,%d,%u\n",
 
 ## Comandi rapidi
 
-Dalla radice del repository (`/Users/domenicodimarino/uni/rover_robkit1`):
+Dalla radice del repository:
 
 ### 1. Eseguire i test unitari (offline)
 
 ```bash
-~/.venvs/rover/bin/python -m unittest discover -s tools/motor_id/tests -v
+python3 -m unittest discover -s tools/motor_id/tests -v
 ```
 
 ### 2. Test completo offline con il simulatore G0
 
 ```bash
-~/.venvs/rover/bin/python -m tools.motor_id.sim_g0 --stream-banner --vel-source ticks \
-  | ~/.venvs/rover/bin/python -m tools.motor_id.acquire --stdin --surface sim --description sim_check --identify
+python3 -m tools.motor_id.sim_g0 --stream-banner --vel-source ticks \
+  | python3 -m tools.motor_id.acquire --stdin --surface sim --description sim_check --identify
 ```
 
 ### 3. Acquisizione reale in laboratorio (richiede `pyserial` nell'ambiente lab)
@@ -73,13 +73,13 @@ Dalla radice del repository (`/Users/domenicodimarino/uni/rover_robkit1`):
 Installazione `pyserial` (solo sul PC di laboratorio):
 
 ```bash
-~/.venvs/rover/bin/pip install pyserial
+python3 -m pip install pyserial
 ```
 
 Cattura passiva su pavimento (`USART2` a `115200` baud, salvataggio automatico in `tests/integration/results/edc/`):
 
 ```bash
-~/.venvs/rover/bin/python -m tools.motor_id.acquire \
+python3 -m tools.motor_id.acquire \
   --port /dev/cu.usbmodemXXXX \
   --baud 115200 \
   --surface floor \
@@ -91,7 +91,7 @@ Cattura passiva su pavimento (`USART2` a `115200` baud, salvataggio automatico i
 Cattura attiva opzionale pilotando i gradini `20,40,60,80%` dal PC:
 
 ```bash
-~/.venvs/rover/bin/python -m tools.motor_id.acquire \
+python3 -m tools.motor_id.acquire \
   --port /dev/cu.usbmodemXXXX \
   --baud 115200 \
   --send-steps 20,40,60,80 \
@@ -105,7 +105,7 @@ Cattura attiva opzionale pilotando i gradini `20,40,60,80%` dal PC:
 ### 4. Identificazione ed export report/MATLAB su CSV già registrati
 
 ```bash
-~/.venvs/rover/bin/python -m tools.motor_id.identify \
+python3 -m tools.motor_id.identify \
   tests/integration/results/edc/20261221_1030_g0_motor_step_openloop_6v.csv \
   --md-out tests/integration/results/edc/motor_id_report.md \
   --json-out tests/integration/results/edc/motor_id_report.json \

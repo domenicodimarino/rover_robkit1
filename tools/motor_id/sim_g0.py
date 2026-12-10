@@ -69,7 +69,7 @@ _SIM_BOOT_BANNER: tuple[str, ...] = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class MotorPlantParams:
     """Parametri del modello del 1o ordine di un singolo asse motore."""
 
@@ -95,7 +95,7 @@ class MotorPlantParams:
             )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class SimConfig:
     """Configurazione completa della simulazione open-loop a gradini."""
 
@@ -160,7 +160,7 @@ class SimConfig:
             raise ValueError(f"ticks_per_rev non valido: {self.ticks_per_rev}")
 
 
-@dataclass(slots=True)
+@dataclass
 class _ChannelRuntime:
     """Stato interno di simulazione di un singolo canale motore."""
 
