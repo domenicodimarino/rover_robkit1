@@ -28,7 +28,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include <stdio.h>
 #include "sr04.h"
 /* USER CODE END Includes */
 
@@ -125,16 +124,6 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    sr04_trigger(&ultrasonic);
-    HAL_Delay(60);
-
-    char msg[64];
-    int len = snprintf(msg, sizeof(msg), "Distance: %lu mm\r\n",
-                       (unsigned long)ultrasonic.distance);
-    if (len > 0)
-    {
-      HAL_UART_Transmit(&hlpuart1, (uint8_t *)msg, (uint16_t)len, 50U);
-    }
   }
   /* USER CODE END 3 */
 }

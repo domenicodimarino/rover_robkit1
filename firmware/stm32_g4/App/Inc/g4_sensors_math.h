@@ -47,7 +47,7 @@ int16_t g4_joy_raw_to_pct10(uint16_t adc_raw);
  * @brief Converte la durata dell'eco sonar [us] in distanza [mm] con saturazione sicura.
  * @param echo_us   Durata impulso eco in microsecondi.
  * @param offset_mm Offset di calibrazione con segno [mm].
- * @return Distanza in millimetri compresa tra 0 e SONAR_MAX_VALID_MM.
+ * @return Distanza in millimetri compresa tra 0 e G4_SONAR_MAX_VALID_MM.
  */
 uint16_t g4_sonar_us_to_mm(uint32_t echo_us, int32_t offset_mm);
 

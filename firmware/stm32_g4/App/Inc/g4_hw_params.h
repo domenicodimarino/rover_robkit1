@@ -18,9 +18,9 @@
  * 1. ADC 12 BIT, JOYSTICK E PULSANTI G4
  * ========================================================================= */
 #define G4_ADC_VREF_MV              (3300U)    /**< Tensione di riferimento ADC [mV] */
-#define G4_ADC_RAW_MIN              (0U)
-#define G4_ADC_RAW_MAX              (4095U)
-#define G4_JOY_ADC_CENTER           (2048U)
+#define G4_ADC_RAW_MIN              (0U)       /**< Valore minimo ADC 12 bit [LSB] */
+#define G4_ADC_RAW_MAX              (4095U)    /**< Valore massimo ADC 12 bit [LSB] */
+#define G4_JOY_ADC_CENTER           (2048U)    /**< Centro nominale assi joystick [LSB] */
 /** Zona morta in LSB derivata da ROVER_JOY_DEADZONE_PERMILLE (+/-5% di 2048). */
 #define G4_JOY_DEADZONE_RAW         ((G4_JOY_ADC_CENTER * (uint32_t)ROVER_JOY_DEADZONE_PERMILLE) / 1000U)
 #define G4_JOY_FAULT_MIN_RAW        (100U)     /**< Soglia inferiore valore impossibile */
@@ -38,6 +38,7 @@
 #define G4_SONAR_SOUND_SPEED_MS     (343U)     /**< Velocita del suono a 20 C [m/s] */
 #define G4_SONAR_ECHO_TIMEOUT_US    (25000U)   /**< Timeout eco (~4,2 m) [us] */
 #define G4_SONAR_MAX_VALID_MM       (4000U)    /**< Portata fisica massima HC-SR04/US-100 [mm] */
+#define G4_SONAR_BLIND_ZONE_MM      (80U)      /**< Soglia zona cieca sonar [mm] */
 #define G4_SONAR_BRAKE_TARGET_MM    (850U)     /**< Target arresto frenata dolce / isteresi ESTOP [mm] */
 
 /* =========================================================================

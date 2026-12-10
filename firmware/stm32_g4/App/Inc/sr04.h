@@ -1,5 +1,6 @@
 /**
  * @file    sr04.h
+ * @author  Mini Rover Team (P2 - STM32G4 / P4)
  * @brief   Driver per sensore ad ultrasuoni SR04 tramite Timer Input Capture.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -15,12 +16,13 @@ extern "C" {
 
 #include <stdint.h>
 #include "stm32g4xx_hal.h"
+#include "g4_hw_params.h"
 
-/** @brief Portata massima valida del sensore in millimetri (4 m). */
-#define SR04_MAX_RANGE_MM       4000U
+/** @brief Portata massima valida del sensore in millimetri (da g4_hw_params.h). */
+#define SR04_MAX_RANGE_MM       G4_SONAR_MAX_VALID_MM
 
 /** @brief Offset di calibrazione di default in millimetri (con segno). */
-#define SR04_DEFAULT_OFFSET_MM  0
+#define SR04_DEFAULT_OFFSET_MM  (0)
 
 /**
  * @brief Descrittore di un sensore ad ultrasuoni.
@@ -41,13 +43,13 @@ typedef struct {
 } sr04_t;
 
 /**
- * @brief Inizializza il sensore, abilita DWT per il trigger a 10 us e avvia Input Capture.
+ * @brief Inizializza il sensore, abilita il contatore DWT senza azzerarlo e avvia Input Capture.
  * @param dev Puntatore alla struttura del sensore.
  */
 void sr04_init(sr04_t *dev);
 
 /**
- * @brief Invia un impulso di trigger da 10 us senza bloccare con HAL_Delay().
+ * @brief Invia un impulso di trigger di durata G4_SONAR_TRIG_PULSE_US senza usare HAL_Delay().
  * @param dev Puntatore alla struttura del sensore.
  */
 void sr04_trigger(sr04_t *dev);

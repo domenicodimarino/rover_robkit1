@@ -2,8 +2,8 @@
 title: "Specifica del Formato dei Dati Registrati (T06)"
 subtitle: "Progetto Mini Rover — STEVAL-ROBKIT1"
 author: "Giovanni Adinolfi (P2 - STM32G4) — Gruppo Mini Rover"
-date: "2026-12-05"
-version: "1.0"
+date: "2026-12-10"
+version: "1.1"
 ---
 
 # Specifica del Formato dei Dati Registrati (T06)
@@ -126,8 +126,8 @@ t_ms,board_id,sys_mode,fault_flags,cmd_v_mms,cmd_w_mrads,dist_f_mm,dist_l_mm,dis
 | Colonna | Tipo | Unità / Dominio | Descrizione |
 | :--- | :--- | :--- | :--- |
 | `t_ms` | `uint32` | `ms` | Timestamp di sistema |
-| `board_id` | `uint8` | enum | `1=H7`, `2=G4`, `3=G0`, `4=ESP32` |
-| `sys_mode` | `uint8` | enum | `0=INIT`, `1=NORMAL`, `2=DEGRADED`, `3=ESTOP` |
+| `board_id` | `uint8` | enum | `0=NONE`, `1=H7`, `2=G4`, `3=ESP32`, `4=G0` (`rover_board_id_t`) |
+| `sys_mode` | `uint8` | enum | `0=INIT`, `1=NORMAL`, `2=DEGRADED_L1`, `3=DEGRADED_L2`, `4=STOP` (`rover_op_mode_t`) |
 | `fault_flags` | `uint32` | bitmask | Bit 0..8 mappati ai Guasti `1..9` del Catalogo Malfunzionamenti |
 | `cmd_v_mms` | `int16` | `mm/s` | Velocità lineare comandata |
 | `cmd_w_mrads` | `int16` | `mrad/s` | Velocità angolare comandata |
@@ -153,7 +153,7 @@ t_ms,board_id,task_id,release_us,start_us,finish_us,exec_us,resp_us,deadline_us,
 | Colonna | Tipo | Unità / Dominio | Descrizione |
 | :--- | :--- | :--- | :--- |
 | `t_ms` | `uint32` | `ms` | Timestamp di registrazione campione |
-| `board_id` | `uint8` | enum | `1=H7`, `2=G4`, `3=G0`, `4=ESP32` |
+| `board_id` | `uint8` | enum | `0=NONE`, `1=H7`, `2=G4`, `3=ESP32`, `4=G0` (`rover_board_id_t`) |
 | `task_id` | `uint8` | enum | Identificativo numerico del task (tabella in Documento RTSA) |
 | `release_us` | `uint32` | `us` | Istante nominale di rilascio |
 | `start_us` | `uint32` | `us` | Istante effettivo di inizio esecuzione |
