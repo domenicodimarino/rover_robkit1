@@ -52,7 +52,6 @@ static bool run_unicycle_sil(void)
 
     for (i = 0U; i < SIL_UNICYCLE_LEN; i++) {
         const sil_unicycle_vec_t *v = &k_sil_unicycle[i];
-        bool ok = true;
 
         rover_unicycle_U.v_cmd        = v->v_cmd;
         rover_unicycle_U.omega_cmd    = v->omega_cmd;
@@ -61,7 +60,7 @@ static bool run_unicycle_sil(void)
 
         rover_unicycle_step();
 
-        ok = check_close(rover_unicycle_Y.omega_R_ref, v->exp_omega_R_ref, &max_err) && ok;
+        bool ok = check_close(rover_unicycle_Y.omega_R_ref, v->exp_omega_R_ref, &max_err);
         ok = check_close(rover_unicycle_Y.omega_L_ref, v->exp_omega_L_ref, &max_err) && ok;
         ok = check_close(rover_unicycle_Y.v_R_ref,     v->exp_v_R_ref,     &max_err) && ok;
         ok = check_close(rover_unicycle_Y.v_L_ref,     v->exp_v_L_ref,     &max_err) && ok;
@@ -97,7 +96,6 @@ static bool run_odometry_sil(void)
 
     for (i = 0U; i < SIL_ODOMETRY_LEN; i++) {
         const sil_odometry_vec_t *v = &k_sil_odometry[i];
-        bool ok = true;
 
         rover_odometry_U.delta_ticks_R = v->dN_R;
         rover_odometry_U.delta_ticks_L = v->dN_L;
@@ -105,7 +103,7 @@ static bool run_odometry_sil(void)
 
         rover_odometry_step();
 
-        ok = check_close(rover_odometry_Y.x_m,       v->exp_x_m,       &max_err) && ok;
+        bool ok = check_close(rover_odometry_Y.x_m,       v->exp_x_m,       &max_err);
         ok = check_close(rover_odometry_Y.y_m,       v->exp_y_m,       &max_err) && ok;
         ok = check_close(rover_odometry_Y.theta_rad, v->exp_theta_rad, &max_err) && ok;
 

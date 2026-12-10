@@ -53,7 +53,6 @@ function generate_one_model(base_dir, tmp_work, ec_root, mdl, ts_s)
     fprintf('\n[codegen] Generazione codice C per %s.slx...\n', mdl);
     load_system(fullfile(base_dir, [mdl '.slx']));
 
-    % Disabilita parallel build (workaround stabilita R2026b)
     slbuild(mdl);
 
     rtw_dir = fullfile(tmp_work, [mdl '_ert_rtw']);

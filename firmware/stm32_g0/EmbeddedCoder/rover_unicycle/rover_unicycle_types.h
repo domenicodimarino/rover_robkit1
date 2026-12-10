@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'rover_unicycle'.
  *
- * Model version                  : 1.2
- * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Wed Dec  9 14:27:44 2026
+ * Model version                  : 1.1
+ * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
+ * C/C++ source code generated on : Thu Dec 10 10:00:06 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M

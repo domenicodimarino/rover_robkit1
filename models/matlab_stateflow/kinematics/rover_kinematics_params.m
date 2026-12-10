@@ -15,7 +15,9 @@ function p = rover_kinematics_params()
     p.r_left_m         = single(0.0325);
     p.wheel_base_m     = single(0.135);
 
-    % Risoluzione encoder di quadratura (modalita x4, riduzione 1:48)
+    % Risoluzione encoder di quadratura: 540 da dispensa 2v2 Sez. 1.4 (x4, riduzione 1:48).
+    % Nota: in ST Robkit_MotorCtrl/encoder.h compare PULSES_PER_REVOLUTION = 1060;
+    % valore DA CONFERMARE SU KIT FISICO (T01 / T22-acq / driver encoder G0).
     p.ticks_per_rev    = single(540.0);
     p.k_enc_right_m    = single((2.0 * pi * double(p.r_right_m)) / double(p.ticks_per_rev));
     p.k_enc_left_m     = single((2.0 * pi * double(p.r_left_m))  / double(p.ticks_per_rev));

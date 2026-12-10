@@ -8,8 +8,8 @@
  * Code generated for Simulink model 'rover_odometry'.
  *
  * Model version                  : 1.1
- * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Wed Dec  9 14:27:48 2026
+ * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
+ * C/C++ source code generated on : Thu Dec 10 10:00:13 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,8 +21,7 @@
 #define rover_odometry_h_
 #ifndef rover_odometry_COMMON_INCLUDES_
 #define rover_odometry_COMMON_INCLUDES_
-#include <stdbool.h>
-#include <stdint.h>
+#include "rtwtypes.h"
 #endif                                 /* rover_odometry_COMMON_INCLUDES_ */
 
 #include "rover_odometry_types.h"
@@ -36,33 +35,33 @@
 #define rtmSetErrorStatus(rtm, val)    ((rtm)->errorStatus = (val))
 #endif
 
-/* Block signals and states (default storage) for system '<Root>' */
+/* Block states (default storage) for system '<Root>' */
 typedef struct {
-  float delay_x_DSTATE;                /* '<Root>/delay_x' */
-  float delay_theta_DSTATE;            /* '<Root>/delay_theta' */
-  float delay_y_DSTATE;                /* '<Root>/delay_y' */
+  real32_T delay_x_DSTATE;             /* '<Root>/delay_x' */
+  real32_T delay_theta_DSTATE;         /* '<Root>/delay_theta' */
+  real32_T delay_y_DSTATE;             /* '<Root>/delay_y' */
 } DW_rover_odometry_T;
 
 /* External inputs (root inport signals with default storage) */
 typedef struct {
-  int32_t delta_ticks_R;               /* '<Root>/delta_ticks_R' */
-  int32_t delta_ticks_L;               /* '<Root>/delta_ticks_L' */
-  bool reset_pose;                     /* '<Root>/reset_pose' */
+  int32_T delta_ticks_R;               /* '<Root>/delta_ticks_R' */
+  int32_T delta_ticks_L;               /* '<Root>/delta_ticks_L' */
+  boolean_T reset_pose;                /* '<Root>/reset_pose' */
 } ExtU_rover_odometry_T;
 
 /* External outputs (root outports fed by signals with default storage) */
 typedef struct {
-  float x_m;                           /* '<Root>/x_m' */
-  float y_m;                           /* '<Root>/y_m' */
-  float theta_rad;                     /* '<Root>/theta_rad' */
+  real32_T x_m;                        /* '<Root>/x_m' */
+  real32_T y_m;                        /* '<Root>/y_m' */
+  real32_T theta_rad;                  /* '<Root>/theta_rad' */
 } ExtY_rover_odometry_T;
 
 /* Real-time Model Data Structure */
 struct tag_RTM_rover_odometry_T {
-  const char * volatile errorStatus;
+  const char_T * volatile errorStatus;
 };
 
-/* Block signals and states (default storage) */
+/* Block states (default storage) */
 extern DW_rover_odometry_T rover_odometry_DW;
 
 /* External inputs (root inport signals with default storage) */

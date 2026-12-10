@@ -8,8 +8,8 @@
  * Code generated for Simulink model 'rover_odometry'.
  *
  * Model version                  : 1.1
- * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Wed Dec  9 14:27:48 2026
+ * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
+ * C/C++ source code generated on : Thu Dec 10 10:00:13 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -19,8 +19,9 @@
 
 #include "rover_odometry.h"
 #include <math.h>
+#include "rtwtypes.h"
 
-/* Block signals and states (default storage) */
+/* Block states (default storage) */
 DW_rover_odometry_T rover_odometry_DW;
 
 /* External inputs (root inport signals with default storage) */
@@ -36,21 +37,21 @@ RT_MODEL_rover_odometry_T *const rover_odometry_M = &rover_odometry_M_;
 /* Model step function */
 void rover_odometry_step(void)
 {
-  float rtb_gain_half_ds;
-  float rtb_gain_k_enc_L;
-  float rtb_gain_k_enc_R;
+  real32_T rtb_gain_half_ds;
+  real32_T rtb_gain_k_enc_L;
+  real32_T rtb_gain_k_enc_R;
 
   /* Gain: '<Root>/gain_k_enc_R' incorporates:
    *  DataTypeConversion: '<Root>/cast_ticks_R'
    *  Inport: '<Root>/delta_ticks_R'
    */
-  rtb_gain_k_enc_R = 0.00037815465F * (float)rover_odometry_U.delta_ticks_R;
+  rtb_gain_k_enc_R = 0.000378154655F * (real32_T)rover_odometry_U.delta_ticks_R;
 
   /* Gain: '<Root>/gain_k_enc_L' incorporates:
    *  DataTypeConversion: '<Root>/cast_ticks_L'
    *  Inport: '<Root>/delta_ticks_L'
    */
-  rtb_gain_k_enc_L = 0.00037815465F * (float)rover_odometry_U.delta_ticks_L;
+  rtb_gain_k_enc_L = 0.000378154655F * (real32_T)rover_odometry_U.delta_ticks_L;
 
   /* Gain: '<Root>/gain_half_ds' incorporates:
    *  Sum: '<Root>/sum_ds'
@@ -60,7 +61,7 @@ void rover_odometry_step(void)
   /* Gain: '<Root>/gain_inv_b' incorporates:
    *  Sum: '<Root>/diff_ds'
    */
-  rtb_gain_k_enc_R = (rtb_gain_k_enc_R - rtb_gain_k_enc_L) * 7.4074073F;
+  rtb_gain_k_enc_R = (rtb_gain_k_enc_R - rtb_gain_k_enc_L) * 7.40740728F;
 
   /* Sum: '<Root>/sum_theta_mid' incorporates:
    *  Gain: '<Root>/gain_half_dtheta'
@@ -115,12 +116,12 @@ void rover_odometry_step(void)
      *  Constant: '<S1>/const_pi'
      *  RelationalOperator: '<S1>/cmp_ge_pi'
      */
-    if (rover_odometry_DW.delay_theta_DSTATE >= 3.1415927F) {
+    if (rover_odometry_DW.delay_theta_DSTATE >= 3.14159274F) {
       /* Sum: '<Root>/sum_theta' incorporates:
        *  Constant: '<S1>/const_two_pi'
        *  Sum: '<S1>/sub_2pi'
        */
-      rover_odometry_DW.delay_theta_DSTATE -= 6.2831855F;
+      rover_odometry_DW.delay_theta_DSTATE -= 6.28318548F;
     }
 
     /* End of Switch: '<S1>/sw_high' */
@@ -129,13 +130,13 @@ void rover_odometry_step(void)
      *  Constant: '<S1>/const_neg_pi'
      *  RelationalOperator: '<S1>/cmp_lt_npi'
      */
-    if (rover_odometry_DW.delay_theta_DSTATE < -3.1415927F) {
+    if (rover_odometry_DW.delay_theta_DSTATE < -3.14159274F) {
       /* Sum: '<Root>/sum_theta' incorporates:
        *  Constant: '<S1>/const_two_pi'
        *  Sum: '<S1>/add_2pi'
        *  UnitDelay: '<Root>/delay_theta'
        */
-      rover_odometry_DW.delay_theta_DSTATE += 6.2831855F;
+      rover_odometry_DW.delay_theta_DSTATE += 6.28318548F;
     }
 
     /* End of Switch: '<S1>/sw_low' */

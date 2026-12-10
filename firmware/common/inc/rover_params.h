@@ -18,8 +18,8 @@
 #define ROVER_WHEEL_RADIUS_M            (0.0325F)
 #define ROVER_WHEEL_BASE_MM             (135U)
 #define ROVER_WHEEL_BASE_M              (0.135F)
-#define ROVER_ENCODER_TICKS_PER_REV     (540U)
-#define ROVER_ENCODER_M_PER_TICK        (0.00037818F)
+#define ROVER_ENCODER_TICKS_PER_REV     (540U)   /**< Da dispensa 2v2 Sez. 1.4; da confermare su kit vs 1060 */
+#define ROVER_ENCODER_M_PER_TICK        (0.00037815F) /**< 2*pi*0.0325 / 540 [m/tick] */
 
 /* ==================== 2. Limiti di velocita, rotazione e rampe ==================== */
 #define ROVER_V_MAX_MMS                 (250)

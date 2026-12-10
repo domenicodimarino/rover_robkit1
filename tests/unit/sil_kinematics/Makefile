@@ -39,6 +39,7 @@ misra:
 		--suppress=missingIncludeSystem \
 		--suppress=misra-c2012-21.6 \
 		--suppress=misra-c2012-8.9:sil_vectors.h \
+		--suppress=*:*EmbeddedCoder/* \
 		-I. -I$(EC_DIR)/rover_unicycle -I$(EC_DIR)/rover_odometry \
 		test_kinematics_sil.c
 

@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'rover_unicycle'.
  *
- * Model version                  : 1.2
- * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Wed Dec  9 14:27:44 2026
+ * Model version                  : 1.1
+ * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
+ * C/C++ source code generated on : Thu Dec 10 10:00:06 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -18,6 +18,7 @@
  */
 
 #include "rover_unicycle.h"
+#include "rtwtypes.h"
 
 /* External inputs (root inport signals with default storage) */
 ExtU_rover_unicycle_T rover_unicycle_U;
@@ -32,8 +33,8 @@ RT_MODEL_rover_unicycle_T *const rover_unicycle_M = &rover_unicycle_M_;
 /* Model step function */
 void rover_unicycle_step(void)
 {
-  float rtb_gain_rL;
-  float rtb_gain_rR;
+  real32_T rtb_gain_rL;
+  real32_T rtb_gain_rR;
 
   /* Saturate: '<Root>/sat_v' incorporates:
    *  Inport: '<Root>/v_cmd'
@@ -73,7 +74,7 @@ void rover_unicycle_step(void)
   /* Outport: '<Root>/omega_R_ref' incorporates:
    *  Gain: '<Root>/gain_inv_rR'
    */
-  rover_unicycle_Y.omega_R_ref = 30.769232F * rtb_gain_rR;
+  rover_unicycle_Y.omega_R_ref = 30.7692318F * rtb_gain_rR;
 
   /* Outport: '<Root>/v_R_ref' */
   rover_unicycle_Y.v_R_ref = rtb_gain_rR;
@@ -84,7 +85,7 @@ void rover_unicycle_step(void)
   /* Outport: '<Root>/omega_L_ref' incorporates:
    *  Gain: '<Root>/gain_inv_rL'
    */
-  rover_unicycle_Y.omega_L_ref = 30.769232F * rover_unicycle_Y.v_L_ref;
+  rover_unicycle_Y.omega_L_ref = 30.7692318F * rover_unicycle_Y.v_L_ref;
 
   /* Gain: '<Root>/gain_rR' incorporates:
    *  Inport: '<Root>/omega_R_meas'
@@ -106,7 +107,7 @@ void rover_unicycle_step(void)
    *  Gain: '<Root>/gain_inv_b'
    *  Sum: '<Root>/diff_v_meas'
    */
-  rover_unicycle_Y.omega_meas = (rtb_gain_rR - rtb_gain_rL) * 7.4074073F;
+  rover_unicycle_Y.omega_meas = (rtb_gain_rR - rtb_gain_rL) * 7.40740728F;
 }
 
 /* Model initialize function */

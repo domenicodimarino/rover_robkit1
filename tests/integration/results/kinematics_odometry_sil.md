@@ -1,20 +1,20 @@
 # Evidenze Validazione Cinematica Uniciclo, Odometria Midpoint e SIL (STM32G0)
 
-**Data prova:** 9 dicembre 2026  
+**Data prova:** 10 dicembre 2026  
 **Branch:** `models/unicycle-odometry`  
-**Strumenti:** MATLAB R2026b + Simulink + Embedded Coder (`ert.tlc`, `ARM Cortex-M`, `C99`, `single`) · `gcc` C99 (`-Wall -Wextra -Werror`) · `cppcheck --addon=misra` · `doxygen`
+**Strumenti:** MATLAB R2025b + Simulink + Embedded Coder (`ert.tlc`, `ARM Cortex-M`, `C99`, `single`) · `gcc` C99 (`-Wall -Wextra -Werror`) · `cppcheck --addon=misra` · `doxygen`
 
 ---
 
 ## 1. Modelli Simulink e Codice Generato
 
 - **`models/matlab_stateflow/kinematics/rover_unicycle.slx`** (`Ts = 0.01 s`, `10 ms` per task PID G0):
-  - Cinematica inversa con saturazione (`|v| <= 0.25 m/s`, `|omega| <= 2.0 rad/s`): `(v_cmd, omega_cmd) -> (omega_R_ref, omega_L_ref, v_R_ref, v_L_ref)`.
+  - Cinematica inversa con saturazione separata sugli ingressi (`|v| <= 0.25 m/s`, `|omega| <= 2.0 rad/s`): `(v_cmd, omega_cmd) -> (omega_R_ref, omega_L_ref, v_R_ref, v_L_ref)`. Nota: al massimo simultaneo di entrambi gli ingressi la ruota esterna raggiunge `0.385 m/s` (`~11.85 rad/s`); l'eventuale saturazione/scaling sulle velocità di ruota verrà valutata dopo la misura reale di $\omega_{\max}$ in `T22-acq`.
   - Cinematica diretta: `(omega_R_meas, omega_L_meas) -> (v_meas, omega_meas)`.
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_unicycle/` (solo `float`, zero `double`, zero divisioni a runtime).
 - **`models/matlab_stateflow/kinematics/rover_odometry.slx`** (`Ts = 0.02 s`, `20 ms` per task odometria G0):
-  - Integrazione Midpoint da tick encoder `int32` (`540 tick/giro`, $K_{\text{enc}} \approx 3.7815\times 10^{-4}\text{ m/tick}$, parametri `r_R`, `r_L` separati per calibrazione UMBmark).
-  - Normalizzazione angolo `normalize_angle` in $[-\pi, \pi)$ a complessita costante **O(1)** (zero loop, WCET deterministico) + `reset_pose`.
+  - Integrazione Midpoint da tick encoder `int32` (`540 tick/giro` da dispensa `2v2` Sez. 1.4 — valore provvisorio da confermare sul kit fisico rispetto a `PULSES_PER_REVOLUTION = 1060` in `Robkit_MotorCtrl/encoder.h`; $K_{\text{enc}} = 0.00037815\text{ m/tick}$ allineato tra modello e `ROVER_ENCODER_M_PER_TICK` in `rover_params.h`, con parametri `r_R`, `r_L` separati per calibrazione UMBmark).
+  - Normalizzazione angolo `normalize_angle` in $[-\pi, \pi)$ a complessita costante **O(1)** (zero loop, WCET deterministico) + `reset_pose` (comportamento intenzionale: quando `reset_pose == true`, la posa in uscita viene forzata a `(0, 0, 0)` scartando gli eventuali tick encoder di quel singolo ciclo di reset).
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_odometry/` (`cosf`/`sinf`, solo `float`).
 
 ---
