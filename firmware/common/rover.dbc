@@ -110,13 +110,13 @@ BO_ 57 G4_SONAR_TEMP: 8 G4
  SG_ seq : 48|8@1+ (1,0) [0|255] "" H7
  SG_ crc : 56|8@1+ (1,0) [0|255] "" H7
 
-BO_ 58 G4_JOYSTICK: 8 G4
- SG_ joy_v_permille : 0|16@1- (1,0) [-1000|1000] "" H7
- SG_ joy_w_permille : 16|16@1- (1,0) [-1000|1000] "" H7
- SG_ buttons_state : 32|8@1+ (1,0) [0|255] "" H7
- SG_ joy_health : 40|8@1+ (1,0) [0|255] "" H7
- SG_ seq : 48|8@1+ (1,0) [0|255] "" H7
- SG_ crc : 56|8@1+ (1,0) [0|255] "" H7
+BO_ 58 ESP32_JOYSTICK: 8 ESP32
+ SG_ joy_v_permille : 0|16@1- (1,0) [-1000|1000] "" H7,G4
+ SG_ joy_w_permille : 16|16@1- (1,0) [-1000|1000] "" H7,G4
+ SG_ buttons_state : 32|8@1+ (1,0) [0|255] "" H7,G4
+ SG_ joy_health : 40|8@1+ (1,0) [0|255] "" H7,G4
+ SG_ seq : 48|8@1+ (1,0) [0|255] "" H7,G4
+ SG_ crc : 56|8@1+ (1,0) [0|255] "" H7,G4
 
 BO_ 59 G4_HEALTH: 8 G4
  SG_ batt_mv : 0|16@1+ (1,0) [0|12000] "mV" H7
@@ -170,7 +170,7 @@ CM_ BO_ 50 "Heading MotionEC e misure IMU H7 per cross-check (20 ms)";
 CM_ BO_ 51 "Batteria, pulsanti locali e diagnostica guasti H7 (20 ms)";
 CM_ BO_ 56 "Distanze 3 sonar frontale e +/-45 gradi acquisite da G4 (20 ms)";
 CM_ BO_ 57 "Stato ostacoli in movimento/improvvisi, salute sonar e temperatura interna G4 (20 ms)";
-CM_ BO_ 58 "Comandi joystick, pulsanti e combo retromarcia acquisiti da G4 (20 ms)";
+CM_ BO_ 58 "Comandi joystick BLE (8BitDo Ultimate 2C), pulsanti e combo retromarcia acquisiti da ESP32 (20 ms)";
 CM_ BO_ 59 "Batteria, allarme termico e diagnostica guasti G4 (20 ms)";
 CM_ BO_ 64 "Velocita ruote e stato/guasti attuazione G0 inoltrati da ESP32 (20 ms)";
 CM_ BO_ 65 "Dati IMU G0 per cross-check e tensione rail 6 V inoltrati da ESP32 (50 ms)";

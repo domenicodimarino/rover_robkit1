@@ -42,7 +42,9 @@ typedef enum {
     BRIDGE_STOP_NONE          = 0, /**< Nessuna condizione di arresto attiva. */
     BRIDGE_STOP_CAN_ESTOP     = 1, /**< Comando E-Stop ricevuto su bus CAN (0x10/0x11). */
     BRIDGE_STOP_DUAL_TIMEOUT  = 2, /**< Timeout contemporaneo H7 e G4 (200 ms). */
-    BRIDGE_STOP_DEADLINE_MISS = 3  /**< Superata soglia di 3 deadline miss consecutivi. */
+    BRIDGE_STOP_DEADLINE_MISS = 3, /**< Superata soglia di 3 deadline miss consecutivi. */
+    BRIDGE_STOP_GAMEPAD_ESTOP = 4, /**< Pulsante E-Stop premuto sul gamepad BLE (B). */
+    BRIDGE_STOP_GAMEPAD_LOST  = 5  /**< Disconnessione improvvisa del gamepad BLE. */
 } bridge_stop_reason_t;
 
 /** @brief Snapshot atomico dello stato condiviso letto dai task sotto mutex. */

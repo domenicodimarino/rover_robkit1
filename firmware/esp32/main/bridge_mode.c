@@ -261,6 +261,12 @@ const char *bridge_stop_reason_to_str(bridge_stop_reason_t reason)
         case BRIDGE_STOP_DEADLINE_MISS:
             str = "DEADLINE_MISS_3X";
             break;
+        case BRIDGE_STOP_GAMEPAD_ESTOP:
+            str = "GAMEPAD_ESTOP";
+            break;
+        case BRIDGE_STOP_GAMEPAD_LOST:
+            str = "GAMEPAD_LOST";
+            break;
         default:
             str = "UNKNOWN";
             break;
