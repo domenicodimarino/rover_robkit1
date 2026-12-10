@@ -87,7 +87,7 @@ typedef struct {
 #define G0_ALIVE_BIT(id)      ((uint32_t)1U << (uint32_t)(id))
 #define G0_ALIVE_MASK         (G0_ALIVE_BIT(G0_T_MOTOR) | G0_ALIVE_BIT(G0_T_TELEM) | G0_ALIVE_BIT(G0_T_IMU_ODO))
 
-/* SW1 premuto (livello alto): tMotor sfora la deadline, per provare il fail-silent */
+/* SW1 premuto (livello basso, pull-up R46): tMotor sfora la deadline, per provare il fail-silent */
 #define G0_FORCE_OVERRUN_US   (G0_PERIOD_MOTOR_MS * 1000U)
 
 /* Riepilogo su USART2 ogni secondo */
@@ -320,7 +320,7 @@ void MotorTask(void *argument)
     uint16_t t0 = g0_task_begin(G0_T_MOTOR, true);
     g0_busy_wait_us(t0, G0_LOAD_MOTOR_US);
     if ((!g0_fail_silent) &&
-        (HAL_GPIO_ReadPin(SW1_GPIO_Port, SW1_Pin) == GPIO_PIN_SET))
+        (HAL_GPIO_ReadPin(SW1_GPIO_Port, SW1_Pin) == GPIO_PIN_RESET))
     {
       g0_busy_wait_us(t0, (uint16_t)(G0_LOAD_MOTOR_US + G0_FORCE_OVERRUN_US));
     }
