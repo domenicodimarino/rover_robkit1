@@ -147,4 +147,18 @@ typedef enum {
 #define ROVER_G0_FAULT_IMU              ((uint8_t)(1U << 6U))
 #define ROVER_G0_FAULT_RAIL_6V          ((uint8_t)(1U << 7U))
 
+/* Bitmask pulsanti e stato salute in ESP32_JOYSTICK (0x3A) */
+#define ROVER_JOY_BTN_ESTOP_BIT         ((uint8_t)(1U << 0U)) /**< Pulsante E-Stop (B su gamepad BLE) */
+#define ROVER_JOY_BTN_ACTION_BIT        ((uint8_t)(1U << 1U)) /**< Pulsante azione joystick premuto (A su gamepad BLE) */
+#define ROVER_JOY_BTN_CLICK_180_BIT     ((uint8_t)(1U << 2U)) /**< Impulso 1 click su A: rotazione 180 gradi */
+#define ROVER_JOY_BTN_CLICK_AUTO_BIT    ((uint8_t)(1U << 3U)) /**< Impulso 2 click su A: modalita guida autonoma */
+#define ROVER_JOY_BTN_REV_COMBO_BIT     ((uint8_t)(1U << 4U)) /**< Combo retromarcia diretta (A + stick indietro >= 800 ms) */
+
+/** @brief Stato di salute del controller joystick in ESP32_JOYSTICK.joy_health (0x3A). */
+typedef enum {
+    ROVER_JOY_HEALTH_DISCONNECTED = 0, /**< Gamepad BLE non connesso o disconnesso. */
+    ROVER_JOY_HEALTH_OK           = 1, /**< Gamepad connesso con assi e comandi validi. */
+    ROVER_JOY_HEALTH_FAULT        = 2  /**< Guasto asse (valore fuori range continuo >= 100 ms). */
+} rover_joy_health_t;
+
 #endif /* ROVER_PARAMS_H */

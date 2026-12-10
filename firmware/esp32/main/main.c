@@ -12,6 +12,7 @@
 
 #include "board_io.h"
 #include "board_pins.h"
+#include "bridge_ble_gamepad.h"
 #include "bridge_scenarios.h"
 #include "bridge_tasks.h"
 #include "esp_log.h"
@@ -40,8 +41,8 @@ void app_main(void)
              (int)BOARD_PIN_UART_G0_RX,
              BOARD_UART_G0_BAUDRATE);
 
-    if ((!bridge_tasks_start()) || (!bridge_scenarios_start())) {
-        ESP_LOGE(TAG, "Errore critico: impossibile avviare il task set FreeRTOS.");
+    if ((!bridge_tasks_start()) || (!bridge_scenarios_start()) || (!bridge_ble_gamepad_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il task set FreeRTOS o Bluepad32.");
         board_io_led_set_rgb(true, false, false);
     }
 }

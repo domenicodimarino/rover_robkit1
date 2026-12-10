@@ -266,6 +266,42 @@ static void test_defensive_errors(void)
                "test_defensive", "uart_encode DLC != 8 rifiutato");
 }
 
+/* Test 7: round-trip ESP32_JOYSTICK (0x3A) */
+static void test_esp32_joystick_roundtrip(void)
+{
+    uint8_t raw[ROVER_CAN_DLC];
+    uint8_t tx_seq = 5U;
+    rover_seq_rx_t rx_ctx;
+    struct rover_esp32_joystick_t joy_tx;
+    struct rover_esp32_joystick_t joy_rx;
+    int pack_len;
+
+    rover_seq_rx_init(&rx_ctx);
+    (void)rover_esp32_joystick_init(&joy_tx);
+    (void)rover_esp32_joystick_init(&joy_rx);
+
+    joy_tx.joy_v_permille = -450;
+    joy_tx.joy_w_permille = 820;
+    joy_tx.buttons_state = ROVER_JOY_BTN_ACTION_BIT | ROVER_JOY_BTN_REV_COMBO_BIT;
+    joy_tx.joy_health = (uint8_t)ROVER_JOY_HEALTH_OK;
+
+    pack_len = rover_esp32_joystick_pack(raw, &joy_tx, sizeof(raw));
+    check_cond(pack_len == (int)ROVER_ESP32_JOYSTICK_LENGTH,
+               "test_esp32_joystick", "pack == 8 byte");
+    check_cond(rover_msg_tx_finalize(raw, &tx_seq) == ROVER_MSG_OK,
+               "test_esp32_joystick", "tx_finalize ok");
+    check_cond(rover_msg_rx_validate(raw, &rx_ctx) == ROVER_MSG_OK,
+               "test_esp32_joystick", "rx_validate ok");
+    check_cond(rover_esp32_joystick_unpack(&joy_rx, raw, sizeof(raw)) == 0,
+               "test_esp32_joystick", "unpack ok");
+    check_cond((joy_rx.joy_v_permille == -450) &&
+               (joy_rx.joy_w_permille == 820) &&
+               (joy_rx.buttons_state == (uint8_t)(ROVER_JOY_BTN_ACTION_BIT | ROVER_JOY_BTN_REV_COMBO_BIT)) &&
+               (joy_rx.joy_health == (uint8_t)ROVER_JOY_HEALTH_OK) &&
+               (joy_rx.seq == 5U),
+               "test_esp32_joystick", "campi ESP32_JOYSTICK identici");
+}
+
 int main(void)
 {
     test_cmd_h7_roundtrip();
@@ -274,6 +310,7 @@ int main(void)
     test_sequence_counter_rules();
     test_uart_framing_and_resync();
     test_defensive_errors();
+    test_esp32_joystick_roundtrip();
 
     printf("\nRisultato: %u/%u test superati.\n",
            g_tests_run - g_tests_failed, g_tests_run);
