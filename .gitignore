@@ -39,6 +39,12 @@ slprj/
 docs/doxygen/html/
 docs/doxygen/latex/
 
+# --- Unit test host ---
+tests/unit/build/
+tests/unit/*/build/
+
 # --- IDE / Editor vari ---
 .vscode/
 *.swp
+
+language.settings.xml

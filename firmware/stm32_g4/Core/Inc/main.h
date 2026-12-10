@@ -57,6 +57,24 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define BTN_ESTOP_Pin GPIO_PIN_1
+#define BTN_ESTOP_GPIO_Port GPIOB
+#define BTN_ESTOP_EXTI_IRQn EXTI1_IRQn
+#define BTN_STOP_Pin GPIO_PIN_2
+#define BTN_STOP_GPIO_Port GPIOB
+#define BTN_STOP_EXTI_IRQn EXTI2_IRQn
+#define SONAR_FRONT_ECHO_Pin GPIO_PIN_8
+#define SONAR_FRONT_ECHO_GPIO_Port GPIOA
+#define SONAR_LEFT_ECHO_Pin GPIO_PIN_9
+#define SONAR_LEFT_ECHO_GPIO_Port GPIOA
+#define SONAR_RIGHT_ECHO_Pin GPIO_PIN_10
+#define SONAR_RIGHT_ECHO_GPIO_Port GPIOA
+#define SONAR_FRONT_TRIG_Pin GPIO_PIN_4
+#define SONAR_FRONT_TRIG_GPIO_Port GPIOB
+#define SONAR_LEFT_TRIG_Pin GPIO_PIN_5
+#define SONAR_LEFT_TRIG_GPIO_Port GPIOB
+#define SONAR_RIGHT_TRIG_Pin GPIO_PIN_6
+#define SONAR_RIGHT_TRIG_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

@@ -1,0 +1,218 @@
+/**
+ * @file    test_g4_host.c
+ * @author  Giovanni Adinolfi (P2 - STM32G4)
+ * @brief   Suite di unit test su host PC per parametri e moduli puri STM32G4 (T06).
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+#include "rover_params.h"
+#include "g4_hw_params.h"
+#include "g4_sensors_math.h"
+#include "g4_safety_demo.h"
+
+static int g_tests_run = 0;
+static int g_tests_failed = 0;
+
+#define ASSERT_TRUE(expr) do { \
+    g_tests_run++; \
+    if (!(expr)) { \
+        fprintf(stderr, "[FAIL] %s:%d: condizione falsa: %s\n", __FILE__, __LINE__, #expr); \
+        g_tests_failed++; \
+    } \
+} while (0)
+
+#define ASSERT_EQ_INT(expected, actual) do { \
+    int32_t _e = (int32_t)(expected); \
+    int32_t _a = (int32_t)(actual); \
+    g_tests_run++; \
+    if (_e != _a) { \
+        fprintf(stderr, "[FAIL] %s:%d: atteso %ld, ottenuto %ld\n", \
+                __FILE__, __LINE__, (long)_e, (long)_a); \
+        g_tests_failed++; \
+    } \
+} while (0)
+
+#define ASSERT_NEAR_INT(expected, actual, tol) do { \
+    int32_t _e = (int32_t)(expected); \
+    int32_t _a = (int32_t)(actual); \
+    int32_t _diff = (_a >= _e) ? (_a - _e) : (_e - _a); \
+    g_tests_run++; \
+    if (_diff > (int32_t)(tol)) { \
+        fprintf(stderr, "[FAIL] %s:%d: atteso %ld +/- %ld, ottenuto %ld\n", \
+                __FILE__, __LINE__, (long)_e, (long)(tol), (long)_a); \
+        g_tests_failed++; \
+    } \
+} while (0)
+
+static void test_rover_params_invariants(void)
+{
+    ASSERT_TRUE(ROVER_SONAR_SUDDEN_MM < ROVER_SONAR_EMERG_STOP_MM);
+    ASSERT_TRUE(ROVER_SONAR_EMERG_STOP_MM < G4_SONAR_BRAKE_TARGET_MM);
+    ASSERT_TRUE(G4_SONAR_BRAKE_TARGET_MM < ROVER_SONAR_SMOOTH_STOP_MM);
+    ASSERT_TRUE(ROVER_SONAR_MOVING_MIN_MM < ROVER_SONAR_MOVING_MAX_MM);
+    ASSERT_TRUE(ROVER_SONAR_MAX_RANGE_MM >= 3000U);
+    ASSERT_TRUE(ROVER_V_DEGRADED_L2_MMS < ROVER_V_DEGRADED_L1_MMS);
+    ASSERT_TRUE(ROVER_V_DEGRADED_L1_MMS < ROVER_V_MAX_MMS);
+    ASSERT_TRUE(ROVER_TEMP_WARN_DECI_C < ROVER_TEMP_CRIT_DECI_C);
+    ASSERT_TRUE(G4_TEMP_HYST_DECI_C > 0);
+    ASSERT_TRUE(G4_BATT_CRIT_MV < G4_BATT_WARN_MV);
+    ASSERT_TRUE(ROVER_BATT_CRIT_PCT < ROVER_BATT_WARN_PCT);
+    ASSERT_TRUE(ROVER_TIMEOUT_BOARD_MS < ROVER_TIMEOUT_ESP32_FAILOVER_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_FAILOVER_MS < ROVER_TIMEOUT_ESP32_STOP_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_WATCHDOG_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_G0_WATCHDOG_MS <= 250U);
+}
+
+static void test_battery_conversion(void)
+{
+    /* 0 V -> 0 mV */
+    ASSERT_EQ_INT(0, g4_adc_to_batt_mv(0U));
+
+    /* Pacco 6x AA a 9,0 V: con partitore 33k/10k (1:4,3), V_pin = 2093 mV -> ADC ~ 2597 */
+    ASSERT_NEAR_INT(9000, g4_adc_to_batt_mv(2597U), 20);
+
+    /* Pre-allarme 7,2 V -> V_pin = 1674 mV -> ADC ~ 2077 */
+    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(2077U), 20);
+
+    /* Saturazione oltre 12 bit (4095) */
+    ASSERT_EQ_INT(g4_adc_to_batt_mv(4095U), g4_adc_to_batt_mv(5000U));
+
+    /* Stima percentuale su 6x AA (6000..9000 mV) */
+    ASSERT_EQ_INT(0, g4_batt_mv_to_pct(6000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9600U));
+    ASSERT_NEAR_INT(50, g4_batt_mv_to_pct(7500U), 1);
+}
+
+static void test_tmp36_conversion(void)
+{
+    /* 0,0 C -> 500 mV -> ADC ~ 620 */
+    ASSERT_NEAR_INT(0, g4_adc_to_temp_dc(620U), 5);
+
+    /* 25,0 C -> 750 mV -> ADC ~ 931 */
+    ASSERT_NEAR_INT(250, g4_adc_to_temp_dc(931U), 5);
+
+    /* Pre-allarme 45,0 C -> 950 mV -> ADC ~ 1179 */
+    ASSERT_NEAR_INT(ROVER_TEMP_WARN_DECI_C, g4_adc_to_temp_dc(1179U), 5);
+
+    /* Stop critico 55,0 C -> 1050 mV -> ADC ~ 1303 */
+    ASSERT_NEAR_INT(ROVER_TEMP_CRIT_DECI_C, g4_adc_to_temp_dc(1303U), 5);
+
+    /* Temperatura negativa: -10,0 C -> 400 mV -> ADC ~ 496 */
+    ASSERT_NEAR_INT(-100, g4_adc_to_temp_dc(496U), 5);
+}
+
+static void test_joystick_deadzone_and_scaling(void)
+{
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10(G4_JOY_ADC_CENTER));
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10((uint16_t)(G4_JOY_ADC_CENTER + G4_JOY_DEADZONE_RAW - 1U)));
+    ASSERT_EQ_INT(0, g4_joy_raw_to_pct10((uint16_t)(G4_JOY_ADC_CENTER - G4_JOY_DEADZONE_RAW + 1U)));
+
+    ASSERT_EQ_INT(1000, g4_joy_raw_to_pct10(G4_ADC_RAW_MAX));
+    ASSERT_EQ_INT(-1000, g4_joy_raw_to_pct10(G4_ADC_RAW_MIN));
+    ASSERT_EQ_INT(1000, g4_joy_raw_to_pct10(6000U));
+}
+
+static void test_sonar_distance_conversion(void)
+{
+    /* 1000 us -> ~171 mm */
+    ASSERT_NEAR_INT(171, g4_sonar_us_to_mm(1000U, 0), 2);
+
+    /* 3,0 m -> eco ~17493 us */
+    ASSERT_NEAR_INT(3000, g4_sonar_us_to_mm(17493U, 0), 5);
+
+    /* Offset negativo grande: nessun underflow uint16 */
+    ASSERT_EQ_INT(0, g4_sonar_us_to_mm(100U, -50));
+
+    /* Timeout eco oltre G4_SONAR_ECHO_TIMEOUT_US -> satura a G4_SONAR_MAX_VALID_MM */
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_us_to_mm(30000U, 0));
+}
+
+static void test_embedded_coder_safety_demo(void)
+{
+    g4_safety_demo_initialize();
+
+    /* Condizioni nominali: NORMAL (1), 250 mm/s */
+    g4_safety_demo_U.dist_front_mm = 2000U;
+    g4_safety_demo_U.temp_dc       = 250;
+    g4_safety_demo_U.batt_mv       = 8400U;
+    g4_safety_demo_U.estop_btn     = 0U;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(ROVER_V_MAX_MMS, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Pre-allarme termico >= 45,0 C -> DEGRADED L1 (2), 120 mm/s */
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_WARN_DECI_C;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(ROVER_V_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Isteresi termica: a 43,0 C resta DEGRADED */
+    g4_safety_demo_U.temp_dc = 430;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
+
+    /* Rientro sotto 42,0 C con batteria >= 7,5 V -> NORMAL */
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_WARN_DECI_C - G4_TEMP_HYST_DECI_C;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
+
+    /* Temperatura critica >= 55,0 C -> ESTOP (3), 0 mm/s */
+    g4_safety_demo_U.temp_dc = ROVER_TEMP_CRIT_DECI_C;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Rientro da 55 C a 46 C -> scende in DEGRADED (non NORMAL) */
+    g4_safety_demo_U.temp_dc = 460;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(2, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(ROVER_V_DEGRADED_L1_MMS, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Rientro completo a 25 C -> NORMAL */
+    g4_safety_demo_U.temp_dc = 250;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
+
+    /* Ostacolo < 750 mm -> ESTOP (3), 0 mm/s */
+    g4_safety_demo_U.dist_front_mm = (uint16_t)(ROVER_SONAR_EMERG_STOP_MM - 10U);
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Isteresi ostacolo: a 800 mm (< 850 mm) resta ESTOP */
+    g4_safety_demo_U.dist_front_mm = 800U;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
+
+    /* Ostacolo allontanato >= 850 mm -> torna NORMAL */
+    g4_safety_demo_U.dist_front_mm = G4_SONAR_BRAKE_TARGET_MM;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(1, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(ROVER_V_MAX_MMS, g4_safety_demo_Y.vel_limit_mms);
+
+    /* Pulsante E-Stop ha priorita assoluta */
+    g4_safety_demo_U.estop_btn = 1U;
+    g4_safety_demo_step();
+    ASSERT_EQ_INT(3, g4_safety_demo_Y.sys_mode);
+    ASSERT_EQ_INT(0, g4_safety_demo_Y.vel_limit_mms);
+}
+
+int main(void)
+{
+    test_rover_params_invariants();
+    test_battery_conversion();
+    test_tmp36_conversion();
+    test_joystick_deadzone_and_scaling();
+    test_sonar_distance_conversion();
+    test_embedded_coder_safety_demo();
+
+    printf("Unit test G4 host: %d asserzioni eseguite, %d fallite.\n",
+           g_tests_run, g_tests_failed);
+    return (g_tests_failed == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}
