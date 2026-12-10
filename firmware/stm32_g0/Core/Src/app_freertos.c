@@ -165,6 +165,7 @@ static void g0_busy_wait_us(uint16_t t0, uint16_t us);
 static bool g0_is_late(TickType_t release, uint32_t period_ms);
 static void g0_deadline_job(g0_task_id_t id, bool late);
 static void g0_report(void);
+static void g0_motors_off(void);
 /* USER CODE END FunctionPrototypes */
 
 void SafetyTask(void *argument);
@@ -183,10 +184,11 @@ void vApplicationMallocFailedHook(void);
 /* USER CODE BEGIN 4 */
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
-  /* Stack superato: si blocca tutto e l'IWDG resetta la scheda */
+  /* Stack superato: motori fermi, poi si blocca tutto e l'IWDG resetta la scheda */
   (void)xTask;
   (void)pcTaskName;
   taskDISABLE_INTERRUPTS();
+  g0_motors_off();
   for (;;)
   {
   }
@@ -196,8 +198,9 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 /* USER CODE BEGIN 5 */
 void vApplicationMallocFailedHook(void)
 {
-  /* Heap esaurito: si blocca tutto e l'IWDG resetta la scheda */
+  /* Heap esaurito: motori fermi, poi si blocca tutto e l'IWDG resetta la scheda */
   taskDISABLE_INTERRUPTS();
+  g0_motors_off();
   for (;;)
   {
   }
@@ -292,9 +295,7 @@ void SafetyTask(void *argument)
     uint16_t t0 = g0_task_begin(G0_T_SAFETY, false);
     if (g0_fail_silent)
     {
-      HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
-      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
-      __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, 0U);
+      g0_motors_off();
       g0_safe_tick = xTaskGetTickCount();
     }
     g0_busy_wait_us(t0, G0_LOAD_SAFETY_US);
@@ -451,6 +452,14 @@ void DiagTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+/* Driver in standby e PWM a zero; usata anche dagli hook, a interrupt disabilitati */
+static void g0_motors_off(void)
+{
+  HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
+  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
+  __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, 0U);
+}
+
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic)
 {
   uint16_t now = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
