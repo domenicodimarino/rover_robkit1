@@ -31,6 +31,7 @@
 #include "iwdg.h"
 #include "tim.h"
 #include "usart.h"
+#include "g0_deadline_check/g0_deadline_check.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -52,7 +53,18 @@ typedef struct {
   uint16_t per_max;
   uint16_t exec_max;
   uint32_t runs;
+  uint32_t misses;
 } g0_task_time_t;
+
+/* Istanza del controllo deadline generato (una per task controllato) */
+typedef struct {
+  RT_MODEL_g0_deadline_check_T model;
+  DW_g0_deadline_check_T dwork;
+  bool late;
+  uint8_t max_miss;
+  bool fail;
+  uint8_t n_miss;
+} g0_deadline_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -75,10 +87,13 @@ typedef struct {
 #define G0_ALIVE_BIT(id)      ((uint32_t)1U << (uint32_t)(id))
 #define G0_ALIVE_MASK         (G0_ALIVE_BIT(G0_T_MOTOR) | G0_ALIVE_BIT(G0_T_TELEM) | G0_ALIVE_BIT(G0_T_IMU_ODO))
 
+/* SW1 premuto (livello alto): tMotor sfora la deadline, per provare il fail-silent */
+#define G0_FORCE_OVERRUN_US   (G0_PERIOD_MOTOR_MS * 1000U)
+
 /* Riepilogo su USART2 ogni secondo */
 #define G0_REPORT_PERIOD_MS   (1000U)
 #define G0_REPORT_CYCLES      (G0_REPORT_PERIOD_MS / G0_PERIOD_DIAG_MS)
-#define G0_REPORT_LEN         (80U)
+#define G0_REPORT_LEN         (112U)
 #define G0_UART_TIMEOUT_MS    (50U)
 /* USER CODE END PD */
 
@@ -93,6 +108,11 @@ static g0_task_time_t g0_time[G0_T_COUNT];
 static volatile uint32_t g0_alive;
 static volatile uint32_t g0_comm_timeouts;
 static uint32_t g0_iwdg_reset;
+static g0_deadline_t g0_dl[G0_T_COUNT];
+static volatile bool g0_fail_silent;
+static volatile TickType_t g0_fail_tick;
+static volatile TickType_t g0_safe_tick;
+static volatile TickType_t g0_odo_release;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -142,6 +162,8 @@ const osThreadAttr_t tDiag_attributes = {
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic);
 static void g0_task_end(g0_task_id_t id, uint16_t t0);
 static void g0_busy_wait_us(uint16_t t0, uint16_t us);
+static bool g0_is_late(TickType_t release, uint32_t period_ms);
+static void g0_deadline_job(g0_task_id_t id, bool late);
 static void g0_report(void);
 /* USER CODE END FunctionPrototypes */
 
@@ -200,6 +222,9 @@ void MX_FREERTOS_Init(void) {
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
   {
     g0_time[i].per_min = UINT16_MAX;
+    g0_dl[i].model.dwork = &g0_dl[i].dwork;
+    g0_deadline_check_initialize(&g0_dl[i].model, &g0_dl[i].late, &g0_dl[i].max_miss,
+                                 &g0_dl[i].fail, &g0_dl[i].n_miss);
   }
   (void)HAL_TIM_Base_Start(&htim14);
   /* USER CODE END Init */
@@ -259,12 +284,19 @@ void MX_FREERTOS_Init(void) {
 void SafetyTask(void *argument)
 {
   /* USER CODE BEGIN SafetyTask */
-  /* A evento: notifica da guasti e stop (G0-5) */
+  /* A evento: con il fail-silent driver in standby e PWM a zero */
   (void)argument;
   for (;;)
   {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     uint16_t t0 = g0_task_begin(G0_T_SAFETY, false);
+    if (g0_fail_silent)
+    {
+      HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
+      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
+      __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, 0U);
+      g0_safe_tick = xTaskGetTickCount();
+    }
     g0_busy_wait_us(t0, G0_LOAD_SAFETY_US);
     g0_task_end(G0_T_SAFETY, t0);
   }
@@ -287,7 +319,13 @@ void MotorTask(void *argument)
   {
     uint16_t t0 = g0_task_begin(G0_T_MOTOR, true);
     g0_busy_wait_us(t0, G0_LOAD_MOTOR_US);
+    if ((!g0_fail_silent) &&
+        (HAL_GPIO_ReadPin(SW1_GPIO_Port, SW1_Pin) == GPIO_PIN_SET))
+    {
+      g0_busy_wait_us(t0, (uint16_t)(G0_LOAD_MOTOR_US + G0_FORCE_OVERRUN_US));
+    }
     g0_task_end(G0_T_MOTOR, t0);
+    g0_deadline_job(G0_T_MOTOR, g0_is_late(last, G0_PERIOD_MOTOR_MS));
     vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_MOTOR_MS));
   }
   /* USER CODE END MotorTask */
@@ -331,14 +369,19 @@ void CommRxTask(void *argument)
 void TelemetryTask(void *argument)
 {
   /* USER CODE BEGIN TelemetryTask */
+  /* Dopo tImuOdo nello stesso ciclo; deadline = rilascio di tImuOdo + periodo.
+     Se tImuOdo si blocca, nessuno dei due rinfresca l'IWDG. */
   (void)argument;
-  TickType_t last = xTaskGetTickCount();
   for (;;)
   {
+    (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     uint16_t t0 = g0_task_begin(G0_T_TELEM, true);
-    g0_busy_wait_us(t0, G0_LOAD_TELEM_US);
+    if (!g0_fail_silent)
+    {
+      g0_busy_wait_us(t0, G0_LOAD_TELEM_US);
+    }
     g0_task_end(G0_T_TELEM, t0);
-    vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_TELEM_MS));
+    g0_deadline_job(G0_T_TELEM, g0_is_late(g0_odo_release, G0_PERIOD_TELEM_MS));
   }
   /* USER CODE END TelemetryTask */
 }
@@ -360,6 +403,9 @@ void ImuOdoTask(void *argument)
     uint16_t t0 = g0_task_begin(G0_T_IMU_ODO, true);
     g0_busy_wait_us(t0, G0_LOAD_IMU_ODO_US);
     g0_task_end(G0_T_IMU_ODO, t0);
+    g0_deadline_job(G0_T_IMU_ODO, g0_is_late(last, G0_PERIOD_IMU_ODO_MS));
+    g0_odo_release = last;
+    (void)xTaskNotifyGive(tTelemetryHandle);
     vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_IMU_ODO_MS));
   }
   /* USER CODE END ImuOdoTask */
@@ -448,7 +494,38 @@ static void g0_busy_wait_us(uint16_t t0, uint16_t us)
   }
 }
 
-/* Per task: periodo min-max, tempo inizio-fine max [us], stack mai usato [byte], esecuzioni */
+/* Deadline implicita = periodo, contata in tick da 1 ms dal rilascio */
+static bool g0_is_late(TickType_t release, uint32_t period_ms)
+{
+  return ((TickType_t)(xTaskGetTickCount() - release) >= pdMS_TO_TICKS(period_ms));
+}
+
+/* Passa l'esito del job al controllo generato; al primo fail avvisa tSafety */
+static void g0_deadline_job(g0_task_id_t id, bool late)
+{
+  g0_deadline_t *d = &g0_dl[id];
+
+  if (late)
+  {
+    g0_time[id].misses++;
+  }
+  g0_deadline_check_step(&d->model, late, (uint8_t)ROVER_MAX_DEADLINE_MISS, &d->fail, &d->n_miss);
+
+  taskENTER_CRITICAL();
+  bool first = (d->fail && (!g0_fail_silent));
+  if (first)
+  {
+    g0_fail_silent = true;
+    g0_fail_tick = xTaskGetTickCount();
+  }
+  taskEXIT_CRITICAL();
+  if (first)
+  {
+    (void)xTaskNotifyGive(tSafetyHandle);
+  }
+}
+
+/* Per task: periodo min-max, tempo inizio-fine max [us], stack mai usato [byte], esecuzioni, deadline mancate */
 static void g0_report(void)
 {
   static const osThreadId_t *const handles[G0_T_COUNT] = {
@@ -469,9 +546,10 @@ static void g0_report(void)
   }
   taskEXIT_CRITICAL();
 
-  len = snprintf(line, sizeof(line), "t=%lu ms timeout_rx=%lu reset_iwdg=%lu\r\n",
+  len = snprintf(line, sizeof(line), "t=%lu ms timeout_rx=%lu reset_iwdg=%lu fail_silent=%u (%lu-%lu ms)\r\n",
                  (unsigned long)xTaskGetTickCount(), (unsigned long)g0_comm_timeouts,
-                 (unsigned long)g0_iwdg_reset);
+                 (unsigned long)g0_iwdg_reset, (g0_fail_silent ? 1U : 0U),
+                 (unsigned long)g0_fail_tick, (unsigned long)g0_safe_tick);
   if ((len > 0) && ((uint32_t)len < sizeof(line)))
   {
     (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
@@ -480,13 +558,14 @@ static void g0_report(void)
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
   {
     osThreadId_t h = *handles[i];
-    len = snprintf(line, sizeof(line), "%-10s T=%u-%u E=%u S=%lu N=%lu\r\n",
+    len = snprintf(line, sizeof(line), "%-10s T=%u-%u E=%u S=%lu N=%lu M=%lu\r\n",
                    osThreadGetName(h),
                    (unsigned int)((snap[i].per_max > 0U) ? snap[i].per_min : 0U),
                    (unsigned int)snap[i].per_max,
                    (unsigned int)snap[i].exec_max,
                    (unsigned long)osThreadGetStackSpace(h),
-                   (unsigned long)snap[i].runs);
+                   (unsigned long)snap[i].runs,
+                   (unsigned long)snap[i].misses);
     if ((len > 0) && ((uint32_t)len < sizeof(line)))
     {
       (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
