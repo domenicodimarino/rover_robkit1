@@ -1,0 +1,40 @@
+# Makefile verifica SIL e controllo MISRA per rover_braking_ramps (T26)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+CC       ?= cc
+CPPCHECK ?= cppcheck
+SYSROOT  := $(shell xcrun --show-sdk-path 2>/dev/null)
+ISYSFLAG := $(if $(SYSROOT),-isysroot $(SYSROOT),)
+
+EC_DIR   := ../../../firmware/stm32_g0/EmbeddedCoder/rover_braking_ramps
+
+CFLAGS   := -std=c99 -Wall -Wextra -Werror -O2 -g \
+            -I. -I$(EC_DIR) $(ISYSFLAG)
+
+SRCS     := test_braking_sil.c \
+            $(EC_DIR)/rover_braking_ramps.c
+
+TARGET   := build/test_braking_sil
+
+.PHONY: all test misra clean
+
+all: $(TARGET)
+
+$(TARGET): $(SRCS) sil_vectors.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(SRCS) -o $(TARGET) -lm
+
+test: $(TARGET)
+	./$(TARGET)
+
+misra:
+	$(CPPCHECK) --addon=misra --std=c99 --enable=all --check-level=exhaustive \
+		--error-exitcode=1 --inline-suppr \
+		--suppress=missingIncludeSystem \
+		--suppress=misra-c2012-21.6 \
+		--suppress=misra-c2012-8.9:sil_vectors.h \
+		-I. -I$(EC_DIR) \
+		test_braking_sil.c
+
+clean:
+	rm -rf build
