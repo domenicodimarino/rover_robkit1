@@ -11,9 +11,9 @@
 
 - **Modello:** `models/matlab_stateflow/braking_ramps/rover_braking_ramps.slx` (`Ts = 0.010 s`, frequenza `100 Hz`, allineata al task di controllo motore su STM32G071).
 - **Ingressi (`ExtU_rover_braking_ramps_T`):**
-  - `v_target_ms` (`float`): velocità lineare richiesta [m/s], saturata in $[-0.25, +0.25]$ m/s (`ROVER_MAX_SPEED_MS`).
-  - `omega_target_rads` (`float`): velocità angolare richiesta [rad/s], saturata in $[-2.0, +2.0]$ rad/s (`ROVER_MAX_OMEGA_RADS`).
-  - `brake_mode` (`uint8_t`): `0` = normale (`NORMAL`), `1` = frenata dolce (`SMOOTH`, ostacolo frontale/ToF $< 1.00$ m), `2` = frenata di emergenza (`EMERGENCY`, ostacolo laterale $< 0.75$ m o E-Stop). Valori $\ge 2$ sono trattati in modo fail-safe come emergenza.
+  - `v_target_ms` (`float`): velocità lineare richiesta [m/s], saturata in $[-0.25, +0.25]$ m/s (`ROVER_V_MAX_MS`).
+  - `omega_target_rads` (`float`): velocità angolare richiesta [rad/s], saturata in $[-2.0, +2.0]$ rad/s (`ROVER_OMEGA_MAX_RADS`).
+  - `brake_mode` (`uint8_t`): `0` = normale (`ROVER_BRAKE_NONE`), `1` = frenata dolce (`ROVER_BRAKE_SMOOTH`, ostacolo frontale/ToF $< 1.00$ m), `2` = frenata di emergenza (`ROVER_BRAKE_EMERGENCY`, ostacolo laterale $< 0.75$ m o E-Stop). Valori $\ge 2$ sono trattati in modo fail-safe come emergenza.
   - `reset_ramp` (`bool`): se `true`, azzera immediatamente gli stati `delay_v_DSTATE` e `delay_w_DSTATE` a `0.0F` nel passo corrente (es. ripartenza da STOP o E-Stop hard).
 - **Uscite (`ExtY_rover_braking_ramps_T`):**
   - `v_ramp_ms` (`float`): velocità lineare limitata in slew-rate [m/s] da inviare a `rover_unicycle`.
@@ -23,11 +23,11 @@
 
 | Parametro | Valore | Passo discreto per ciclo ($T_s = 10\text{ ms}$) | Riferimento |
 |---|---:|---:|---|
-| $v_{\max}$ | `0.25 m/s` | — | `ROVER_MAX_SPEED_MS` |
-| $\omega_{\max}$ | `2.00 rad/s` | — | `ROVER_MAX_OMEGA_RADS` |
-| $a_{\text{acc}}$ (normale) | `0.50 m/s^2` | $\Delta v_{\text{acc}} = 0.0050\text{ m/s}$ | Spec. EDC/ESD |
-| $a_{\text{smooth}}$ (frenata dolce) | `0.35 m/s^2` | $\Delta v_{\text{smooth}} = 0.0035\text{ m/s}$ | `ROVER_DECEL_SMOOTH_MS2` |
-| $a_{\text{emerg}}$ (frenata emergenza) | `1.00 m/s^2` | $\Delta v_{\text{emerg}} = 0.0100\text{ m/s}$ | `ROVER_DECEL_EMERGENCY_MS2` |
+| $v_{\max}$ | `0.25 m/s` | — | `ROVER_V_MAX_MS` |
+| $\omega_{\max}$ | `2.00 rad/s` | — | `ROVER_OMEGA_MAX_RADS` |
+| $a_{\text{acc}}$ (normale) | `0.50 m/s^2` | $\Delta v_{\text{acc}} = 0.0050\text{ m/s}$ | `ROVER_ACCEL_RAMP_MS2` |
+| $a_{\text{smooth}}$ (frenata dolce) | `0.35 m/s^2` | $\Delta v_{\text{smooth}} = 0.0035\text{ m/s}$ | `ROVER_BRAKE_SMOOTH_MS2` |
+| $a_{\text{emerg}}$ (frenata emergenza) | `1.00 m/s^2` | $\Delta v_{\text{emerg}} = 0.0100\text{ m/s}$ | `ROVER_BRAKE_EMERG_MS2` |
 | $\alpha_{\text{norm}} / \alpha_{\text{smooth}} / \alpha_{\text{emerg}}$ | `4.0 / 3.0 / 8.0 rad/s^2` | `0.04 / 0.03 / 0.08 rad/s` | Spec. T26 |
 
 - **Codice C generato:** `firmware/stm32_g0/EmbeddedCoder/rover_braking_ramps/` (`rover_braking_ramps.c`, `.h`, `_private.h`, `_types.h`, `rtmodel.h`, `rtwtypes.h`, `GENERATED_INFO.md`).
