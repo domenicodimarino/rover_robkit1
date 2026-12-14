@@ -13,6 +13,7 @@
 #include <stddef.h>
 
 #include "board_io.h"
+#include "bridge_can.h"
 #include "bridge_timing.h"
 #include "bridge_uart.h"
 #include "freertos/FreeRTOS.h"
@@ -108,6 +109,9 @@ static void task_estop_fn(void *arg)
         portEXIT_CRITICAL(&s_ctrl_mux);
 
         bridge_mode_enter_stop(reason);
+#ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
+        (void)bridge_can_send_estop_esp32((uint8_t)reason, bridge_timing_now_ms());
+#endif
 #ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
         (void)bridge_uart_send_estop_esp32((uint8_t)reason);
 #endif
@@ -170,6 +174,9 @@ static void task_can_rx_fwd_fn(void *arg)
                 if (g4_alive) {
                     bridge_mode_update_heartbeat(false, now_ms);
                 }
+#ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
+                (void)bridge_can_poll_rx(now_ms);
+#endif
 #ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
                 (void)bridge_uart_poll_rx(now_ms);
 #endif

@@ -88,6 +88,7 @@ bool bridge_uart_link_is_rx_allowed(bridge_uart_mode_t mode, uint16_t frame_id);
 
 /**
  * @brief Valida e incapsula un frame CAN nella cornice UART da 14 byte in inoltro trasparente.
+ * @note  Non incrementa tx_frames: chiamare bridge_uart_link_record_tx() a scrittura UART riuscita.
  * @param ctx     Puntatore al contesto del link UART.
  * @param frame   Frame CAN sorgente (payload 8 byte gia finalizzato con seq e CRC-8).
  * @param out_buf Buffer di uscita da ROVER_UART_FRAME_LEN (14) byte.
@@ -96,6 +97,12 @@ bool bridge_uart_link_is_rx_allowed(bridge_uart_mode_t mode, uint16_t frame_id);
 rover_msg_status_t bridge_uart_link_encode_tx(bridge_uart_link_t *ctx,
                                               const rover_can_frame_t *frame,
                                               uint8_t out_buf[ROVER_UART_FRAME_LEN]);
+
+/**
+ * @brief Registra una trasmissione UART completata incrementando il contatore tx_frames.
+ * @param ctx Puntatore al contesto del link UART.
+ */
+void bridge_uart_link_record_tx(bridge_uart_link_t *ctx);
 
 /**
  * @brief Alimenta il parser UART con un byte ricevuto e valida l'eventuale frame completo.

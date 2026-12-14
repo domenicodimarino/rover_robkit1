@@ -164,9 +164,7 @@ rover_msg_status_t bridge_uart_link_encode_tx(bridge_uart_link_t *ctx,
             status = ROVER_MSG_ERR_LEN;
         } else {
             status = rover_uart_encode(frame, out_buf);
-            if (status == ROVER_MSG_OK) {
-                ctx->stats.tx_frames++;
-            } else {
+            if (status != ROVER_MSG_OK) {
                 ctx->stats.tx_err_invalid++;
             }
         }
@@ -177,6 +175,13 @@ rover_msg_status_t bridge_uart_link_encode_tx(bridge_uart_link_t *ctx,
     }
 
     return status;
+}
+
+void bridge_uart_link_record_tx(bridge_uart_link_t *ctx)
+{
+    if (ctx != NULL) {
+        ctx->stats.tx_frames++;
+    }
 }
 
 bridge_uart_rx_status_t bridge_uart_link_feed_byte(bridge_uart_link_t *ctx,

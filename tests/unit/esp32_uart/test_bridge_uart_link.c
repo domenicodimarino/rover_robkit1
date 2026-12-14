@@ -81,6 +81,10 @@ static void test_init_and_null_safety(void)
                "test_init_and_null_safety", "feed_byte con out_frame NULL");
     check_cond(!bridge_uart_link_is_g0_alive(NULL, 10U, 250U),
                "test_init_and_null_safety", "is_g0_alive con ctx NULL");
+    bridge_uart_link_record_tx(NULL);
+    bridge_uart_link_get_stats(&ctx, &stats);
+    check_cond(stats.tx_frames == 0U,
+               "test_init_and_null_safety", "record_tx con ctx NULL sicuro");
 }
 
 /* 2. Matrice ID ammessi/rifiutati in TX e RX (NORMAL vs LOOPBACK) e controllo DLC */
@@ -172,6 +176,17 @@ static void test_transparent_passthrough(void)
                (uart_buf[11] == 42U) &&
                (uart_buf[12] == expected_payload[ROVER_MSG_CRC_INDEX]),
                "test_transparent_passthrough", "payload 8 byte con seq/CRC inalterato in cornice");
+
+    {
+        bridge_uart_stats_t stats;
+        bridge_uart_link_get_stats(&ctx, &stats);
+        check_cond(stats.tx_frames == 0U,
+                   "test_transparent_passthrough", "encode_tx non incrementa tx_frames prima dell'invio");
+        bridge_uart_link_record_tx(&ctx);
+        bridge_uart_link_get_stats(&ctx, &stats);
+        check_cond(stats.tx_frames == 1U,
+                   "test_transparent_passthrough", "record_tx incrementa tx_frames a invio riuscito");
+    }
 }
 
 /* 4. Round-trip completo G0 (0x40, 0x41, 0x50), canali indipendenti e wrap seq */
@@ -422,6 +437,7 @@ static void test_reset_stats_preserves_mode(void)
     frame.dlc = ROVER_CAN_DLC;
     (void)rover_msg_tx_finalize(frame.data, &seq);
     (void)bridge_uart_link_encode_tx(&ctx, &frame, wire);
+    bridge_uart_link_record_tx(&ctx);
     (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 500U, &frame);
 
     bridge_uart_link_reset_stats(&ctx);

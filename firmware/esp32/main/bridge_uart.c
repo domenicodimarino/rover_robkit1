@@ -122,6 +122,10 @@ bool bridge_uart_send_frame(const rover_can_frame_t *frame)
                 int written = uart_write_bytes(BOARD_UART_G0_PORT, tx_buf, ROVER_UART_FRAME_LEN);
                 (void)xSemaphoreGive(s_tx_mutex);
                 if (written == (int)ROVER_UART_FRAME_LEN) {
+                    if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_UART_LOCK_TIMEOUT_MS)) == pdTRUE) {
+                        bridge_uart_link_record_tx(&s_link);
+                        (void)xSemaphoreGive(s_link_mutex);
+                    }
                     sent = true;
                 }
             }
