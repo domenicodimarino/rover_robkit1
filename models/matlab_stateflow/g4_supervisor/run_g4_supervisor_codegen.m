@@ -1,0 +1,367 @@
+function run_g4_supervisor_codegen()
+% RUN_G4_SUPERVISOR_CODEGEN Genera il codice C Embedded Coder (intero puro,
+% non-reentrant) per STM32G4 ed esporta i vettori di riferimento SIL.
+%
+% Output:
+%   - firmware/stm32_g4/EmbeddedCoder/g4_supervisor/*.{c,h}
+%   - firmware/stm32_g4/EmbeddedCoder/g4_supervisor/GENERATED_INFO.md
+%   - tests/unit/sil_g4_supervisor/sil_vectors.h
+%
+% Mini Rover STEVAL-ROBKIT1 - P2 (STM32G4)
+% Copyright (C) 2026 Mini Rover Team
+% SPDX-License-Identifier: GPL-3.0-or-later
+
+    script_dir = fileparts(mfilename('fullpath'));
+    repo_root  = fileparts(fileparts(fileparts(script_dir)));
+    model_name = 'g4_supervisor';
+    model_path = fullfile(script_dir, [model_name '.slx']);
+    ec_out_dir = fullfile(repo_root, 'firmware', 'stm32_g4', 'EmbeddedCoder', model_name);
+    sil_dir    = fullfile(repo_root, 'tests', 'unit', 'sil_g4_supervisor');
+    work_dir   = fullfile(tempdir, 'g4_supervisor_ec_build');
+
+    if ~exist(model_path, 'file')
+        build_g4_supervisor();
+    end
+    if ~exist(ec_out_dir, 'dir')
+        mkdir(ec_out_dir);
+    end
+    if ~exist(sil_dir, 'dir')
+        mkdir(sil_dir);
+    end
+    if exist(work_dir, 'dir')
+        rmdir(work_dir, 's');
+    end
+    mkdir(work_dir);
+
+    orig_dir = pwd;
+    cleanupObj = onCleanup(@() cleanup_codegen(orig_dir, model_name));
+
+    % 1. Generazione codice C Embedded Coder (solo codice, intero puro, non-reentrant)
+    cd(work_dir);
+    load_system(model_path);
+    set_param(model_name, 'GenCodeOnly', 'on', 'PurelyIntegerCode', 'on', ...
+              'CodeInterfacePackaging', 'Nonreusable function');
+    fprintf('=== Avvio Embedded Coder slbuild(%s) ===\n', model_name);
+    slbuild(model_name);
+
+    gen_dir = fullfile(work_dir, [model_name '_ert_rtw']);
+    if ~exist(gen_dir, 'dir')
+        error('Cartella codice generato non trovata: %s', gen_dir);
+    end
+
+    % Pulizia vecchi file nella cartella di destinazione
+    old_c = dir(fullfile(ec_out_dir, '*.c'));
+    old_h = dir(fullfile(ec_out_dir, '*.h'));
+    for i = 1:numel(old_c)
+        delete(fullfile(ec_out_dir, old_c(i).name));
+    end
+    for i = 1:numel(old_h)
+        delete(fullfile(ec_out_dir, old_h(i).name));
+    end
+
+    % Copia .c e .h escludendo ert_main.c
+    src_files = [dir(fullfile(gen_dir, '*.c')); dir(fullfile(gen_dir, '*.h'))];
+    copied = {};
+    for i = 1:numel(src_files)
+        nm = src_files(i).name;
+        if strcmp(nm, 'ert_main.c')
+            continue;
+        end
+        copyfile(fullfile(gen_dir, nm), fullfile(ec_out_dir, nm));
+        copied{end + 1} = nm; %#ok<AGROW>
+    end
+
+    % Verifica automatica: ZERO float e ZERO double nel sorgente principale
+    main_c = fileread(fullfile(ec_out_dir, [model_name '.c']));
+    has_float  = ~isempty(regexp(main_c, '\<float\>', 'once'));
+    has_double = ~isempty(regexp(main_c, '\<double\>', 'once'));
+    if has_float || has_double
+        error('VIOLAZIONE PurelyIntegerCode: trovati float=%d o double=%d in %s.c', ...
+              has_float, has_double, model_name);
+    end
+    fprintf('[PASS] Verifica aritmetica intera pura: ZERO float, ZERO double in %s.c\n', model_name);
+
+    % Scrittura GENERATED_INFO.md
+    write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
+
+    % 2. Generazione vettori SIL multi-episodio (260 campioni su 4 episodi)
+    cd(script_dir);
+    p  = g4_supervisor_params();
+    ts = p.ts_s;
+
+    [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso
+    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Movimento + 180 + REV_COMBO + AUTO/ToF/Cliff
+    [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + DEGRADED_L1 H7 iso
+    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % H7 disagree 3x -> FAULT_STOP
+
+    write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
+        {in_e1, in_e2, in_e3, in_e4}, {out_e1, out_e2, out_e3, out_e4});
+
+    fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
+end
+
+function cleanup_codegen(orig_dir, model_name)
+    if bdIsLoaded(model_name)
+        close_system(model_name, 0);
+    end
+    cd(orig_dir);
+end
+
+function write_generated_info(path_md, copied_files)
+    fid = fopen(path_md, 'w');
+    fprintf(fid, '# Codice Generato Embedded Coder - g4_supervisor (T32)\n\n');
+    fprintf(fid, '- **Modello sorgente**: `models/matlab_stateflow/g4_supervisor/g4_supervisor.slx`\n');
+    fprintf(fid, '- **Script di build**: `models/matlab_stateflow/g4_supervisor/build_g4_supervisor.m`\n');
+    fprintf(fid, '- **Script di codegen**: `models/matlab_stateflow/g4_supervisor/run_g4_supervisor_codegen.m`\n');
+    fprintf(fid, '- **MATLAB / Simulink**: %s\n', version);
+    fprintf(fid, '- **Target**: `ert.tlc`, `ARM Compatible->ARM Cortex-M`, C99, `-Os`\n');
+    fprintf(fid, '- **Packaging**: `Nonreusable function` (dati statici, diversita Livello 2 rispetto a H7)\n');
+    fprintf(fid, '- **Aritmetica**: `PurelyIntegerCode = on` (zero `float`, zero `double`)\n');
+    fprintf(fid, '- **Stateflow**: grafico gerarchico (`INIT`, `OPERATIONAL`, `DEGRADED {L1, L2}`, `FAULT_STOP`)\n');
+    fprintf(fid, '- **Passo fisso**: `20 ms` (`50 Hz`, `ROVER_PERIOD_SUPERVISOR_MS`)\n\n');
+    fprintf(fid, '## File generati\n\n');
+    for i = 1:numel(copied_files)
+        fprintf(fid, '- `%s`\n', copied_files{i});
+    end
+    fprintf(fid, '\n*Non modificare manualmente questi file: rigenerare eseguendo `run_g4_supervisor_codegen.m`.*\n');
+    fclose(fid);
+end
+
+function inp = base_inp(N, ts)
+    inp.t                 = (0:N-1)' * ts;
+    inp.selftest_ok       = ones(N, 1, 'uint8');
+    inp.estop_hw          = zeros(N, 1, 'uint8');
+    inp.esp32_alive       = ones(N, 1, 'uint8');
+    inp.h7_alive          = ones(N, 1, 'uint8');
+    inp.joy_x             = zeros(N, 1, 'int16');
+    inp.joy_y             = zeros(N, 1, 'int16');
+    inp.joy_buttons       = zeros(N, 1, 'uint8');
+    inp.joy_health        = ones(N, 1, 'uint8');
+    inp.sonar_front_mm    = repmat(uint16(2500), N, 1);
+    inp.sonar_left_mm     = repmat(uint16(2500), N, 1);
+    inp.sonar_right_mm    = repmat(uint16(2500), N, 1);
+    inp.sonar_valid_mask  = repmat(uint8(7), N, 1);
+    inp.tof_min_mm        = repmat(uint16(1200), N, 1);
+    inp.tof_flags         = ones(N, 1, 'uint8');
+    inp.pitch_cdeg        = zeros(N, 1, 'int16');
+    inp.v_left_mms        = zeros(N, 1, 'int16');
+    inp.v_right_mms       = zeros(N, 1, 'int16');
+    inp.batt_pct          = repmat(uint8(85), N, 1);
+    inp.temp_deci_c       = repmat(int16(280), N, 1);
+    inp.sensor_fault_mask = zeros(N, 1, 'uint16');
+    inp.g0_fault_flags    = zeros(N, 1, 'uint8');
+    inp.h7_cmd_v_mms      = zeros(N, 1, 'int16');
+    inp.h7_cmd_w_mrads    = zeros(N, 1, 'int16');
+    inp.h7_mode           = ones(N, 1, 'uint8');
+end
+
+function out = sim_episode(model_name, inp)
+    names = {
+        'selftest_ok', 'estop_hw', 'esp32_alive', 'h7_alive', ...
+        'joy_x', 'joy_y', 'joy_buttons', 'joy_health', ...
+        'sonar_front_mm', 'sonar_left_mm', 'sonar_right_mm', 'sonar_valid_mask', ...
+        'tof_min_mm', 'tof_flags', 'pitch_cdeg', ...
+        'v_left_mms', 'v_right_mms', 'batt_pct', 'temp_deci_c', ...
+        'sensor_fault_mask', 'g0_fault_flags', ...
+        'h7_cmd_v_mms', 'h7_cmd_w_mrads', 'h7_mode'
+    };
+    ds = Simulink.SimulationData.Dataset();
+    for i = 1:numel(names)
+        nm = names{i};
+        ts_obj = timeseries(inp.(nm), inp.t);
+        ts_obj.Name = nm;
+        ds = ds.addElement(ts_obj, nm);
+    end
+    simIn = Simulink.SimulationInput(model_name);
+    simIn = simIn.setModelParameter('StopTime', sprintf('%.6f', inp.t(end)));
+    simIn = simIn.setModelParameter('SaveOutput', 'on', 'OutputSaveName', 'yout', ...
+                                    'SaveFormat', 'Dataset', 'ReturnWorkspaceOutputs', 'on');
+    simIn = simIn.setExternalInput(ds);
+    simOut = sim(simIn);
+    yout = simOut.yout;
+
+    out.v_cmd_mms       = int16(yout.getElement(1).Values.Data);
+    out.w_cmd_mrads     = int16(yout.getElement(2).Values.Data);
+    out.brake_mode      = uint8(yout.getElement(3).Values.Data);
+    out.fsm_state       = uint8(yout.getElement(4).Values.Data);
+    out.op_mode         = uint8(yout.getElement(5).Values.Data);
+    out.drive_mode      = uint8(yout.getElement(6).Values.Data);
+    out.degraded_level  = uint8(yout.getElement(7).Values.Data);
+    out.h7_isolated     = uint8(yout.getElement(8).Values.Data);
+    out.h7_disagree_cnt = uint8(yout.getElement(9).Values.Data);
+    out.estop_req       = uint8(yout.getElement(10).Values.Data);
+    out.fault_code      = uint8(yout.getElement(11).Values.Data);
+end
+
+function [inp, out] = build_sil_episode_1(model_name, ts)
+    N = 70;
+    inp = base_inp(N, ts);
+    inp.selftest_ok(1:5)     = uint8(0);
+    inp.joy_y(6:end)         = int16(800);
+    inp.h7_cmd_v_mms(6:end)  = int16(200);
+    inp.v_left_mms(6:30)     = int16(200);
+    inp.v_right_mms(6:15)    = int16(200);
+    inp.v_right_mms(16:30)   = int16(165); % deriva ruota destra
+    inp.h7_cmd_w_mrads(16:30)= int16(150);
+    % Ostacolo statico 950 mm -> SMOOTH, poi 650 mm improvviso -> EMERG -> svolta SX
+    inp.sonar_front_mm(31:40)= uint16(950);
+    inp.h7_cmd_v_mms(31:60)  = int16(0);
+    inp.sonar_front_mm(41:60)= uint16(650);
+    inp.sonar_left_mm(41:60) = uint16(1900);
+    inp.sonar_right_mm(41:60)= uint16(500);
+    inp.v_left_mms(41:48)    = int16(120);
+    inp.v_right_mms(41:48)   = int16(120);
+    inp.v_left_mms(49:end)   = int16(0);
+    inp.v_right_mms(49:end)  = int16(0);
+    inp.h7_cmd_w_mrads(49:60)= int16(1200);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_2(model_name, ts)
+    N = 70;
+    inp = base_inp(N, ts);
+    inp.sonar_front_mm(:) = uint16(3500);
+    inp.sonar_left_mm(:)  = uint16(3500);
+    inp.sonar_right_mm(:) = uint16(3500);
+    inp.joy_y(1:25)       = int16(800);
+    inp.h7_cmd_v_mms(1:25)= int16(200);
+    inp.v_left_mms(1:25)  = int16(200);
+    inp.v_right_mms(1:25) = int16(200);
+    % Ostacolo in movimento L -> F
+    inp.sonar_left_mm(5:8)   = uint16(2200);
+    inp.sonar_front_mm(16:20)= uint16(2100);
+    inp.v_left_mms(16:25)    = int16(132);
+    inp.v_right_mms(16:25)   = int16(268);
+    inp.h7_cmd_w_mrads(16:25)= int16(800);
+    % REV_COMBO
+    inp.joy_buttons(26:40)   = uint8(16);
+    inp.joy_y(26:40)         = int16(-1000);
+    inp.h7_cmd_v_mms(26:40)  = int16(-100);
+    % CLICK_AUTO -> AUTONOMOUS + ToF cliff + pitch
+    inp.joy_buttons(42:44)   = uint8(8);
+    inp.h7_cmd_v_mms(42:55)  = int16(180);
+    inp.tof_flags(56:62)     = uint8(9); % cliff
+    inp.h7_cmd_v_mms(56:70)  = int16(0);
+    inp.pitch_cdeg(63:70)    = int16(-2200);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_3(model_name, ts)
+    N = 80;
+    inp = base_inp(N, ts);
+    inp.joy_y(:)        = int16(1000);
+    inp.h7_cmd_v_mms(:) = int16(250);
+    % Guasto encoder -> DEGRADED_L2 (100 mm/s), poi rientra dopo 50 cicli
+    inp.sensor_fault_mask(5:15) = uint16(32);
+    inp.h7_cmd_v_mms(5:64)      = int16(100);
+    inp.h7_mode(5:64)           = uint8(3);
+    % Poi H7 silente >= 100 ms (6 cicli) -> DEGRADED_L1 (120 mm/s) permanente
+    inp.h7_alive(70:75)         = uint8(0);
+    inp.h7_alive(76:80)         = uint8(1);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_4(model_name, ts)
+    N = 40;
+    inp = base_inp(N, ts);
+    inp.joy_y(:)         = int16(1000);
+    inp.h7_cmd_v_mms(:)  = int16(250);
+    % 3 cicli disaccordo H7 <-> G4 -> FAULT_STOP + H7 isolata
+    inp.h7_cmd_v_mms(12:25) = int16(0);
+    out = sim_episode(model_name, inp);
+end
+
+function write_sil_vectors_header(out_path, ins, outs)
+    fid = fopen(out_path, 'w');
+    fprintf(fid, '/**\n');
+    fprintf(fid, ' * @file    sil_vectors.h\n');
+    fprintf(fid, ' * @brief   Vettori di riferimento Simulink per test SIL di g4_supervisor (T32).\n');
+    fprintf(fid, ' *\n');
+    fprintf(fid, ' * Generato automaticamente da run_g4_supervisor_codegen.m.\n');
+    fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+    fprintf(fid, ' */\n\n');
+    fprintf(fid, '#ifndef G4_SUPERVISOR_SIL_VECTORS_H\n');
+    fprintf(fid, '#define G4_SUPERVISOR_SIL_VECTORS_H\n\n');
+    fprintf(fid, '#include <stdint.h>\n\n');
+
+    fprintf(fid, 'typedef struct {\n');
+    fprintf(fid, '    uint8_t  reset_before;\n');
+    fprintf(fid, '    uint8_t  selftest_ok;\n');
+    fprintf(fid, '    uint8_t  estop_hw;\n');
+    fprintf(fid, '    uint8_t  esp32_alive;\n');
+    fprintf(fid, '    uint8_t  h7_alive;\n');
+    fprintf(fid, '    int16_t  joy_x;\n');
+    fprintf(fid, '    int16_t  joy_y;\n');
+    fprintf(fid, '    uint8_t  joy_buttons;\n');
+    fprintf(fid, '    uint8_t  joy_health;\n');
+    fprintf(fid, '    uint16_t sonar_front_mm;\n');
+    fprintf(fid, '    uint16_t sonar_left_mm;\n');
+    fprintf(fid, '    uint16_t sonar_right_mm;\n');
+    fprintf(fid, '    uint8_t  sonar_valid_mask;\n');
+    fprintf(fid, '    uint16_t tof_min_mm;\n');
+    fprintf(fid, '    uint8_t  tof_flags;\n');
+    fprintf(fid, '    int16_t  pitch_cdeg;\n');
+    fprintf(fid, '    int16_t  v_left_mms;\n');
+    fprintf(fid, '    int16_t  v_right_mms;\n');
+    fprintf(fid, '    uint8_t  batt_pct;\n');
+    fprintf(fid, '    int16_t  temp_deci_c;\n');
+    fprintf(fid, '    uint16_t sensor_fault_mask;\n');
+    fprintf(fid, '    uint8_t  g0_fault_flags;\n');
+    fprintf(fid, '    int16_t  h7_cmd_v_mms;\n');
+    fprintf(fid, '    int16_t  h7_cmd_w_mrads;\n');
+    fprintf(fid, '    uint8_t  h7_mode;\n');
+    fprintf(fid, '    /* Uscite attese bit-exact */\n');
+    fprintf(fid, '    int16_t  exp_v_cmd_mms;\n');
+    fprintf(fid, '    int16_t  exp_w_cmd_mrads;\n');
+    fprintf(fid, '    uint8_t  exp_brake_mode;\n');
+    fprintf(fid, '    uint8_t  exp_fsm_state;\n');
+    fprintf(fid, '    uint8_t  exp_op_mode;\n');
+    fprintf(fid, '    uint8_t  exp_drive_mode;\n');
+    fprintf(fid, '    uint8_t  exp_degraded_level;\n');
+    fprintf(fid, '    uint8_t  exp_h7_isolated;\n');
+    fprintf(fid, '    uint8_t  exp_h7_disagree_cnt;\n');
+    fprintf(fid, '    uint8_t  exp_estop_req;\n');
+    fprintf(fid, '    uint8_t  exp_fault_code;\n');
+    fprintf(fid, '} g4_sil_vec_t;\n\n');
+
+    total = 0;
+    for e = 1:numel(ins)
+        total = total + numel(ins{e}.t);
+    end
+    fprintf(fid, '#define G4_SIL_VECTOR_COUNT (%dU)\n\n', total);
+    fprintf(fid, 'static const g4_sil_vec_t g4_sil_vectors[G4_SIL_VECTOR_COUNT] = {\n');
+
+    idx = 0;
+    for e = 1:numel(ins)
+        inp = ins{e};
+        out = outs{e};
+        N   = numel(inp.t);
+        for k = 1:N
+            idx = idx + 1;
+            rst = uint8(k == 1);
+            comma = ',';
+            if idx == total
+                comma = '';
+            end
+            fprintf(fid, ['    { %uU, %uU, %uU, %uU, %uU, %d, %d, %uU, %uU, ' ...
+                          '%uU, %uU, %uU, %uU, %uU, %uU, %d, %d, %d, %uU, %d, ' ...
+                          '%uU, %uU, %d, %d, %uU, ' ...
+                          '%d, %d, %uU, %uU, %uU, %uU, %uU, %uU, %uU, %uU, %uU }%s\n'], ...
+                rst, inp.selftest_ok(k), inp.estop_hw(k), inp.esp32_alive(k), inp.h7_alive(k), ...
+                inp.joy_x(k), inp.joy_y(k), inp.joy_buttons(k), inp.joy_health(k), ...
+                inp.sonar_front_mm(k), inp.sonar_left_mm(k), inp.sonar_right_mm(k), inp.sonar_valid_mask(k), ...
+                inp.tof_min_mm(k), inp.tof_flags(k), inp.pitch_cdeg(k), ...
+                inp.v_left_mms(k), inp.v_right_mms(k), inp.batt_pct(k), inp.temp_deci_c(k), ...
+                inp.sensor_fault_mask(k), inp.g0_fault_flags(k), ...
+                inp.h7_cmd_v_mms(k), inp.h7_cmd_w_mrads(k), inp.h7_mode(k), ...
+                out.v_cmd_mms(k), out.w_cmd_mrads(k), out.brake_mode(k), out.fsm_state(k), ...
+                out.op_mode(k), out.drive_mode(k), out.degraded_level(k), out.h7_isolated(k), ...
+                out.h7_disagree_cnt(k), out.estop_req(k), out.fault_code(k), comma);
+        end
+    end
+
+    fprintf(fid, '};\n\n');
+    fprintf(fid, '#endif /* G4_SUPERVISOR_SIL_VECTORS_H */\n');
+    fclose(fid);
+    fprintf('Esportati %d vettori SIL in %s\n', total, out_path);
+end
