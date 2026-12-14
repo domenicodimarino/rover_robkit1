@@ -13,9 +13,11 @@
 #include <stddef.h>
 
 #include "board_io.h"
+#include "bridge_can.h"
 #include "bridge_timing.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 static TaskHandle_t s_handle_estop = NULL;
 static TaskHandle_t s_handle_degraded = NULL;
@@ -106,6 +108,9 @@ static void task_estop_fn(void *arg)
         portEXIT_CRITICAL(&s_ctrl_mux);
 
         bridge_mode_enter_stop(reason);
+#ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
+        (void)bridge_can_send_estop_esp32((uint8_t)reason, bridge_timing_now_ms());
+#endif
         bridge_led_set_for_mode(BRIDGE_MODE_STOP);
         bridge_stub_busy_wait_us(BRIDGE_BUDGET_ESTOP_US +
                                  bridge_timing_get_extra_load(BRIDGE_TASK_ESTOP));
@@ -165,6 +170,9 @@ static void task_can_rx_fwd_fn(void *arg)
                 if (g4_alive) {
                     bridge_mode_update_heartbeat(false, now_ms);
                 }
+#ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
+                (void)bridge_can_poll_rx(now_ms);
+#endif
 
                 bridge_stub_busy_wait_us(BRIDGE_BUDGET_CAN_RX_FWD_US +
                                          bridge_timing_get_extra_load(BRIDGE_TASK_CAN_RX_FWD));
