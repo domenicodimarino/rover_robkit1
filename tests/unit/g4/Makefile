@@ -1,19 +1,24 @@
-# Makefile unit test host per STM32G4 (T06 + verifica SIL modello prova T02)
+# Makefile unit test host e check MISRA per STM32G4 (T06 + SIL T02 + RTSA T10)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-CC      ?= cc
-CFLAGS  := -std=c11 -Wall -Wextra -Werror -O2 -g \
-           -I../../../firmware/common/inc \
-           -I../../../firmware/stm32_g4/App/Inc \
-           -I../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo
+CC       ?= cc
+CPPCHECK ?= cppcheck
+CFLAGS   := -std=c11 -Wall -Wextra -Werror -O2 -g \
+            -I../../../firmware/common/inc \
+            -I../../../firmware/stm32_g4/App/Inc \
+            -I../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo
 
-SRCS    := test_g4_host.c \
-           ../../../firmware/stm32_g4/App/Src/g4_sensors_math.c \
-           ../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo/g4_safety_demo.c
+APP_PURE_SRCS := ../../../firmware/stm32_g4/App/Src/g4_sensors_math.c \
+                 ../../../firmware/stm32_g4/App/Src/g4_mode.c \
+                 ../../../firmware/stm32_g4/App/Src/g4_timing.c
 
-TARGET  := build/test_g4_host
+SRCS     := test_g4_host.c \
+            $(APP_PURE_SRCS) \
+            ../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo/g4_safety_demo.c
 
-.PHONY: all test clean
+TARGET   := build/test_g4_host
+
+.PHONY: all test misra clean
 
 all: $(TARGET)
 
@@ -23,6 +28,19 @@ $(TARGET): $(SRCS)
 
 test: $(TARGET)
 	./$(TARGET)
+
+misra:
+	$(CPPCHECK) --addon=misra --std=c11 --enable=style,warning,performance,portability \
+		--error-exitcode=1 --inline-suppr \
+		--suppress=missingIncludeSystem \
+		--suppress=unusedFunction \
+		--suppress=misra-c2012-2.3 \
+		--suppress=misra-c2012-2.4 \
+		--suppress=misra-c2012-2.5 \
+		--suppress=misra-c2012-8.7 \
+		-I../../../firmware/common/inc \
+		-I../../../firmware/stm32_g4/App/Inc \
+		$(APP_PURE_SRCS)
 
 clean:
 	rm -rf build

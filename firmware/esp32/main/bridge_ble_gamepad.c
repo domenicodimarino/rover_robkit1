@@ -35,8 +35,6 @@ static const char *const TAG = "BRIDGE_BLE_GP";
 
 static portMUX_TYPE s_cmd_mux = portMUX_INITIALIZER_UNLOCKED;
 static bridge_gamepad_cmd_t s_latest_cmd = {0};
-static uint8_t s_latest_frame[ROVER_CAN_DLC] = {0};
-static uint8_t s_tx_seq = 0U;
 
 static bridge_gamepad_state_t s_gp_state = {0};
 static bridge_gamepad_raw_t s_raw_state = {0};
@@ -53,20 +51,20 @@ static btstack_timer_source_t s_gp_timer;
 
 /**
  * @brief Elabora lo stato corrente del pad, aggiorna lo snapshot condiviso e notifica eventi critici.
+ *
+ * Pubblica soltanto lo snapshot @ref bridge_gamepad_cmd_t: il packing CAN con
+ * @ref bridge_gamepad_pack_frame e l'incremento di seq vengono eseguiti una sola
+ * volta al momento dell'invio periodico su bus CAN ogni 20 ms, evitando salti
+ * di sequenza su eventi HID intermedi.
  */
 static void ble_gp_process_and_publish(void)
 {
     bridge_gamepad_cmd_t cmd;
-    uint8_t frame[ROVER_CAN_DLC] = {0};
 
     bridge_gamepad_step(&s_gp_state, &s_raw_state, bridge_timing_now_ms(), &cmd);
-    (void)bridge_gamepad_pack_frame(&cmd, &s_tx_seq, frame);
 
     portENTER_CRITICAL(&s_cmd_mux);
     s_latest_cmd = cmd;
-    for (size_t i = 0U; i < ROVER_CAN_DLC; i++) {
-        s_latest_frame[i] = frame[i];
-    }
     portEXIT_CRITICAL(&s_cmd_mux);
 
     if (cmd.estop_rising) {
@@ -94,7 +92,7 @@ static void ble_gp_process_and_publish(void)
 }
 
 /**
- * @brief Timer BTstack a 20 ms per aggiornamento FSM click/combo/fault e pacchetto 0x3A.
+ * @brief Timer BTstack a 20 ms per aggiornamento FSM click/combo/fault e snapshot 0x3A.
  * @param ts Handle del timer BTstack.
  */
 static void ble_gp_timer_handler(btstack_timer_source_t *ts)

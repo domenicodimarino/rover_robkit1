@@ -30,6 +30,10 @@ bool bridge_ble_gamepad_start(void);
 
 /**
  * @brief Legge in modo thread-safe l'ultimo comando normalizzato del gamepad BLE.
+ *
+ * Il chiamante (task TX CAN periodico a 20 ms) esegue @ref bridge_gamepad_pack_frame
+ * una sola volta al momento della trasmissione effettiva su CAN.
+ *
  * @param out_cmd Puntatore alla struttura di destinazione.
  * @return true se la lettura e riuscita, false se out_cmd e NULL.
  */
