@@ -204,8 +204,10 @@ bool g4_env_monitor_requires_degraded(const g4_env_monitor_t *mon)
     bool req = false;
 
     if (mon != NULL) {
-        if ((mon->temp_alarm == ROVER_TEMP_WARN) ||
-            (mon->batt_alarm == G4_BATT_WARN)) {
+        bool stop_req = g4_env_monitor_requires_stop(mon);
+        if ((!stop_req) &&
+            ((mon->temp_alarm == ROVER_TEMP_WARN) ||
+             (mon->batt_alarm == G4_BATT_WARN))) {
             req = true;
         }
     }

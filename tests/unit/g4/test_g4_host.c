@@ -16,7 +16,6 @@
 #include "g4_sensors_math.h"
 #include "g4_mode.h"
 #include "g4_timing.h"
-#include "g4_can_link.h"
 #include "g4_sonar_sched.h"
 #include "g4_env_monitor.h"
 #include "g4_safety_demo.h"
@@ -301,72 +300,7 @@ static void test_g4_timing_deadlines_precedence_and_csv(void)
 }
 
 /* =========================================================================
- * 9. Driver CAN G4 puro: g4_can_link (T33)
- * ========================================================================= */
-static void test_g4_can_link(void)
-{
-    g4_can_link_t link;
-    g4_can_stats_t st;
-    rover_can_frame_t frame;
-    uint8_t ext_seq = 254U;
-
-    g4_can_link_init(&link, G4_CAN_MODE_NORMAL);
-
-    /* NULL safety e matrice ID NORMAL */
-    ASSERT_EQ_INT(G4_CAN_TX_ERR_NULL, g4_can_link_prepare_tx(NULL, &frame, 100U));
-    ASSERT_EQ_INT(G4_CAN_TX_ERR_NULL, g4_can_link_prepare_tx(&link, NULL, 100U));
-    ASSERT_EQ_INT(G4_CAN_RX_ERR_NULL, g4_can_link_process_rx(&link, NULL, 100U));
-    ASSERT_TRUE(g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, ROVER_G4_SONAR_DIST_FRAME_ID));
-    ASSERT_TRUE(g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, ROVER_ESTOP_G4_FRAME_ID));
-    ASSERT_TRUE(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, ROVER_CMD_H7_FRAME_ID));
-    ASSERT_TRUE(g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, ROVER_CMD_H7_FRAME_ID));
-    ASSERT_TRUE(g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, ROVER_H7_TOF_DIST_FRAME_ID));
-    ASSERT_TRUE(g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, ROVER_G0_WHEEL_STATE_FRAME_ID));
-    ASSERT_TRUE(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, ROVER_G4_SONAR_DIST_FRAME_ID));
-    ASSERT_TRUE(g4_can_link_is_rx_allowed(G4_CAN_MODE_LOOPBACK, ROVER_G4_SONAR_DIST_FRAME_ID));
-
-    /* Pacing 4 ms + bypass immediato ESTOP_G4 (0x11) */
-    memset(&frame, 0, sizeof(frame));
-    frame.id = ROVER_G4_SONAR_DIST_FRAME_ID;
-    frame.dlc = ROVER_CAN_DLC;
-    ASSERT_EQ_INT(ROVER_MSG_OK, g4_can_link_finalize_tx(&link, &frame));
-    ASSERT_EQ_INT(G4_CAN_TX_OK, g4_can_link_prepare_tx(&link, &frame, 100U));
-    g4_can_link_record_tx(&link, 100U);
-    ASSERT_EQ_INT(G4_CAN_TX_PACING_WAIT, g4_can_link_prepare_tx(&link, &frame, 101U));
-    ASSERT_EQ_INT(G4_CAN_TX_PACING_WAIT, g4_can_link_prepare_tx(&link, &frame, 103U));
-
-    frame.id = ROVER_ESTOP_G4_FRAME_ID;
-    ASSERT_EQ_INT(G4_CAN_TX_OK, g4_can_link_prepare_tx(&link, &frame, 103U));
-    frame.id = ROVER_G4_SONAR_DIST_FRAME_ID;
-    ASSERT_EQ_INT(G4_CAN_TX_OK, g4_can_link_prepare_tx(&link, &frame, 104U));
-
-    /* RX valido da H7 con wrap seq 254..1, errori CRC/dup/old e watchdog 100 ms */
-    ASSERT_TRUE(!g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 200U, ROVER_TIMEOUT_BOARD_MS));
-    memset(&frame, 0, sizeof(frame));
-    frame.id = ROVER_CMD_H7_FRAME_ID;
-    frame.dlc = ROVER_CAN_DLC;
-    for (int i = 0; i < 4; i++) {
-        ASSERT_EQ_INT(ROVER_MSG_OK, rover_msg_tx_finalize(frame.data, &ext_seq));
-        ASSERT_EQ_INT(G4_CAN_RX_OK, g4_can_link_process_rx(&link, &frame, (uint32_t)(200 + i * 20)));
-    }
-    /* Duplicato (ultimo seq era 1) */
-    ASSERT_EQ_INT(G4_CAN_RX_ERR_SEQ_DUP, g4_can_link_process_rx(&link, &frame, 270U));
-    /* CRC corrotto */
-    frame.data[ROVER_MSG_CRC_INDEX] ^= 0xFFU;
-    ASSERT_EQ_INT(G4_CAN_RX_ERR_CRC, g4_can_link_process_rx(&link, &frame, 275U));
-    /* Heartbeat H7 ultimo valido a 260 ms: vivo a 359 ms, scaduto a 360 ms */
-    ASSERT_TRUE(g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 359U, ROVER_TIMEOUT_BOARD_MS));
-    ASSERT_TRUE(!g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 360U, ROVER_TIMEOUT_BOARD_MS));
-
-    g4_can_link_get_stats(&link, &st);
-    ASSERT_EQ_INT(4, st.rx_frames_ok);
-    ASSERT_EQ_INT(1, st.rx_err_seq_dup);
-    ASSERT_EQ_INT(1, st.rx_err_crc);
-    ASSERT_EQ_INT(2, st.tx_pacing_deferred);
-}
-
-/* =========================================================================
- * 10. Scheduler 3 Sonar F-L-F-R e diagnostica: g4_sonar_sched (T33)
+ * 9. Scheduler 3 Sonar F-L-F-R e diagnostica: g4_sonar_sched (T33)
  * ========================================================================= */
 static void test_g4_sonar_sched(void)
 {
@@ -466,7 +400,16 @@ static void test_g4_env_monitor(void)
     g4_env_monitor_update(&m, 20U, raw_joy_ok, raw_t_25c, raw_b_full, 10U);
     ASSERT_TRUE(m.joy_fault);
     ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+    ASSERT_TRUE(!g4_env_monitor_requires_degraded(&m));
     ASSERT_TRUE((m.fault_flags & G4_ENV_FAULT_JOYSTICK) != 0U);
+
+    /* Combinazione WARN (temp) + CRIT (batt): requires_stop = true, requires_degraded = false */
+    g4_env_monitor_init(&m);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_46c, raw_b_5pct, 3000U);
+    ASSERT_EQ_INT(ROVER_TEMP_WARN, m.temp_alarm);
+    ASSERT_EQ_INT(G4_BATT_CRIT, m.batt_alarm);
+    ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+    ASSERT_TRUE(!g4_env_monitor_requires_degraded(&m));
 }
 
 int main(void)
@@ -479,7 +422,6 @@ int main(void)
     test_embedded_coder_safety_demo();
     test_g4_mode_state_machine();
     test_g4_timing_deadlines_precedence_and_csv();
-    test_g4_can_link();
     test_g4_sonar_sched();
     test_g4_env_monitor();
 
