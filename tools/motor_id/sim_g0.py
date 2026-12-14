@@ -62,11 +62,13 @@ TWO_MOTORS_PCT_SCALE: float = 200.0
 
 VALID_VEL_SOURCES: tuple[str, str] = ("continuous", "ticks")
 
-_SIM_BOOT_BANNER: tuple[str, ...] = (
-    "[G0-SIM] STEVAL-ROBKIT1-2 Open-Loop Test Firmware v0.1",
-    "[G0-SIM] PWM=20kHz Ts=10ms Encoder=540tick/rev",
-    "[G0-SIM] Starting CSV motor telemetry stream...",
-)
+def _build_boot_banner(ts_ms: int, ticks_per_rev: int) -> tuple[str, ...]:
+    """Costruisce il banner simulato di boot coerente con periodo ed encoder configurati."""
+    return (
+        "[G0-SIM] STEVAL-ROBKIT1-2 Open-Loop Test Firmware v0.1",
+        f"[G0-SIM] PWM=20kHz Ts={ts_ms}ms Encoder={ticks_per_rev}tick/rev",
+        "[G0-SIM] Starting CSV motor telemetry stream...",
+    )
 
 
 @dataclass(frozen=True)
@@ -303,6 +305,9 @@ def simulate_open_loop(config: SimConfig) -> MotorDataset:
         "sim_tau_r_s": f"{config.right.tau_s:.6g}",
         "sim_delay_r_s": f"{config.right.dead_time_s:.6g}",
         "sim_deadzone_pct": f"{config.left.deadzone_pct:.6g}",
+        "sim_deadzone_l_pct": f"{config.left.deadzone_pct:.6g}",
+        "sim_deadzone_r_pct": f"{config.right.deadzone_pct:.6g}",
+        "sim_ticks_per_rev": str(config.ticks_per_rev),
         "sim_vel_source": config.vel_source,
         "sim_seed": str(config.seed),
     }
@@ -342,7 +347,19 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--deadzone-pct",
         type=float,
         default=DEFAULT_DEADZONE_PCT,
-        help="Zona morta statica PWM in %% (default: 0.0).",
+        help="Zona morta statica PWM comune in %% (default: 0.0).",
+    )
+    parser.add_argument(
+        "--deadzone-left-pct",
+        type=float,
+        default=None,
+        help="Zona morta statica PWM motore sinistro in %% (override di --deadzone-pct).",
+    )
+    parser.add_argument(
+        "--deadzone-right-pct",
+        type=float,
+        default=None,
+        help="Zona morta statica PWM motore destro in %% (override di --deadzone-pct).",
     )
     parser.add_argument("--ts-ms", type=int, default=NOMINAL_TS_MS, help="Periodo campionamento [ms].")
     parser.add_argument("--pre-rest-ms", type=int, default=DEFAULT_PRE_REST_MS, help="Pausa iniziale [ms].")
@@ -384,6 +401,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def _write_stdout_stream(
     dataset: MotorDataset,
     ts_ms: int,
+    ticks_per_rev: int,
     *,
     stream_banner: bool,
     pace: bool,
@@ -392,7 +410,7 @@ def _write_stdout_stream(
     ts_s = ts_ms / MS_PER_SECOND
     try:
         if stream_banner:
-            for banner_line in _SIM_BOOT_BANNER:
+            for banner_line in _build_boot_banner(ts_ms, ticks_per_rev):
                 sys.stdout.write(f"{banner_line}\n")
         for meta_line in format_metadata_lines(dataset.metadata):
             sys.stdout.write(f"{meta_line}\n")
@@ -414,18 +432,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     step_levels = _parse_steps_arg(args.steps)
+    dz_left = args.deadzone_pct if args.deadzone_left_pct is None else args.deadzone_left_pct
+    dz_right = args.deadzone_pct if args.deadzone_right_pct is None else args.deadzone_right_pct
     config = SimConfig(
         left=MotorPlantParams(
             gain_k=args.k_l,
             tau_s=args.tau_l,
             dead_time_s=args.delay_l,
-            deadzone_pct=args.deadzone_pct,
+            deadzone_pct=dz_left,
         ),
         right=MotorPlantParams(
             gain_k=args.k_r,
             tau_s=args.tau_r,
             dead_time_s=args.delay_r,
-            deadzone_pct=args.deadzone_pct,
+            deadzone_pct=dz_right,
         ),
         step_levels_pct=step_levels,
         ts_ms=args.ts_ms,
@@ -444,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         _write_stdout_stream(
             dataset,
             config.ts_ms,
+            config.ticks_per_rev,
             stream_banner=args.stream_banner,
             pace=args.pace,
         )

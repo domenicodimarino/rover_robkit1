@@ -62,6 +62,7 @@ class TestCommon(unittest.TestCase):
     """Verifica costanti, conversioni, parsing e I/O CSV di ``common.py``."""
 
     def test_unit_conversions_and_bounds(self) -> None:
+        self.assertEqual(ENCODER_TICKS_PER_REV, 1092)
         self.assertAlmostEqual(pwm_deci_to_pct(200), 20.0)
         self.assertAlmostEqual(pwm_deci_to_pct(-450), -45.0)
         self.assertEqual(pwm_pct_to_deci(40.0), 400)
@@ -214,7 +215,33 @@ class TestSimG0(unittest.TestCase):
             self.assertEqual(res_stream.returncode, 0, res_stream.stderr)
             lines = res_stream.stdout.splitlines()
             self.assertTrue(lines[0].startswith("[G0-SIM]"))
+            self.assertIn("Encoder=1092tick/rev", lines[1])
             self.assertIn(MOTOR_CSV_HEADER, lines)
+
+    def test_cli_per_wheel_deadzone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_csv = Path(tmp) / "asym_dz.csv"
+            res = _run_module(
+                "tools.motor_id.sim_g0",
+                [
+                    "--output",
+                    str(out_csv),
+                    "--steps",
+                    "20,60",
+                    "--deadzone-left-pct",
+                    "5",
+                    "--deadzone-right-pct",
+                    "35",
+                ],
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            ds = read_motor_csv(out_csv, strict_monotonic=True)
+            self.assertEqual(ds.metadata["sim_deadzone_l_pct"], "5")
+            self.assertEqual(ds.metadata["sim_deadzone_r_pct"], "35")
+            rep = identify_datasets([ds])
+            self.assertFalse(rep.left.steps[0].stalled)
+            self.assertTrue(rep.right.steps[0].stalled)
+            self.assertFalse(rep.right.steps[1].stalled)
 
 
 class TestIdentify(unittest.TestCase):
@@ -267,8 +294,9 @@ class TestIdentify(unittest.TestCase):
         assert rep.left.k_affine_slope is not None and rep.right.k_affine_slope is not None
         assert rep.left.deadzone_est_pct is not None and rep.right.deadzone_est_pct is not None
 
-        self.assertAlmostEqual(rep.left.delay_l_mean_s, 0.010, delta=0.005)
-        self.assertAlmostEqual(rep.right.delay_l_mean_s, 0.010, delta=0.005)
+        # Con vel_source="ticks" la media su [t - Ts, t] aggiunge ~0.5*Ts (5 ms) al ritardo apparente
+        self.assertAlmostEqual(rep.left.delay_l_mean_s, 0.010, delta=0.008)
+        self.assertAlmostEqual(rep.right.delay_l_mean_s, 0.010, delta=0.008)
         self.assertAlmostEqual(rep.left.tau_fopdt_mean_s, 0.060, delta=0.008)
         self.assertAlmostEqual(rep.right.tau_fopdt_mean_s, 0.064, delta=0.008)
         self.assertAlmostEqual(rep.left.k_affine_slope, 0.20, delta=0.20 * 0.05)
@@ -387,6 +415,74 @@ class TestIdentify(unittest.TestCase):
             self.assertEqual(len(parsed["source_files"]), 2)
             self.assertIn("detectImportOptions", m_out.read_text(encoding="utf-8"))
             self.assertIn("Riferimenti iniziali PID", format_markdown_report(rep_multi))
+
+    def test_inverted_polarity_detection_and_override(self) -> None:
+        cfg = SimConfig(
+            left=MotorPlantParams(gain_k=0.20, tau_s=0.060),
+            right=MotorPlantParams(gain_k=0.194, tau_s=0.064),
+            step_levels_pct=(40.0, 60.0),
+            vel_source="continuous",
+        )
+        ds_pos = simulate_open_loop(cfg)
+        inv_samples = [
+            MotorSample(
+                t_ms=s.t_ms,
+                pwm_l_pct=s.pwm_l_pct,
+                pwm_r_pct=s.pwm_r_pct,
+                enc_l_ticks=-s.enc_l_ticks,
+                enc_r_ticks=-s.enc_r_ticks,
+                vel_l_mms=-s.vel_l_mms,
+                vel_r_mms=-s.vel_r_mms,
+                v_batt_mv=s.v_batt_mv,
+            )
+            for s in ds_pos.samples
+        ]
+        ds_inv = MotorDataset(metadata=ds_pos.metadata, samples=inv_samples)
+
+        rep_raw = identify_datasets([ds_inv])
+        self.assertEqual(len(rep_raw.left.steps), 2)
+        self.assertTrue(all(st.sign_inverted and not st.stalled for st in rep_raw.left.steps))
+        self.assertTrue(all(st.sign_inverted and not st.stalled for st in rep_raw.right.steps))
+        self.assertIsNone(rep_raw.left.k_mean)
+        self.assertIsNone(rep_raw.right.k_mean)
+        self.assertTrue(any("segno opposto" in w for w in rep_raw.quality.warnings))
+        self.assertFalse(any("stallo" in w for w in rep_raw.quality.warnings))
+        md_raw = format_markdown_report(rep_raw)
+        self.assertIn("SEGNO INVERTITO", md_raw)
+
+        rep_fixed = identify_datasets([ds_inv], invert_left=True, invert_right=True)
+        self.assertFalse(any(st.sign_inverted or st.stalled for st in rep_fixed.left.steps))
+        self.assertFalse(any(st.sign_inverted or st.stalled for st in rep_fixed.right.steps))
+        assert rep_fixed.left.k_mean is not None and rep_fixed.right.k_mean is not None
+        assert rep_fixed.left.tau_63_mean_s is not None and rep_fixed.right.tau_63_mean_s is not None
+        self.assertAlmostEqual(rep_fixed.left.k_mean, 0.20, delta=0.002)
+        self.assertAlmostEqual(rep_fixed.right.k_mean, 0.194, delta=0.002)
+        self.assertAlmostEqual(rep_fixed.left.tau_63_mean_s, 0.060, delta=0.002)
+        self.assertAlmostEqual(rep_fixed.right.tau_63_mean_s, 0.064, delta=0.002)
+        self.assertFalse(any("segno opposto" in w or "stallo" in w for w in rep_fixed.quality.warnings))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inv_csv = Path(tmp) / "inv.csv"
+            m_out = Path(tmp) / "plot_inv.m"
+            write_motor_csv(inv_csv, inv_samples, metadata=ds_pos.metadata)
+            proc = _run_module(
+                "tools.motor_id.identify",
+                [str(inv_csv), "--invert-left", "--invert-right", "--matlab-out", str(m_out)],
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertNotIn("SEGNO INVERTITO", proc.stdout)
+            m_text = m_out.read_text(encoding="utf-8")
+            self.assertIn("omega_l = (-1) * double(T.vel_l_mms)", m_text)
+            self.assertIn("omega_r = (-1) * double(T.vel_r_mms)", m_text)
+
+        # Fallback monotonicità decrescente in detect_encoder_mode con velocità prossima a zero
+        low_vel_inv = [
+            MotorSample(t_ms=0, pwm_l_pct=200, pwm_r_pct=200, enc_l_ticks=0, enc_r_ticks=0, vel_l_mms=0, vel_r_mms=0, v_batt_mv=6000),
+            MotorSample(t_ms=10, pwm_l_pct=200, pwm_r_pct=200, enc_l_ticks=-2, enc_r_ticks=-2, vel_l_mms=0, vel_r_mms=0, v_batt_mv=6000),
+            MotorSample(t_ms=20, pwm_l_pct=200, pwm_r_pct=200, enc_l_ticks=-5, enc_r_ticks=-5, vel_l_mms=0, vel_r_mms=0, v_batt_mv=6000),
+        ]
+        enc_mode, _, _ = detect_encoder_mode(low_vel_inv)
+        self.assertEqual(enc_mode, "cumulative")
 
 
 class TestAcquire(unittest.TestCase):

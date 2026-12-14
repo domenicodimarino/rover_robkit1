@@ -19,7 +19,8 @@ import re
 WHEEL_DIAMETER_MM: float = 65.0
 WHEEL_RADIUS_MM: float = WHEEL_DIAMETER_MM / 2.0
 WHEEL_RADIUS_M: float = WHEEL_RADIUS_MM / 1000.0
-ENCODER_TICKS_PER_REV: int = 540
+# Misura empirica a 4 fronti su STEVAL-ROBKIT1 (PR #9: tests/integration/results/g0_encoder_impulsi_giro.md)
+ENCODER_TICKS_PER_REV: int = 1092
 GEAR_RATIO: float = 48.0
 
 NOMINAL_TS_MS: int = 10

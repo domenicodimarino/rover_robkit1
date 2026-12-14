@@ -100,6 +100,7 @@ class StepIdentification:
     r2_fopdt: float | None
     v_batt_mean_mv: float
     stalled: bool
+    sign_inverted: bool = False
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,8 @@ class IdentificationReport:
     left: MotorSummary
     right: MotorSummary
     quality: QualityReport
+    invert_left: bool = False
+    invert_right: bool = False
 
 
 def _mean_or_none(values: Sequence[float]) -> float | None:
@@ -174,6 +177,15 @@ def _relative_diff_pct(val_a: float | None, val_b: float | None) -> float | None
     if denom <= 0.0:
         return None
     return PCT_SCALE * abs(val_a - val_b) / denom
+
+
+def _is_monotonic_cumulative(ticks: Sequence[int]) -> bool:
+    """Verifica se una sequenza di tick è monotona (crescente o decrescente) non costante."""
+    if len(ticks) < 2 or ticks[-1] == ticks[0]:
+        return False
+    if ticks[-1] > ticks[0]:
+        return all(ticks[i] >= ticks[i - 1] for i in range(1, len(ticks)))
+    return all(ticks[i] <= ticks[i - 1] for i in range(1, len(ticks)))
 
 
 def detect_encoder_mode(
@@ -222,9 +234,10 @@ def detect_encoder_mode(
             return "cumulative", _mean_or_none(errs_cum_l), _mean_or_none(errs_cum_r)
         return "delta", _mean_or_none(errs_delta_l), _mean_or_none(errs_delta_r)
 
-    # Fallback se le velocità sono tutte prossime a zero: verifica monotonicità non decrescente
+    # Fallback se le velocità sono tutte prossime a zero: verifica monotonicità (crescente o decrescente)
     enc_l = [s.enc_l_ticks for s in samples]
-    if all(enc_l[i] >= enc_l[i - 1] for i in range(1, len(enc_l))) and enc_l[-1] > enc_l[0]:
+    enc_r = [s.enc_r_ticks for s in samples]
+    if _is_monotonic_cumulative(enc_l) or _is_monotonic_cumulative(enc_r):
         return "cumulative", None, None
     return "unknown", None, None
 
@@ -454,11 +467,15 @@ def identify_step(
     enc_mode: str = "cumulative",
     wheel_radius_mm: float = WHEEL_RADIUS_MM,
     ticks_per_rev: int = ENCODER_TICKS_PER_REV,
+    invert_sign: bool = False,
 ) -> StepIdentification:
     """Identifica K, tau (63.2%% e fit) e FOPDT (L, tau) su un singolo gradino."""
     t_s, omega_raw = _extract_step_omega(
         samples, segment, omega_source, enc_mode, wheel_radius_mm, ticks_per_rev
     )
+    if invert_sign:
+        omega_raw = [-val for val in omega_raw]
+
     sign = 1.0 if segment.pwm_pct >= 0.0 else -1.0
     y = [sign * val for val in omega_raw]
 
@@ -472,9 +489,35 @@ def identify_step(
     omega_ss_enc = _compute_steady_encoder_omega(
         samples, ss_start_idx, segment.end_idx, segment.side, enc_mode, ticks_per_rev
     )
+    if invert_sign and omega_ss_enc is not None:
+        omega_ss_enc = -omega_ss_enc
     v_batt_mean = statistics.fmean(
         samples[i].v_batt_mv for i in range(segment.start_idx, segment.end_idx + 1)
     )
+
+    if omega_ss_mag <= -MIN_NON_STALLED_OMEGA_RADS:
+        return StepIdentification(
+            side=segment.side,
+            step_index=step_index,
+            t0_ms=segment.t0_ms,
+            duration_ms=segment.duration_ms,
+            pwm_pct=segment.pwm_pct,
+            omega_ss_rads=sign * omega_ss_mag,
+            omega_ss_std_rads=omega_ss_std,
+            omega_ss_enc_rads=omega_ss_enc,
+            k_rads_per_pct=0.0,
+            tau_63_s=None,
+            tau_fit_s=None,
+            rmse_rads=None,
+            r2=None,
+            delay_l_s=None,
+            tau_fopdt_s=None,
+            rmse_fopdt_rads=None,
+            r2_fopdt=None,
+            v_batt_mean_mv=v_batt_mean,
+            stalled=False,
+            sign_inverted=True,
+        )
 
     if omega_ss_mag < MIN_NON_STALLED_OMEGA_RADS:
         return StepIdentification(
@@ -497,6 +540,7 @@ def identify_step(
             r2_fopdt=None,
             v_batt_mean_mv=v_batt_mean,
             stalled=True,
+            sign_inverted=False,
         )
 
     k_val = omega_ss_mag / abs(segment.pwm_pct)
@@ -524,12 +568,13 @@ def identify_step(
         r2_fopdt=r2_fopdt,
         v_batt_mean_mv=v_batt_mean,
         stalled=False,
+        sign_inverted=False,
     )
 
 
 def summarize_motor(side: str, steps: Sequence[StepIdentification]) -> MotorSummary:
     """Aggrega le stime di tutti i gradini validi (non in stallo) per un motore."""
-    valid = [step for step in steps if not step.stalled]
+    valid = [step for step in steps if not step.stalled and not step.sign_inverted]
     if not valid:
         return MotorSummary(
             side=side,
@@ -658,7 +703,14 @@ def _build_quality_report(
         )
 
     for label, summary, mae in (("sinistro", left, mae_l), ("destro", right, mae_r)):
+        inv_cnt = sum(1 for s in summary.steps if s.sign_inverted)
         stalled_cnt = sum(1 for s in summary.steps if s.stalled)
+        if inv_cnt > 0:
+            flag = "--invert-left" if label == "sinistro" else "--invert-right"
+            warnings.append(
+                f"Motore {label}: {inv_cnt} gradini con velocità di segno opposto al PWM "
+                f"(verificare polarità encoder/motore oppure usare {flag})."
+            )
         if stalled_cnt > 0:
             warnings.append(
                 f"Motore {label}: {stalled_cnt} gradini con risposta nulla/stallo (< {MIN_NON_STALLED_OMEGA_RADS} rad/s)."
@@ -669,7 +721,11 @@ def _build_quality_report(
             warnings.append(
                 f"Motore {label}: zona morta statica stimata ~{summary.deadzone_est_pct:.1f}% PWM."
             )
-        valid_omegas = [abs(s.omega_ss_rads) for s in summary.steps if not s.stalled]
+        valid_omegas = [
+            abs(s.omega_ss_rads)
+            for s in summary.steps
+            if not s.stalled and not s.sign_inverted
+        ]
         if mae is not None and valid_omegas:
             mean_omega = statistics.fmean(valid_omegas)
             if mean_omega > 0.0 and (PCT_SCALE * mae / mean_omega) > ENC_VEL_ERR_WARN_PCT:
@@ -701,6 +757,8 @@ def identify_datasets(
     wheel_radius_mm: float = WHEEL_RADIUS_MM,
     ticks_per_rev: int = ENCODER_TICKS_PER_REV,
     omega_source: str = "vel",
+    invert_left: bool = False,
+    invert_right: bool = False,
 ) -> IdentificationReport:
     """Esegue rilevamento gradini e identificazione su uno o più ``MotorDataset``."""
     if not datasets:
@@ -739,6 +797,7 @@ def identify_datasets(
                     enc_mode=enc_mode,
                     wheel_radius_mm=wheel_radius_mm,
                     ticks_per_rev=ticks_per_rev,
+                    invert_sign=(invert_left if side == "l" else invert_right),
                 )
                 steps_by_side[side].append(ident)
 
@@ -757,6 +816,8 @@ def identify_datasets(
         left=left_summary,
         right=right_summary,
         quality=quality,
+        invert_left=invert_left,
+        invert_right=invert_right,
     )
 
 
@@ -774,7 +835,12 @@ def _format_motor_section(label: str, summary: MotorSummary) -> list[str]:
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---|",
     ]
     for s in summary.steps:
-        status = "STALLO" if s.stalled else "OK"
+        if s.sign_inverted:
+            status = "SEGNO INVERTITO"
+        elif s.stalled:
+            status = "STALLO"
+        else:
+            status = "OK"
         lines.append(
             f"| {s.step_index} | {s.t0_ms} | {s.duration_ms} | {s.pwm_pct:.1f} | "
             f"{s.omega_ss_rads:.3f} | {_fmt_opt(s.omega_ss_enc_rads, '.3f')} | "
@@ -884,10 +950,28 @@ def generate_matlab_plot_script(
     k_r = report.right.k_mean if report.right.k_mean is not None else 0.0
     tau_r = report.right.tau_fit_mean_s if report.right.tau_fit_mean_s is not None else 0.06
 
-    u_l = ", ".join(f"{abs(s.pwm_pct):.2f}" for s in report.left.steps if not s.stalled)
-    w_l = ", ".join(f"{abs(s.omega_ss_rads):.4f}" for s in report.left.steps if not s.stalled)
-    u_r = ", ".join(f"{abs(s.pwm_pct):.2f}" for s in report.right.steps if not s.stalled)
-    w_r = ", ".join(f"{abs(s.omega_ss_rads):.4f}" for s in report.right.steps if not s.stalled)
+    u_l = ", ".join(
+        f"{abs(s.pwm_pct):.2f}"
+        for s in report.left.steps
+        if not s.stalled and not s.sign_inverted
+    )
+    w_l = ", ".join(
+        f"{abs(s.omega_ss_rads):.4f}"
+        for s in report.left.steps
+        if not s.stalled and not s.sign_inverted
+    )
+    u_r = ", ".join(
+        f"{abs(s.pwm_pct):.2f}"
+        for s in report.right.steps
+        if not s.stalled and not s.sign_inverted
+    )
+    w_r = ", ".join(
+        f"{abs(s.omega_ss_rads):.4f}"
+        for s in report.right.steps
+        if not s.stalled and not s.sign_inverted
+    )
+    sign_l = -1 if report.invert_left else 1
+    sign_r = -1 if report.invert_right else 1
 
     return f"""% SPDX-License-Identifier: GPL-3.0-or-later
 % Script generato automaticamente da tools/motor_id/identify.py (T22-acq)
@@ -903,8 +987,8 @@ wheelRadiusMm = {report.wheel_radius_mm:.4f};
 t_s = (T.t_ms - T.t_ms(1)) / 1000.0;
 pwm_l_pct = double(T.pwm_l_pct) / 10.0;
 pwm_r_pct = double(T.pwm_r_pct) / 10.0;
-omega_l = double(T.vel_l_mms) / wheelRadiusMm;
-omega_r = double(T.vel_r_mms) / wheelRadiusMm;
+omega_l = ({sign_l}) * double(T.vel_l_mms) / wheelRadiusMm;
+omega_r = ({sign_r}) * double(T.vel_r_mms) / wheelRadiusMm;
 
 figure('Name', 'Identificazione Open-Loop Motori (T22-acq)', 'Color', 'w');
 
@@ -1002,6 +1086,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default="vel",
         help="Segnale usato per l'identificazione: vel_mms o encoder (default: vel).",
     )
+    parser.add_argument(
+        "--invert-left",
+        action="store_true",
+        help="Inverte il segno di velocità ed encoder del motore sinistro.",
+    )
+    parser.add_argument(
+        "--invert-right",
+        action="store_true",
+        help="Inverte il segno di velocità ed encoder del motore destro.",
+    )
     return parser
 
 
@@ -1016,6 +1110,8 @@ def main(argv: list[str] | None = None) -> int:
         wheel_radius_mm=args.wheel_radius_mm,
         ticks_per_rev=args.ticks_per_rev,
         omega_source=args.omega_source,
+        invert_left=args.invert_left,
+        invert_right=args.invert_right,
     )
     md_text = format_markdown_report(report)
 

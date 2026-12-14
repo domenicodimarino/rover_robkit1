@@ -21,6 +21,7 @@ import time
 from typing import Any
 
 from .common import (
+    ENCODER_TICKS_PER_REV,
     EXPECTED_COLUMN_COUNT,
     MOTOR_CSV_HEADER,
     MotorDataset,
@@ -342,6 +343,22 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Esegue subito identify.py sul CSV salvato e stampa il report su stdout.",
     )
+    parser.add_argument(
+        "--ticks-per-rev",
+        type=int,
+        default=ENCODER_TICKS_PER_REV,
+        help=f"Risoluzione encoder in tick/giro usata con --identify (default: {ENCODER_TICKS_PER_REV}).",
+    )
+    parser.add_argument(
+        "--invert-left",
+        action="store_true",
+        help="Inverte il segno di velocità ed encoder sinistro durante --identify.",
+    )
+    parser.add_argument(
+        "--invert-right",
+        action="store_true",
+        help="Inverte il segno di velocità ed encoder destro durante --identify.",
+    )
     return parser
 
 
@@ -444,7 +461,12 @@ def main(argv: list[str] | None = None) -> int:
         dataset = MotorDataset(
             metadata=metadata, samples=samples, source_path=output_path
         )
-        report = identify_datasets([dataset])
+        report = identify_datasets(
+            [dataset],
+            ticks_per_rev=args.ticks_per_rev,
+            invert_left=args.invert_left,
+            invert_right=args.invert_right,
+        )
         sys.stdout.write(format_markdown_report(report))
 
     return 0

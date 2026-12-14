@@ -10,10 +10,10 @@ Allineato a:
 
 ## Struttura del pacchetto
 
-- `common.py` — Costanti fisiche del kit (`r = 32.5 mm`, `540 tick/giro`), validazione domini interi e I/O CSV UTF-8 senza BOM / LF.
+- `common.py` — Costanti fisiche del kit (`r = 32.5 mm`, `1092 tick/giro`), validazione domini interi e I/O CSV UTF-8 senza BOM / LF.
 - `acquire.py` — Acquisizione da seriale (`--port`), file grezzo (`--input-file`) o `stdin` (`--stdin`), filtraggio righe di boot/malformate, salvataggio conforme a `log_format.md`.
-- `identify.py` — Rilevamento automatico dei gradini, stima di `K` e `tau` (metodo al `63.2%` + fit esponenziale `L=0` + FOPDT con tempo morto `L`), diagnostica qualità e generazione script MATLAB `.m`.
-- `sim_g0.py` — Simulatore offline STM32G0 (1° ordine ZOH + ritardo + deadzone + quantizzazione a `540 tick/giro`).
+- `identify.py` — Rilevamento automatico dei gradini, stima di `K` e `tau` (metodo al `63.2%` + fit esponenziale `L=0` + FOPDT con tempo morto `L`), rilevamento segno invertito (`--invert-left` / `--invert-right`), diagnostica qualità e generazione script MATLAB `.m`.
+- `sim_g0.py` — Simulatore offline STM32G0 (1° ordine ZOH + ritardo + deadzone comune o per ruota `--deadzone-left-pct` / `--deadzone-right-pct` + quantizzazione a `1092 tick/giro`).
 - `tests/test_motor_id.py` — Suite `unittest` offline.
 
 ## Schema CSV `motor` (`log_format.md` Sez. 3.1)
@@ -28,7 +28,7 @@ t_ms,pwm_l_pct,pwm_r_pct,enc_l_ticks,enc_r_ticks,vel_l_mms,vel_r_mms,v_batt_mv
 |---|---|---|---|
 | `t_ms` | `uint32` | `ms` | Timestamp monotono (passo nominale `10 ms`) |
 | `pwm_l_pct`, `pwm_r_pct` | `int16` | decimi di `%` | Dominio `-1000..1000` (es. `20%` PWM = `200`, `40%` = `400`) |
-| `enc_l_ticks`, `enc_r_ticks` | `int32` | `tick` | Contatore cumulativo (scelto sul G0) oppure delta per passo; a bassi PWM permette di ricalcolare la velocità su finestre più ampie (`1 tick / 10 ms` a `540 tick/giro` ≈ `1,16 rad/s`) |
+| `enc_l_ticks`, `enc_r_ticks` | `int32` | `tick` | Contatore cumulativo (scelto sul G0) oppure delta per passo; a bassi PWM permette di ricalcolare la velocità su finestre più ampie (`1 tick / 10 ms` a `1092 tick/giro` ≈ `0,58 rad/s`; sovrascrivibile con `--ticks-per-rev`) |
 | `vel_l_mms`, `vel_r_mms` | `int16` | `mm/s` | Convertita internamente in `rad/s` dividendo per `r = 32.5 mm` |
 | `v_batt_mv` | `uint16` | `mV` | Tensione batteria/rail durante la prova |
 
@@ -103,6 +103,8 @@ python3 -m tools.motor_id.acquire \
 ```
 
 ### 4. Identificazione ed export report/MATLAB su CSV già registrati
+
+Se un encoder/motore restituisce velocità di segno opposto al PWM, `identify.py` segnala automaticamente `SEGNO INVERTITO` (distinguendolo dallo stallo) e suggerisce `--invert-left` o `--invert-right` (disponibili anche con `acquire.py --identify` e `--ticks-per-rev`).
 
 ```bash
 python3 -m tools.motor_id.identify \
