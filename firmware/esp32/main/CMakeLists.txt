@@ -7,6 +7,7 @@ idf_component_register(
         "board_io.c"
         "bridge_mode.c"
         "bridge_timing.c"
+        "bridge_arbiter.c"
         "bridge_tasks.c"
         "bridge_scenarios.c"
         "bridge_can_link.c"

@@ -394,6 +394,36 @@ static void test_reset_stats_preserves_mode(void)
                "test_reset_stats_preserves_mode", "contatori e pacing azzerati, mode LOOPBACK preservato");
 }
 
+/* 8. Wraparound uint32_t su pacing TX e liveness H7/G4 */
+static void test_tick_wraparound_rollover_safe(void)
+{
+    bridge_can_link_t ctx;
+    rover_can_frame_t frame = {0};
+    uint8_t seq_tx = 0U;
+    uint8_t seq_rx = 0U;
+
+    bridge_can_link_init(&ctx, BRIDGE_CAN_MODE_NORMAL);
+
+    frame.id = (uint16_t)ROVER_ESP32_STATUS_FRAME_ID;
+    frame.dlc = ROVER_CAN_DLC;
+    (void)rover_msg_tx_finalize(frame.data, &seq_tx);
+    check_cond(bridge_can_link_prepare_tx(&ctx, &frame, 0xFFFFFFFEU) == BRIDGE_CAN_TX_OK,
+               "test_wraparound", "TX pre-wrap OK");
+    bridge_can_link_record_tx(&ctx, 0xFFFFFFFEU);
+
+    check_cond(bridge_can_link_prepare_tx(&ctx, &frame, 0x00000001U) == BRIDGE_CAN_TX_PACING_WAIT,
+               "test_wraparound", "pacing attivo a +3 ms attraverso wraparound");
+    check_cond(bridge_can_link_prepare_tx(&ctx, &frame, 0x00000002U) == BRIDGE_CAN_TX_OK,
+               "test_wraparound", "pacing sbloccato a +4 ms attraverso wraparound");
+
+    frame.id = (uint16_t)ROVER_CMD_H7_FRAME_ID;
+    (void)rover_msg_tx_finalize(frame.data, &seq_rx);
+    (void)bridge_can_link_process_rx(&ctx, &frame, 0xFFFFFF9CU);
+    check_cond(bridge_can_link_is_board_alive(&ctx, ROVER_BOARD_H7, 0x00000031U, ROVER_TIMEOUT_ESP32_FAILOVER_MS) &&
+               (!bridge_can_link_is_board_alive(&ctx, ROVER_BOARD_H7, 0x00000032U, ROVER_TIMEOUT_ESP32_FAILOVER_MS)),
+               "test_wraparound", "liveness H7 rollover-safe al bordo 149/150 ms");
+}
+
 int main(void)
 {
     test_init_and_null_safety();
@@ -403,6 +433,7 @@ int main(void)
     test_rx_crc_seq_errors_and_recovery();
     test_board_liveness();
     test_reset_stats_preserves_mode();
+    test_tick_wraparound_rollover_safe();
 
     printf("\nRisultato unit test esp32_can: %u/%u PASS, %u FAIL\n",
            (unsigned int)(g_tests_run - g_tests_failed),
