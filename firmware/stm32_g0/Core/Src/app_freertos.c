@@ -73,6 +73,7 @@ typedef struct {
 #define G0_PERIOD_IMU_ODO_MS  (ROVER_PERIOD_SUPERVISOR_MS)
 #define G0_PERIOD_TELEM_MS    (ROVER_PERIOD_SUPERVISOR_MS)
 #define G0_PERIOD_DIAG_MS     (ROVER_PERIOD_SLOW_MS)
+/* Timeout dei comandi dell'ESP32 (250 ms), distinto dall'IWDG (200 ms, iwdg.c) */
 #define G0_COMM_TIMEOUT_MS    (ROVER_TIMEOUT_G0_WATCHDOG_MS)
 
 /* Carico simulato di ogni task [us], da sostituire con i tempi misurati */
@@ -342,7 +343,8 @@ void MotorTask(void *argument)
 void CommRxTask(void *argument)
 {
   /* USER CODE BEGIN CommRxTask */
-  /* A evento: comando dall'ESP32; senza comandi per 250 ms scatta il timeout */
+  /* A evento: comando dall'ESP32; senza comandi per 250 ms scatta il timeout.
+     Per ora conta solo i timeout: il fermo motori arriva con il driver e il collegamento UART. */
   (void)argument;
   for (;;)
   {
@@ -422,7 +424,8 @@ void ImuOdoTask(void *argument)
 void DiagTask(void *argument)
 {
   /* USER CODE BEGIN DiagTask */
-  /* IWDG rinfrescato solo se tutti i task periodici sono stati eseguiti */
+  /* IWDG (200 ms) rinfrescato solo se tMotor, tImuOdo e tTelemetry hanno girato
+     nell'ultimo periodo; le deadline mancate le gestisce il fail-silent, non l'IWDG */
   (void)argument;
   TickType_t last = xTaskGetTickCount();
   uint32_t cycle = 0U;

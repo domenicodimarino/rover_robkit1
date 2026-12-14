@@ -87,7 +87,60 @@ tImuOdo    T=19985-20015 E=2001 S=872 N=5296 M=1
 tDiag      T=0-0 E=42480 S=776 N=1059 M=0
 ```
 
-## 5. Da fare
+## 5. Watchdog, timeout dei comandi e stato all'avvio
+
+Sul G0 ci sono due tempi diversi da non confondere:
+
+| | Watchdog hardware (IWDG) | Timeout dei comandi dell'ESP32 |
+|---|---|---|
+| Valore | 200 ms | 250 ms |
+| Dove è definito | configurazione dell'IWDG nel .ioc (iwdg.c) | ROVER_TIMEOUT_G0_WATCHDOG_MS in rover_params.h, usato come G0_COMM_TIMEOUT_MS in app_freertos.c |
+| A cosa serve | riportare in funzione la scheda se CPU o scheduler si bloccano | fermare i motori se l'ESP32 smette di mandare comandi (specifiche: "il G0, se non riceve niente dall'ESP32 per 250 ms, ferma i motori da solo") |
+| Cosa succede | reset della scheda | motori fermi, la scheda continua a funzionare |
+
+Il nome ROVER_TIMEOUT_G0_WATCHDOG_MS fa pensare al watchdog hardware, ma è il timeout dei comandi. La costante è condivisa con gli altri (la usano anche i test del G4), quindi non la cambio in questa PR: propongo di rinominarla in ROVER_TIMEOUT_G0_CMD_MS con una modifica a parte.
+
+### 5.1 Watchdog hardware (IWDG)
+
+- **Tempo:** LSI a 32 kHz, prescaler 32 (1 kHz), reload 199: 200 ms nominali. L'LSI ha una tolleranza di ±5% (datasheet STM32G071), quindi il timeout reale sta fra circa 190 e 211 ms.
+- **Chi lo rinfresca:** tDiag, il task periodico a priorità più bassa (100 ms), all'inizio di ogni job. Lo rinfresca solo se nell'ultimo intervallo di 100 ms hanno girato tMotor, tImuOdo e tTelemetry (G0_ALIVE_MASK); altrimenti salta il rinfresco.
+- **Perché tDiag e non tSafety:** se un task ad alta priorità occupa la CPU, tDiag non gira e il watchdog interviene. tSafety ha la priorità più alta e continuerebbe a girare anche in quel caso, nascondendo il blocco.
+- **Margine:** fra due rinfreschi passano 100 ms più il ritardo dovuto ai task a priorità più alta (pochi ms), contro un timeout di almeno 190 ms. Se invece un rinfresco salta, il successivo arriva circa 200 ms dopo l'ultimo, cioè oltre il timeout minimo: un solo controllo fallito porta in pratica al reset.
+- **Cosa copre:** blocco della CPU o dello scheduler, task critici che non girano più (fame di CPU, blocco su una risorsa), hook di stack overflow e malloc fallita (mettono i motori fermi, si fermano e aspettano il reset).
+- **Cosa non copre:**
+  - non controlla che i task facciano la cosa giusta, solo che girino (controllo di vita, non di correttezza);
+  - le deadline mancate non bloccano il rinfresco: le gestisce il controllo delle deadline, che dopo 3 mancate di fila porta al fail-silent attraverso tSafety (sez. 3);
+  - non è una protezione al ciclo di controllo: 200 ms sono circa 20 periodi di tMotor (10 ms). Serve a ripartire dopo un blocco; la reazione veloce è quella del fail-silent.
+- **Debug:** con il core fermo nel debugger l'IWDG è congelato (__HAL_DBGMCU_FREEZE_IWDG), così un breakpoint non resetta la scheda. Al riavvio il riepilogo segnala con reset_iwdg=1 se l'ultimo reset è stato del watchdog.
+- **Errata ES0418:** l'LSI può diventare instabile quando alimenta l'RTC o il clock security system sull'LSE; sul G0 non usiamo né l'uno né l'altro.
+
+### 5.2 Timeout dei comandi (tCommRx)
+
+- Oggi tCommRx aspetta una notifica con timeout di 250 ms e, se non arriva, conta solo il timeout (timeout_rx nel riepilogo). Il collegamento con l'ESP32 non è ancora attivo, quindi il contatore sale di continuo: è atteso.
+- Non entra nella maschera dell'IWDG, ed è giusto così: senza comandi il G0 deve fermare i motori, non resettarsi.
+- **Da implementare** insieme al driver dei motori e al collegamento UART con l'ESP32:
+  - alla ricezione di un comando valido: rinfrescare il timeout e accettare il setpoint;
+  - al timeout, dopo che è arrivato almeno un comando: setpoint a zero e motori fermi con la rampa di frenata, finché non arriva un nuovo comando valido. Non è un fail-silent: la scheda riparte da sola quando il collegamento torna;
+  - prima del primo comando i motori restano fermi e il timeout non fa niente;
+  - segnalare l'evento nella telemetria.
+
+### 5.3 Stato all'avvio
+
+Dopo il reset, finché il driver dei motori non viene avviato:
+
+- REF (PD1) basso;
+- uscite PWM disabilitate: TIM1 e TIM16 configurati ma non avviati (CC1E e MOE a zero), CCR a zero;
+- encoder non avviati;
+- STBY/RESET (PD2) alto: è il valore iniziale impostato da CubeMX.
+
+Con REF basso e PWM disabilitato i motori non possono muoversi. STBY alto però lascia il driver attivo: quando si scriverà il driver conviene partire con STBY basso e alzarlo solo all'avvio del driver, insieme a REF e al PWM.
+
+## 6. Da fare
 
 - Ripetere la prova con il carico vero (PID, odometria, IMU) quando i modelli saranno integrati.
 - Allineare le righe del riepilogo al formato CSV di docs/specs/log_format.md.
+- Collegare il timeout dei comandi al fermo motori (sez. 5.2).
+- STBY basso all'avvio e alzato dal driver dei motori (sez. 5.3).
+- Rivalutare lo stack di tSafety (128 parole, 380 byte liberi su 512 con il carico simulato) quando entrerà la logica vera; il riepilogo seriale riporta già lo stack libero di ogni task.
+- Allineare i parametri del G0 nel modello di schedulabilità T13 (tools/rtsa_schedulability/system_model.json) con i task e i tempi di questo firmware, e riportarci il razionale del watchdog di questa sezione.
+- Proporre la rinomina di ROVER_TIMEOUT_G0_WATCHDOG_MS in ROVER_TIMEOUT_G0_CMD_MS.
