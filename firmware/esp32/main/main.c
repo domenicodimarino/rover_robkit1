@@ -17,6 +17,7 @@
 #include "bridge_scenarios.h"
 #include "bridge_tasks.h"
 #include "bridge_timing.h"
+#include "bridge_uart.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
 
@@ -43,7 +44,7 @@ void app_main(void)
              (int)BOARD_PIN_UART_G0_RX,
              BOARD_UART_G0_BAUDRATE);
 
-#ifdef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
+#if defined(CONFIG_BRIDGE_CAN_LOOPBACK_TEST)
     if ((!bridge_can_init(BRIDGE_CAN_MODE_LOOPBACK)) ||
         (!bridge_tasks_start()) ||
         (!bridge_mode_start_normal(bridge_timing_now_ms())) ||
@@ -51,11 +52,20 @@ void app_main(void)
         ESP_LOGE(TAG, "Errore critico: impossibile avviare la suite loopback CAN.");
         board_io_led_set_rgb(true, false, false);
     }
+#elif defined(CONFIG_BRIDGE_UART_LOOPBACK_TEST)
+    if ((!bridge_uart_init(BRIDGE_UART_MODE_LOOPBACK)) ||
+        (!bridge_tasks_start()) ||
+        (!bridge_mode_start_normal(bridge_timing_now_ms())) ||
+        (!bridge_uart_loopback_test_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare la suite loopback UART.");
+        board_io_led_set_rgb(true, false, false);
+    }
 #else
     if ((!bridge_can_init(BRIDGE_CAN_MODE_NORMAL)) ||
+        (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
         (!bridge_tasks_start()) ||
         (!bridge_scenarios_start())) {
-        ESP_LOGE(TAG, "Errore critico: impossibile avviare il task set FreeRTOS o TWAI.");
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il task set FreeRTOS, TWAI o UART.");
         board_io_led_set_rgb(true, false, false);
     }
 #endif

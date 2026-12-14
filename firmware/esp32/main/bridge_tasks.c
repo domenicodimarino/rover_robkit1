@@ -15,6 +15,7 @@
 #include "board_io.h"
 #include "bridge_can.h"
 #include "bridge_timing.h"
+#include "bridge_uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -111,6 +112,9 @@ static void task_estop_fn(void *arg)
 #ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
         (void)bridge_can_send_estop_esp32((uint8_t)reason, bridge_timing_now_ms());
 #endif
+#ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
+        (void)bridge_uart_send_estop_esp32((uint8_t)reason);
+#endif
         bridge_led_set_for_mode(BRIDGE_MODE_STOP);
         bridge_stub_busy_wait_us(BRIDGE_BUDGET_ESTOP_US +
                                  bridge_timing_get_extra_load(BRIDGE_TASK_ESTOP));
@@ -172,6 +176,9 @@ static void task_can_rx_fwd_fn(void *arg)
                 }
 #ifndef CONFIG_BRIDGE_CAN_LOOPBACK_TEST
                 (void)bridge_can_poll_rx(now_ms);
+#endif
+#ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
+                (void)bridge_uart_poll_rx(now_ms);
 #endif
 
                 bridge_stub_busy_wait_us(BRIDGE_BUDGET_CAN_RX_FWD_US +

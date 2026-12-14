@@ -11,6 +11,8 @@ idf_component_register(
         "bridge_scenarios.c"
         "bridge_can_link.c"
         "bridge_can.c"
+        "bridge_uart_link.c"
+        "bridge_uart.c"
         "../../common/src/rover_msg.c"
         "../../common/cantools/rover.c"
     INCLUDE_DIRS

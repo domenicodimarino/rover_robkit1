@@ -7,4 +7,13 @@ menu "Mini Rover ESP32 Bridge"
             Abilita su Core 0 il test hardware di self-test loopback interno
             del controller TWAI a 500 kbit/s (non richiede transceiver fisico).
 
+    config BRIDGE_UART_LOOPBACK_TEST
+        bool "Esegui test hardware UART loopback (GPIO 6 <-> GPIO 7)"
+        depends on !BRIDGE_CAN_LOOPBACK_TEST
+        default n
+        help
+            Abilita su Core 0 il test hardware di loopback fisico della UART1
+            verso STM32G0 a 460800 baud (richiede ponticello tra GPIO 6 e GPIO 7
+            su ESP32-S3, oppure GPIO 17 e GPIO 16 su ESP32 classico).
+
 endmenu
