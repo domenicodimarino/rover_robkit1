@@ -6,6 +6,7 @@ function run_g0_codegen()
 %     g0_filtro_test    -> sil_g0_filtro/
 %     g0_deadline_check -> sil_g0_deadline/
 %     g0_motor_driver   -> sil_g0_motor_driver/
+%     g0_imu            -> sil_g0_imu/
 %   I modelli non vengono modificati.
 %
 % Mini Rover STEVAL-ROBKIT1
@@ -18,6 +19,7 @@ ecRoot = fullfile(repo, 'firmware', 'stm32_g0', 'EmbeddedCoder');
 silDir = fullfile(repo, 'tests', 'unit', 'sil_g0_filtro');
 dlDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_deadline');
 mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
+imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -28,6 +30,9 @@ end
 if ~exist(fullfile(mdlDir, 'g0_motor_driver.slx'), 'file')
     build_g0_motor_driver();
 end
+if ~exist(fullfile(mdlDir, 'g0_imu.slx'), 'file')
+    build_g0_imu();
+end
 if ~exist(silDir, 'dir')
     mkdir(silDir);
 end
@@ -36,6 +41,9 @@ if ~exist(dlDir, 'dir')
 end
 if ~exist(mdDir, 'dir')
     mkdir(mdDir);
+end
+if ~exist(imDir, 'dir')
+    mkdir(imDir);
 end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
@@ -61,7 +69,11 @@ scrivi_vettori_deadline(fullfile(dlDir, 'sil_vectors.h'), casi);
 genera_modello(mdlDir, work, ecRoot, 'g0_motor_driver');
 scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
 
-fprintf('Codice in %s, vettori SIL in %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir);
+[ui, yi] = simula_imu(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_imu');
+scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
+
+fprintf('Codice in %s, vettori SIL in %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir);
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -311,6 +323,72 @@ for k = 1:n
             u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(y.stby(k)), bool_c(y.ref(k)), ...
             y.ccr_a(k), y.ccr_ph_a(k), bool_c(y.mod_a(k)), y.ccr_b(k), bool_c(y.ph_b(k)), ...
             y.ticks_r(k), y.ticks_l(k), letterale_float(y.vel_r(k)), letterale_float(y.vel_l(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_imu(mdlDir)
+% Sequenza di prova (150 letture): dati con rumore, 3 letture fallite (nessun
+% guasto), 7 letture fallite (guasto alla quinta), dati bloccati per 30
+% letture (guasto alla venticinquesima), poi di nuovo dati buoni.
+mdl = 'g0_imu';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 150;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+rumore = mod(k * 7, 5) - 2;
+u.acc_raw = int16([120 + rumore, -80 - rumore, 16390 + 3 * rumore]);
+u.gyr_raw = int16([5 + rumore, -3 + mod(k, 3), 2 * rumore + 400 * (k >= 120)]);
+u.acc_raw(81:111, :) = repmat(u.acc_raw(81, :), 31, 1);
+u.gyr_raw(81:111, :) = repmat(u.gyr_raw(81, :), 31, 1);
+u.nuovo = true(n, 1);
+u.nuovo(31:33) = false;
+u.nuovo(51:57) = false;
+
+ds = Simulink.SimulationData.Dataset;
+ds = ds.addElement(timeseries(u.acc_raw, t), 'acc_raw');
+ds = ds.addElement(timeseries(u.gyr_raw, t), 'gyr_raw');
+ds = ds.addElement(timeseries(u.nuovo, t), 'nuovo');
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+y.acc    = squeeze(out.yout.getElement(1).Values.Data);
+y.gyr    = squeeze(out.yout.getElement(2).Values.Data);
+y.guasto = logical(out.yout.getElement(3).Values.Data);
+if size(y.acc, 1) ~= n
+    y.acc = y.acc';
+    y.gyr = y.gyr';
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_imu(file, u, y)
+n = numel(u.nuovo);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_imu.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_IMU_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    int16_t acc_raw[3];\n    int16_t gyr_raw[3];\n    bool nuovo;\n' ...
+              '    float acc[3];\n    float gyr[3];\n    bool guasto;\n} sil_imu_sample_t;\n\n']);
+fprintf(fid, 'static const sil_imu_sample_t SIL_IMU_VECTORS[SIL_IMU_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { { %d, %d, %d }, { %d, %d, %d }, %s, { %s, %s, %s }, { %s, %s, %s }, %s },\n', ...
+            u.acc_raw(k, :), u.gyr_raw(k, :), bool_c(u.nuovo(k)), ...
+            letterale_float(y.acc(k, 1)), letterale_float(y.acc(k, 2)), letterale_float(y.acc(k, 3)), ...
+            letterale_float(y.gyr(k, 1)), letterale_float(y.gyr(k, 2)), letterale_float(y.gyr(k, 3)), ...
+            bool_c(y.guasto(k)));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);
