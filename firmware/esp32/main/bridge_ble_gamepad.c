@@ -17,8 +17,7 @@
 #include <btstack_run_loop.h>
 #include <uni.h>
 
-#include "bridge_mode.h"
-#include "bridge_tasks.h"
+#include "bridge_can.h"
 #include "bridge_timing.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -31,31 +30,36 @@
 #error "Richiede CONFIG_BLUEPAD32_PLATFORM_CUSTOM=y"
 #endif
 
-static const char *const TAG = "BRIDGE_BLE_GP";
+static const char *const TAG = "BRIDGE_BLE_GP"; /**< Tag log seriale ESP-IDF. */
 
-static portMUX_TYPE s_cmd_mux = portMUX_INITIALIZER_UNLOCKED;
-static bridge_gamepad_cmd_t s_latest_cmd = {0};
+static portMUX_TYPE s_cmd_mux = portMUX_INITIALIZER_UNLOCKED; /**< Spinlock per snapshot comando. */
+static bridge_gamepad_cmd_t s_latest_cmd = {
+    .joy_v_permille = 0,
+    .joy_w_permille = 0,
+    .buttons_state = 0U,
+    .joy_health = (uint8_t)ROVER_JOY_HEALTH_DISCONNECTED,
+    .disconnect_event = false
+}; /**< Ultimo comando normalizzato disponibile per TX CAN a 20 ms. */
 
-static bridge_gamepad_state_t s_gp_state = {0};
-static bridge_gamepad_raw_t s_raw_state = {0};
+static bridge_gamepad_state_t s_gp_state = {0};     /**< Stato FSM pulsanti e fault assi. */
+static bridge_gamepad_raw_t s_raw_state = {0};      /**< Ultimo campione grezzo Bluepad32. */
 static bridge_gamepad_cmd_t s_prev_logged = {
     .joy_v_permille = 0,
     .joy_w_permille = 0,
     .buttons_state = 0U,
-    .joy_health = 0xFFU,
-    .estop_rising = false,
+    .joy_health = (uint8_t)ROVER_JOY_HEALTH_DISCONNECTED,
     .disconnect_event = false
-};
-static bool s_pad_ready = false;
-static btstack_timer_source_t s_gp_timer;
+}; /**< Ultimo stato loggato su seriale per filtro stampe. */
+static bool s_has_logged = false;                   /**< True dopo il primo log di stato. */
+static bool s_pad_ready = false;                    /**< True quando il pad BLE e pronto. */
+static uint8_t s_can_tx_seq = 0U;                   /**< Sequence counter 0x3A aggiornato solo a TX CAN OK. */
+static btstack_timer_source_t s_gp_timer;           /**< Timer periodico BTstack a 20 ms. */
 
 /**
- * @brief Elabora lo stato corrente del pad, aggiorna lo snapshot condiviso e notifica eventi critici.
+ * @brief Elabora lo stato corrente del pad e aggiorna lo snapshot condiviso.
  *
- * Pubblica soltanto lo snapshot @ref bridge_gamepad_cmd_t: il packing CAN con
- * @ref bridge_gamepad_pack_frame e l'incremento di seq vengono eseguiti una sola
- * volta al momento dell'invio periodico su bus CAN ogni 20 ms, evitando salti
- * di sequenza su eventi HID intermedi.
+ * Non avvia arresti locali del rover: in caso di disconnessione o fault la
+ * supervisione su H7/G4 riceve joy_health != ROVER_JOY_HEALTH_OK via 0x3A.
  */
 static void ble_gp_process_and_publish(void)
 {
@@ -67,16 +71,12 @@ static void ble_gp_process_and_publish(void)
     s_latest_cmd = cmd;
     portEXIT_CRITICAL(&s_cmd_mux);
 
-    if (cmd.estop_rising) {
-        ESP_LOGW(TAG, "Pulsante B (E-Stop) premuto su gamepad BLE -> STOP immediato");
-        bridge_tasks_trigger_estop(BRIDGE_STOP_GAMEPAD_ESTOP);
-    }
     if (cmd.disconnect_event) {
-        ESP_LOGW(TAG, "Gamepad BLE disconnesso -> STOP di sicurezza");
-        bridge_tasks_trigger_estop(BRIDGE_STOP_GAMEPAD_LOST);
+        ESP_LOGW(TAG, "Gamepad BLE disconnesso -> 0x3A continua ogni 20 ms con joy_health=DISCONNECTED");
     }
 
-    if ((cmd.joy_v_permille != s_prev_logged.joy_v_permille) ||
+    if ((!s_has_logged) ||
+        (cmd.joy_v_permille != s_prev_logged.joy_v_permille) ||
         (cmd.joy_w_permille != s_prev_logged.joy_w_permille) ||
         (cmd.buttons_state != s_prev_logged.buttons_state) ||
         (cmd.joy_health != s_prev_logged.joy_health)) {
@@ -88,16 +88,39 @@ static void ble_gp_process_and_publish(void)
                  (unsigned)cmd.buttons_state,
                  (unsigned)cmd.joy_health);
         s_prev_logged = cmd;
+        s_has_logged = true;
     }
 }
 
 /**
- * @brief Timer BTstack a 20 ms per aggiornamento FSM click/combo/fault e snapshot 0x3A.
+ * @brief Impacchetta e trasmette ESP32_JOYSTICK (0x3A) su bus CAN ogni 20 ms.
+ * @note  Incrementa s_can_tx_seq solo quando bridge_can_send_frame() accetta il frame.
+ */
+static void ble_gp_send_can_frame(void)
+{
+    bridge_gamepad_cmd_t cmd = {0};
+    rover_can_frame_t frame = {0};
+    uint8_t next_seq = s_can_tx_seq;
+
+    if (bridge_ble_gamepad_get_cmd(&cmd)) {
+        frame.id = (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID;
+        frame.dlc = ROVER_CAN_DLC;
+        if (bridge_gamepad_pack_frame(&cmd, &next_seq, frame.data)) {
+            if (bridge_can_send_frame(&frame, bridge_timing_now_ms()) == BRIDGE_CAN_TX_OK) {
+                s_can_tx_seq = next_seq;
+            }
+        }
+    }
+}
+
+/**
+ * @brief Timer BTstack a 20 ms per FSM click/combo/fault e TX CAN continua di 0x3A.
  * @param ts Handle del timer BTstack.
  */
 static void ble_gp_timer_handler(btstack_timer_source_t *ts)
 {
     ble_gp_process_and_publish();
+    ble_gp_send_can_frame();
     btstack_run_loop_set_timer(ts, ROVER_PERIOD_SUPERVISOR_MS);
     btstack_run_loop_add_timer(ts);
 }

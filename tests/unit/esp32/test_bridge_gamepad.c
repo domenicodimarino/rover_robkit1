@@ -96,8 +96,8 @@ static void test_axis_fault_hold(void)
                "test_axis_fault_hold", "ritorno in range ripristina HEALTH_OK");
 }
 
-/* Test 3: fronte salita E-Stop (B) */
-static void test_estop_rising_edge(void)
+/* Test 3: bit 0 di buttons_state riservato (sempre 0, nessun E-Stop locale su B) */
+static void test_bit0_reserved_always_zero(void)
 {
     bridge_gamepad_state_t st;
     bridge_gamepad_raw_t raw = {0};
@@ -105,15 +105,18 @@ static void test_estop_rising_edge(void)
 
     bridge_gamepad_init(&st);
     raw.connected = true;
-    raw.buttons = BRIDGE_GP_BTN_ESTOP_MASK;
+    raw.buttons = 0x0002U; /* Pulsante B su 8BitDo Android */
 
     bridge_gamepad_step(&st, &raw, 200U, &cmd);
-    check_cond(cmd.estop_rising && ((cmd.buttons_state & ROVER_JOY_BTN_ESTOP_BIT) != 0U),
-               "test_estop_rising_edge", "primo campione alza estop_rising e ESTOP_BIT");
+    check_cond(((cmd.buttons_state & ROVER_JOY_BTN_RESERVED_BIT) == 0U) &&
+               (cmd.joy_health == (uint8_t)ROVER_JOY_HEALTH_OK),
+               "test_bit0_reserved", "pulsante B non alza bit 0 riservato");
 
+    raw.buttons = (uint16_t)(0x0002U | BRIDGE_GP_BTN_ACTION_MASK);
     bridge_gamepad_step(&st, &raw, 220U, &cmd);
-    check_cond((!cmd.estop_rising) && ((cmd.buttons_state & ROVER_JOY_BTN_ESTOP_BIT) != 0U),
-               "test_estop_rising_edge", "tenuta continua azzera estop_rising ma mantiene livello");
+    check_cond(((cmd.buttons_state & ROVER_JOY_BTN_RESERVED_BIT) == 0U) &&
+               ((cmd.buttons_state & ROVER_JOY_BTN_ACTION_BIT) != 0U),
+               "test_bit0_reserved", "bit 0 resta 0 anche con azione A premuta");
 }
 
 /* Test 4: 1 click e 2 click su A */
@@ -232,17 +235,27 @@ static void test_disconnect_and_can_pack(void)
                (cmd.joy_health == (uint8_t)ROVER_JOY_HEALTH_DISCONNECTED),
                "test_disconnect_and_can_pack", "disconnessione azzera comandi e alza disconnect_event");
 
-    /* Secondo step disconnesso non ripete disconnect_event */
+    /* Secondo step disconnesso non ripete disconnect_event e pack resta valido per TX 20 ms */
     bridge_gamepad_step(&st, &raw, 140U, &cmd);
     check_cond(!cmd.disconnect_event,
                "test_disconnect_and_can_pack", "disconnect_event solo sul fronte di perdita");
+
+    check_cond(bridge_gamepad_pack_frame(&cmd, &seq, frame) &&
+               (seq == 9U) &&
+               (rover_msg_rx_validate(frame, &rx_ctx) == ROVER_MSG_OK) &&
+               (rover_esp32_joystick_unpack(&unpacked, frame, sizeof(frame)) == 0) &&
+               (unpacked.joy_v_permille == 0) &&
+               (unpacked.joy_w_permille == 0) &&
+               (unpacked.buttons_state == 0U) &&
+               (unpacked.joy_health == (uint8_t)ROVER_JOY_HEALTH_DISCONNECTED),
+               "test_disconnect_and_can_pack", "0x3A pacchettizzabile anche a pad disconnesso (health=0)");
 }
 
 int main(void)
 {
     test_deadzone_and_scaling();
     test_axis_fault_hold();
-    test_estop_rising_edge();
+    test_bit0_reserved_always_zero();
     test_action_single_and_double_click();
     test_reverse_combo_hold();
     test_disconnect_and_can_pack();

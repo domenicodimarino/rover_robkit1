@@ -24,16 +24,17 @@
 
 /**
  * @brief Avvia staticamente su Core 0 il task Bluepad32/BTstack per il gamepad BLE.
+ *
+ * Il timer periodico a 20 ms trasmette continuamente il frame 0x3A (ESP32_JOYSTICK)
+ * su bus CAN anche a gamepad scollegato (con joy_health=DISCONNECTED e assi a 0)
+ * senza eseguire arresti locali del rover (supervisione delegata a H7/G4).
+ *
  * @return true se il task e stato creato correttamente, false altrimenti.
  */
 bool bridge_ble_gamepad_start(void);
 
 /**
  * @brief Legge in modo thread-safe l'ultimo comando normalizzato del gamepad BLE.
- *
- * Il chiamante (task TX CAN periodico a 20 ms) esegue @ref bridge_gamepad_pack_frame
- * una sola volta al momento della trasmissione effettiva su CAN.
- *
  * @param out_cmd Puntatore alla struttura di destinazione.
  * @return true se la lettura e riuscita, false se out_cmd e NULL.
  */

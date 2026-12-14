@@ -71,7 +71,9 @@ static bool bridge_gamepad_axis_out_of_range(const bridge_gamepad_raw_t *raw)
 }
 
 /**
- * @brief Aggiorna la macchina a stati dei pulsanti A (1-click, 2-click, combo retro) e B (E-Stop).
+ * @brief Aggiorna la macchina a stati del pulsante A (1-click, 2-click, combo retro).
+ * @note  Il bit 0 di buttons_state (ROVER_JOY_BTN_RESERVED_BIT) resta sempre 0;
+ *        la supervisione modale e gestita esclusivamente da H7/G4.
  * @param state      Stato persistente del controller.
  * @param raw        Campione grezzo Bluepad32.
  * @param v_permille Velocita longitudinale normalizzata gia filtrata.
@@ -86,14 +88,8 @@ static void bridge_gamepad_update_buttons(bridge_gamepad_state_t *state,
                                           uint32_t now_ms,
                                           bridge_gamepad_cmd_t *out_cmd)
 {
-    bool estop_now = ((raw->buttons & (uint16_t)BRIDGE_GP_BTN_ESTOP_MASK) != 0U);
     bool action_now = ((raw->buttons & (uint16_t)BRIDGE_GP_BTN_ACTION_MASK) != 0U);
     uint8_t btn_bits = 0U;
-
-    if (estop_now && (!state->prev_estop_pressed)) {
-        out_cmd->estop_rising = true;
-    }
-    state->prev_estop_pressed = estop_now;
 
     /* Spegne eventuali impulsi da 100 ms giunti a scadenza. */
     if (state->click_180_pulse_active &&
@@ -153,9 +149,6 @@ static void bridge_gamepad_update_buttons(bridge_gamepad_state_t *state,
         state->rev_combo_active = false;
     }
 
-    if (estop_now) {
-        btn_bits |= ROVER_JOY_BTN_ESTOP_BIT;
-    }
     if (action_now) {
         btn_bits |= ROVER_JOY_BTN_ACTION_BIT;
     }
