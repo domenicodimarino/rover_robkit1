@@ -137,6 +137,12 @@ void bridge_uart_link_get_stats(const bridge_uart_link_t *ctx,
                                 bridge_uart_stats_t *out_stats);
 
 /**
+ * @brief Azzera i contesti seq RX (es. dopo timeout/riavvio di STM32G0) preservando stats e mode.
+ * @param ctx Puntatore al contesto del link UART.
+ */
+void bridge_uart_link_reset_rx_seq(bridge_uart_link_t *ctx);
+
+/**
  * @brief Azzera i contatori diagnostici e lo stato liveness preservando la modalita corrente.
  * @param ctx Puntatore al contesto del link UART.
  */

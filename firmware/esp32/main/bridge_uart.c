@@ -260,6 +260,16 @@ bool bridge_uart_is_g0_alive(uint32_t now_ms, uint32_t timeout_ms)
     return alive;
 }
 
+void bridge_uart_reset_rx_seq(void)
+{
+    if (s_initialized && (s_link_mutex != NULL)) {
+        if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_UART_LOCK_TIMEOUT_MS)) == pdTRUE) {
+            bridge_uart_link_reset_rx_seq(&s_link);
+            (void)xSemaphoreGive(s_link_mutex);
+        }
+    }
+}
+
 #ifdef CONFIG_BRIDGE_UART_LOOPBACK_TEST
 
 /** @brief Durata test di stress loopback [ms]. */

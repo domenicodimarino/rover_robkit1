@@ -79,6 +79,11 @@ bool bridge_uart_get_stats(bridge_uart_stats_t *out_stats);
  */
 bool bridge_uart_is_g0_alive(uint32_t now_ms, uint32_t timeout_ms);
 
+/**
+ * @brief Azzera i contesti seq RX del link UART (da usare su timeout/riavvio di G0).
+ */
+void bridge_uart_reset_rx_seq(void);
+
 #ifdef CONFIG_BRIDGE_UART_LOOPBACK_TEST
 /**
  * @brief Avvia su Core 0 il task di validazione loopback fisico (GPIO 6 <-> GPIO 7).

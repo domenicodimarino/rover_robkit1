@@ -420,7 +420,16 @@ static void test_g0_liveness(void)
     check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1300U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
                "test_g0_liveness", "scaduto oltre timeout (300 ms)");
     check_cond(!bridge_uart_link_is_g0_alive(&ctx, 900U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
-               "test_g0_liveness", "protetto da now_ms < last_rx_ok_ms");
+               "test_g0_liveness", "differenza unsigned sicura con now_ms < last_rx_ok_ms");
+
+    /* Wraparound clock uint32_t: RX a 0xFFFFFF9C (-100 ms da 0), controllo a +50 ms e +150 ms */
+    (void)rover_msg_tx_finalize(tx_f.data, &seq);
+    (void)rover_uart_encode(&tx_f, wire);
+    (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 0xFFFFFF9CU, &rx_f);
+    check_cond(bridge_uart_link_is_g0_alive(&ctx, 50U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+               "test_g0_liveness", "vivo su wraparound uint32_t (age=150 ms < 250 ms)");
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 150U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+               "test_g0_liveness", "scaduto su wraparound uint32_t (age=250 ms)");
 }
 
 /* 8. Reset statistiche preservando la modalita */
@@ -453,6 +462,46 @@ static void test_reset_stats_preserves_mode(void)
                "test_reset_stats_preserves_mode", "contatori azzerati e mode LOOPBACK preservato");
 }
 
+/* 9. Reset contesti seq RX dopo riavvio/timeout G0 senza azzerare stats/mode */
+static void test_reset_rx_seq_after_reboot(void)
+{
+    bridge_uart_link_t ctx;
+    rover_can_frame_t frame = {0};
+    uint8_t wire[ROVER_UART_FRAME_LEN];
+    uint8_t seq_high = 50U;
+    uint8_t seq_zero = 0U;
+    bridge_uart_stats_t stats;
+
+    bridge_uart_link_init(&ctx, BRIDGE_UART_MODE_LOOPBACK);
+    frame.id = (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID;
+    frame.dlc = ROVER_CAN_DLC;
+
+    (void)rover_msg_tx_finalize(frame.data, &seq_high);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 100U, &frame) == BRIDGE_UART_RX_FRAME_OK,
+               "test_reset_rx_seq_after_reboot", "frame pre-riavvio con seq=50 accettato");
+
+    (void)rover_msg_tx_finalize(frame.data, &seq_zero);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 400U, &frame) == BRIDGE_UART_RX_ERR_SEQ_OLD,
+               "test_reset_rx_seq_after_reboot", "senza reset seq=0 dopo 50 viene scartato");
+
+    bridge_uart_link_reset_rx_seq(NULL);
+    bridge_uart_link_reset_rx_seq(&ctx);
+
+    seq_zero = 0U;
+    (void)rover_msg_tx_finalize(frame.data, &seq_zero);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 410U, &frame) == BRIDGE_UART_RX_FRAME_OK,
+               "test_reset_rx_seq_after_reboot", "dopo reset_rx_seq frame con seq=0 accettato");
+
+    bridge_uart_link_get_stats(&ctx, &stats);
+    check_cond((ctx.mode == BRIDGE_UART_MODE_LOOPBACK) &&
+               (stats.rx_frames_ok == 2U) &&
+               (stats.rx_err_seq_old == 1U),
+               "test_reset_rx_seq_after_reboot", "stats e mode preservati dopo reset_rx_seq");
+}
+
 int main(void)
 {
     test_init_and_null_safety();
@@ -463,6 +512,7 @@ int main(void)
     test_rx_error_counters_and_recovery();
     test_g0_liveness();
     test_reset_stats_preserves_mode();
+    test_reset_rx_seq_after_reboot();
 
     printf("\nRisultato unit test esp32_uart: %u/%u PASS, %u FAIL\n",
            (unsigned int)(g_tests_run - g_tests_failed),

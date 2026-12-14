@@ -258,11 +258,9 @@ bool bridge_uart_link_is_g0_alive(const bridge_uart_link_t *ctx,
     bool alive = false;
 
     if ((ctx != NULL) && ctx->stats.has_rx_ok && (timeout_ms > 0U)) {
-        if (now_ms >= ctx->stats.last_rx_ok_ms) {
-            uint32_t age_ms = now_ms - ctx->stats.last_rx_ok_ms;
-            if (age_ms < timeout_ms) {
-                alive = true;
-            }
+        uint32_t age_ms = (uint32_t)(now_ms - ctx->stats.last_rx_ok_ms);
+        if (age_ms < timeout_ms) {
+            alive = true;
         }
     }
 
@@ -274,6 +272,15 @@ void bridge_uart_link_get_stats(const bridge_uart_link_t *ctx,
 {
     if ((ctx != NULL) && (out_stats != NULL)) {
         *out_stats = ctx->stats;
+    }
+}
+
+void bridge_uart_link_reset_rx_seq(bridge_uart_link_t *ctx)
+{
+    if (ctx != NULL) {
+        for (uint8_t i = 0U; i < BRIDGE_UART_MAX_CHANNELS; i++) {
+            rover_seq_rx_init(&ctx->seq_rx[i]);
+        }
     }
 }
 
