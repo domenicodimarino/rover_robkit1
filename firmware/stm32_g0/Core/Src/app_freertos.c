@@ -32,6 +32,7 @@
 #include "tim.h"
 #include "usart.h"
 #include "g0_deadline_check/g0_deadline_check.h"
+#include "g0_motor_driver/g0_motor_driver.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -114,6 +115,11 @@ static volatile bool g0_fail_silent;
 static volatile TickType_t g0_fail_tick;
 static volatile TickType_t g0_safe_tick;
 static volatile TickType_t g0_odo_release;
+/* Duty con segno delle ruote [-1, 1], positivo = avanti; per ora scritto dal debugger,
+   che incrementa g0_duty_seq a ogni scrittura: fermo per 1 s, duty a zero */
+static volatile float g0_duty_r;
+static volatile float g0_duty_l;
+static volatile uint32_t g0_duty_seq;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -167,6 +173,8 @@ static bool g0_is_late(TickType_t release, uint32_t period_ms);
 static void g0_deadline_job(g0_task_id_t id, bool late);
 static void g0_report(void);
 static void g0_motors_off(void);
+static void g0_phase_a_stop(void);
+static void g0_motor_step(void);
 /* USER CODE END FunctionPrototypes */
 
 void SafetyTask(void *argument);
@@ -219,9 +227,12 @@ void MX_FREERTOS_Init(void) {
   g0_iwdg_reset = (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != 0U) ? 1U : 0U;
   __HAL_RCC_CLEAR_RESET_FLAGS();
 #ifdef DEBUG
-  /* IWDG fermo con il core in pausa nel debugger */
+  /* IWDG fermo con il core in pausa nel debugger; TIM1 e TIM16 fermi con le uscite
+     disattivate, perché senza l'interrupt di TIM17 il canale A andrebbe a tensione piena */
   __HAL_RCC_DBGMCU_CLK_ENABLE();
   __HAL_DBGMCU_FREEZE_IWDG();
+  __HAL_DBGMCU_FREEZE_TIM1();
+  __HAL_DBGMCU_FREEZE_TIM16();
 #endif
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
   {
@@ -231,6 +242,12 @@ void MX_FREERTOS_Init(void) {
                                  &g0_dl[i].fail, &g0_dl[i].n_miss);
   }
   (void)HAL_TIM_Base_Start(&htim14);
+  /* PWM a zero e driver in standby fino al primo passo di tMotor */
+  g0_motor_driver_initialize();
+  (void)HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
+  (void)HAL_TIM_PWM_Start(&htim16, TIM_CHANNEL_1);
+  (void)HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
+  (void)HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
   /* USER CODE END Init */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -320,6 +337,7 @@ void MotorTask(void *argument)
   for (;;)
   {
     uint16_t t0 = g0_task_begin(G0_T_MOTOR, true);
+    g0_motor_step();
     g0_busy_wait_us(t0, G0_LOAD_MOTOR_US);
     if ((!g0_fail_silent) &&
         (HAL_GPIO_ReadPin(SW1_GPIO_Port, SW1_Pin) == GPIO_PIN_RESET))
@@ -459,8 +477,89 @@ void DiagTask(void *argument)
 static void g0_motors_off(void)
 {
   HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(MOT_REF_GPIO_Port, MOT_REF_Pin, GPIO_PIN_RESET);
+  g0_phase_a_stop();
   __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
   __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, 0U);
+  HAL_GPIO_WritePin(MOT_L_PH_GPIO_Port, MOT_L_PH_Pin, GPIO_PIN_RESET);
+}
+
+/* Assert di FreeRTOS: motori fermi, poi si blocca tutto e l'IWDG resetta la scheda */
+void g0_assert_failed(void)
+{
+  taskDISABLE_INTERRUPTS();
+  g0_motors_off();
+  for (;;)
+  {
+  }
+}
+
+/* TIM17 fermo, interrupt annullati, PHASE_A basso */
+static void g0_phase_a_stop(void)
+{
+  __HAL_TIM_DISABLE_IT(&htim17, TIM_IT_UPDATE | TIM_IT_CC1);
+  TIM17->CR1 &= ~TIM_CR1_CEN;
+  TIM17->SR = 0U;
+  HAL_NVIC_ClearPendingIRQ(TIM17_IRQn);
+  HAL_GPIO_WritePin(MOT_R_PH_GPIO_Port, MOT_R_PH_Pin, GPIO_PIN_RESET);
+}
+
+/* Passo del driver generato (g0_motor_driver): encoder in ingresso, registri in uscita */
+static void g0_motor_step(void)
+{
+  const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
+
+  g0_motor_driver_U.enable = !g0_fail_silent;
+  g0_motor_driver_U.duty_r = g0_duty_r;
+  g0_motor_driver_U.duty_l = g0_duty_l;
+  g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+  g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
+  g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
+  g0_motor_driver_step();
+
+  /* In sezione critica: non si riaccendono i motori dopo il fermo di tSafety */
+  taskENTER_CRITICAL();
+  if (g0_fail_silent || (!y->stby))
+  {
+    g0_motors_off();
+  }
+  else
+  {
+    HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(MOT_REF_GPIO_Port, MOT_REF_Pin, y->ref ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, y->ccr_b);
+    HAL_GPIO_WritePin(MOT_L_PH_GPIO_Port, MOT_L_PH_Pin, y->ph_b ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    if (y->mod_a)
+    {
+      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, y->ccr_a);
+      __HAL_TIM_SET_COMPARE(&htim17, TIM_CHANNEL_1, y->ccr_ph_a);
+      if ((TIM17->CR1 & TIM_CR1_CEN) == 0U)
+      {
+        __HAL_TIM_SET_COUNTER(&htim17, 0U);
+        TIM17->SR = 0U;
+        __HAL_TIM_ENABLE_IT(&htim17, TIM_IT_UPDATE | TIM_IT_CC1);
+        __HAL_TIM_ENABLE(&htim17);
+      }
+      /* Livello di PHASE_A con il CCR1 nuovo, come nell'interrupt: vale anche per il
+         primo periodo e per un CCR1 sceso sotto il contatore */
+      if (TIM17->CNT < TIM17->CCR1)
+      {
+        MOT_R_PH_GPIO_Port->BSRR = MOT_R_PH_Pin;
+      }
+      else
+      {
+        MOT_R_PH_GPIO_Port->BRR = MOT_R_PH_Pin;
+      }
+    }
+    else
+    {
+      /* Prima PWM_A a zero subito (CCR con preload: si forza l'aggiornamento), poi PHASE_A */
+      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, y->ccr_a);
+      TIM1->EGR = TIM_EGR_UG;
+      g0_phase_a_stop();
+    }
+  }
+  taskEXIT_CRITICAL();
 }
 
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic)
