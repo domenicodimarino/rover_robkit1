@@ -209,11 +209,64 @@ static void test_liveness_and_can_fallback(void)
           "reset_stats azzera contatori preservando mode");
 }
 
+static void test_bounded_poll_preserves_remaining_frames(void)
+{
+    g4_uart_link_t link;
+    rover_can_frame_t tx1;
+    rover_can_frame_t tx2;
+    rover_can_frame_t out[1];
+    uint8_t stream[ROVER_UART_FRAME_LEN * 2U];
+    uint8_t seq = 5U;
+    size_t pos = 0U;
+    uint32_t got1 = 0U;
+    uint32_t got2 = 0U;
+
+    g4_uart_link_init(&link, G4_UART_MODE_NORMAL);
+    (void)memset(&tx1, 0, sizeof(tx1));
+    (void)memset(&tx2, 0, sizeof(tx2));
+    tx1.id = (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID;
+    tx1.dlc = ROVER_CAN_DLC;
+    tx1.data[0] = 0x11U;
+    (void)rover_msg_tx_finalize(tx1.data, &seq);
+    (void)rover_uart_encode(&tx1, &stream[0]);
+
+    tx2.id = (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID;
+    tx2.dlc = ROVER_CAN_DLC;
+    tx2.data[0] = 0x22U;
+    (void)rover_msg_tx_finalize(tx2.data, &seq);
+    (void)rover_uart_encode(&tx2, &stream[ROVER_UART_FRAME_LEN]);
+
+    /* Chiamata 1 con max_out = 1: si ferma subito al primo frame lasciando il resto in coda */
+    while ((pos < sizeof(stream)) && (got1 < 1U)) {
+        rover_can_frame_t rx;
+        if (g4_uart_link_feed_byte(&link, stream[pos], 100U, &rx) == G4_UART_RX_FRAME_OK) {
+            out[got1] = rx;
+            got1++;
+        }
+        pos++;
+    }
+    check((got1 == 1U) && (out[0].data[0] == 0x11U) && (pos == ROVER_UART_FRAME_LEN),
+          "bounded poll (max_out=1) estrae 1o frame e lascia intatto il 2o");
+
+    /* Chiamata 2 con max_out = 1: riprende dai byte residui ed estrae il 2o frame */
+    while ((pos < sizeof(stream)) && (got2 < 1U)) {
+        rover_can_frame_t rx;
+        if (g4_uart_link_feed_byte(&link, stream[pos], 105U, &rx) == G4_UART_RX_FRAME_OK) {
+            out[got2] = rx;
+            got2++;
+        }
+        pos++;
+    }
+    check((got2 == 1U) && (out[0].data[0] == 0x22U) && (pos == sizeof(stream)),
+          "bounded poll chiamata 2 estrae il 2o frame residuo senza perdite");
+}
+
 int main(void)
 {
     test_null_and_id_matrix();
     test_roundtrip_noise_and_errors();
     test_liveness_and_can_fallback();
+    test_bounded_poll_preserves_remaining_frames();
 
     (void)printf("\nRisultato unit test g4_uart: %d/%d PASS, %d FAIL\n",
                  g_pass, g_pass + g_fail, g_fail);

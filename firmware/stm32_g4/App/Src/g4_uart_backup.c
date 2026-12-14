@@ -1,7 +1,10 @@
 /**
  * @file    g4_uart_backup.c
  * @author  Giovanni Adinolfi (P2 - STM32G4)
- * @brief   Implementazione driver HAL USART3 (PC10/PC11) per UART di riserva G4 <-> H7 (T31).
+ * @brief   Implementazione driver HAL USART3 non bloccante (PC10/PC11) per UART di riserva G4 <-> H7.
+ *
+ * Non definisce callback HAL globali (HAL_UART_*Callback) per evitare collisioni
+ * con altre UART: esporre g4_uart_backup_on_rx_cplt/tx_cplt/error verso il dispatcher comune.
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -25,6 +28,8 @@ static volatile uint32_t s_rx_tail = 0U;
 static volatile uint32_t s_isr_ring_dropped = 0U;
 static volatile uint32_t s_isr_hw_errors = 0U;
 static uint8_t s_rx_irq_byte = 0U;
+static uint8_t s_tx_buf[ROVER_UART_FRAME_LEN];
+static volatile bool s_tx_busy = false;
 static bool s_uart_init = false;
 
 /**
@@ -47,40 +52,35 @@ static void g4_uart_exit_crit(uint32_t primask)
     __set_PRIMASK(primask);
 }
 
-/**
- * @brief Callback HAL RX completata su USART3: accoda il byte nel ring buffer statico e riarma RX IT.
- * @param huart Handle UART sorgente.
- */
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+void g4_uart_backup_on_rx_cplt(void)
 {
-    if ((huart != NULL) && (huart->Instance == USART3)) {
-        uint32_t head = s_rx_head;
-        uint32_t next_head = (head + 1U) & G4_UART_RING_MASK;
+    uint32_t head = s_rx_head;
+    uint32_t next_head = (head + 1U) & G4_UART_RING_MASK;
 
-        if (next_head != s_rx_tail) {
-            s_rx_ring[head] = s_rx_irq_byte;
-            s_rx_head = next_head;
-        } else {
-            s_isr_ring_dropped++;
-        }
-
-        (void)HAL_UART_Receive_IT(&huart3, &s_rx_irq_byte, 1U);
+    if (next_head != s_rx_tail) {
+        s_rx_ring[head] = s_rx_irq_byte;
+        s_rx_head = next_head;
+    } else {
+        s_isr_ring_dropped++;
     }
+
+    (void)HAL_UART_Receive_IT(&huart3, &s_rx_irq_byte, 1U);
 }
 
-/**
- * @brief Callback HAL errore UART (ORE/FE/NE): incrementa contatore e riarma RX IT senza bloccare il sistema.
- * @param huart Handle UART sorgente.
- */
-void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+void g4_uart_backup_on_tx_cplt(void)
 {
-    if ((huart != NULL) && (huart->Instance == USART3)) {
-        s_isr_hw_errors++;
-        __HAL_UART_CLEAR_OREFLAG(huart);
-        __HAL_UART_CLEAR_NEFLAG(huart);
-        __HAL_UART_CLEAR_FEFLAG(huart);
-        (void)HAL_UART_Receive_IT(&huart3, &s_rx_irq_byte, 1U);
-    }
+    s_tx_busy = false;
+    s_uart_link.stats.tx_frames++;
+}
+
+void g4_uart_backup_on_error(void)
+{
+    s_isr_hw_errors++;
+    s_tx_busy = false;
+    __HAL_UART_CLEAR_OREFLAG(&huart3);
+    __HAL_UART_CLEAR_NEFLAG(&huart3);
+    __HAL_UART_CLEAR_FEFLAG(&huart3);
+    (void)HAL_UART_Receive_IT(&huart3, &s_rx_irq_byte, 1U);
 }
 
 bool g4_uart_backup_init(g4_uart_mode_t mode)
@@ -92,6 +92,7 @@ bool g4_uart_backup_init(g4_uart_mode_t mode)
     s_rx_tail = 0U;
     s_isr_ring_dropped = 0U;
     s_isr_hw_errors = 0U;
+    s_tx_busy = false;
     g4_uart_link_init(&s_uart_link, mode);
     g4_uart_exit_crit(pm);
 
@@ -105,27 +106,39 @@ bool g4_uart_backup_init(g4_uart_mode_t mode)
 
 bool g4_uart_backup_send_frame(const rover_can_frame_t *frame)
 {
-    bool sent = false;
+    bool started = false;
 
     if (s_uart_init && (frame != NULL)) {
-        uint8_t tx_buf[ROVER_UART_FRAME_LEN];
-        rover_msg_status_t enc_st;
+        rover_msg_status_t enc_st = ROVER_MSG_ERR_NULL;
+        bool can_start = false;
         uint32_t pm = g4_uart_enter_crit();
 
-        enc_st = g4_uart_link_encode_tx(&s_uart_link, frame, tx_buf);
+        if (!s_tx_busy) {
+            enc_st = g4_uart_link_encode_tx(&s_uart_link, frame, s_tx_buf);
+            if (enc_st == ROVER_MSG_OK) {
+                s_tx_busy = true;
+                can_start = true;
+            }
+        }
         g4_uart_exit_crit(pm);
 
-        if (enc_st == ROVER_MSG_OK) {
-            if (HAL_UART_Transmit(&huart3, tx_buf, ROVER_UART_FRAME_LEN, G4_UART_TX_TIMEOUT_MS) == HAL_OK) {
+        if (can_start) {
+            if (HAL_UART_Transmit_IT(&huart3, s_tx_buf, ROVER_UART_FRAME_LEN) == HAL_OK) {
+                started = true;
+            } else {
                 pm = g4_uart_enter_crit();
-                s_uart_link.stats.tx_frames++;
+                s_tx_busy = false;
                 g4_uart_exit_crit(pm);
-                sent = true;
             }
         }
     }
 
-    return sent;
+    return started;
+}
+
+bool g4_uart_backup_is_tx_busy(void)
+{
+    return s_tx_busy;
 }
 
 uint32_t g4_uart_backup_poll_rx(uint32_t now_ms, rover_can_frame_t *out_buf, uint32_t max_out)
@@ -133,6 +146,7 @@ uint32_t g4_uart_backup_poll_rx(uint32_t now_ms, rover_can_frame_t *out_buf, uin
     uint32_t accepted = 0U;
 
     if (s_uart_init) {
+        bool output_bounded = (out_buf != NULL);
         uint32_t processed = 0U;
         uint32_t pm = g4_uart_enter_crit();
 
@@ -142,39 +156,46 @@ uint32_t g4_uart_backup_poll_rx(uint32_t now_ms, rover_can_frame_t *out_buf, uin
         s_isr_hw_errors = 0U;
         g4_uart_exit_crit(pm);
 
-        while (processed < G4_UART_POLL_MAX_BYTES) {
-            uint8_t byte_val = 0U;
-            bool has_byte = false;
+        if ((!output_bounded) || (max_out > 0U)) {
+            while (processed < G4_UART_POLL_MAX_BYTES) {
+                uint8_t byte_val = 0U;
+                bool has_byte = false;
 
-            pm = g4_uart_enter_crit();
-            if (s_rx_tail != s_rx_head) {
-                uint32_t tail = s_rx_tail;
-                byte_val = s_rx_ring[tail];
-                s_rx_tail = (tail + 1U) & G4_UART_RING_MASK;
-                has_byte = true;
-            }
-            g4_uart_exit_crit(pm);
-
-            if (!has_byte) {
-                break;
-            }
-
-            {
-                rover_can_frame_t rx_frame;
-                g4_uart_rx_status_t st;
+                if (output_bounded && (accepted >= max_out)) {
+                    /* Lascia i byte residui nel ring buffer ISR per la chiamata successiva. */
+                    break;
+                }
 
                 pm = g4_uart_enter_crit();
-                st = g4_uart_link_feed_byte(&s_uart_link, byte_val, now_ms, &rx_frame);
+                if (s_rx_tail != s_rx_head) {
+                    uint32_t tail = s_rx_tail;
+                    byte_val = s_rx_ring[tail];
+                    s_rx_tail = (tail + 1U) & G4_UART_RING_MASK;
+                    has_byte = true;
+                }
                 g4_uart_exit_crit(pm);
 
-                if (st == G4_UART_RX_FRAME_OK) {
-                    if ((out_buf != NULL) && (accepted < max_out)) {
-                        out_buf[accepted] = rx_frame;
-                    }
-                    accepted++;
+                if (!has_byte) {
+                    break;
                 }
+
+                {
+                    rover_can_frame_t rx_frame;
+                    g4_uart_rx_status_t st;
+
+                    pm = g4_uart_enter_crit();
+                    st = g4_uart_link_feed_byte(&s_uart_link, byte_val, now_ms, &rx_frame);
+                    g4_uart_exit_crit(pm);
+
+                    if (st == G4_UART_RX_FRAME_OK) {
+                        if (output_bounded) {
+                            out_buf[accepted] = rx_frame;
+                        }
+                        accepted++;
+                    }
+                }
+                processed++;
             }
-            processed++;
         }
     }
 
