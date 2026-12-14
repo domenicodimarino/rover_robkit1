@@ -33,6 +33,9 @@
 #include "usart.h"
 #include "g0_deadline_check/g0_deadline_check.h"
 #include "g0_motor_driver/g0_motor_driver.h"
+#include "g0_imu/g0_imu.h"
+#include "i2c.h"
+#include "lsm6dsr_reg.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -97,6 +100,12 @@ typedef struct {
 #define G0_REPORT_CYCLES      (G0_REPORT_PERIOD_MS / G0_PERIOD_DIAG_MS)
 #define G0_REPORT_LEN         (112U)
 #define G0_UART_TIMEOUT_MS    (50U)
+
+/* IMU LSM6DSR su I2C2 (SA0 a VDD) */
+#define G0_I2C_TIMEOUT_MS     (2U)
+/* Nuova configurazione dopo 5 cicli senza dati (100 ms); tentativi ogni 50 cicli (1 s) */
+#define G0_IMU_MAX_SENZA      (5U)
+#define G0_IMU_RIPROVA        (50U)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -120,6 +129,12 @@ static volatile TickType_t g0_odo_release;
 static volatile float g0_duty_r;
 static volatile float g0_duty_l;
 static volatile uint32_t g0_duty_seq;
+/* IMU: accesso ai registri per il driver ST; letture con dati nuovi, cicli senza, errori I2C */
+static stmdev_ctx_t g0_imu_ctx;
+static bool g0_imu_pronta;
+static uint32_t g0_imu_letture;
+static uint32_t g0_imu_senza;
+static uint32_t g0_imu_err_i2c;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -175,6 +190,10 @@ static void g0_report(void);
 static void g0_motors_off(void);
 static void g0_phase_a_stop(void);
 static void g0_motor_step(void);
+static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
+static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
+static bool g0_imu_init(void);
+static void g0_imu_leggi(void);
 /* USER CODE END FunctionPrototypes */
 
 void SafetyTask(void *argument);
@@ -242,6 +261,7 @@ void MX_FREERTOS_Init(void) {
                                  &g0_dl[i].fail, &g0_dl[i].n_miss);
   }
   (void)HAL_TIM_Base_Start(&htim14);
+  g0_imu_initialize();
   /* PWM a zero e driver in standby fino al primo passo di tMotor */
   g0_motor_driver_initialize();
   (void)HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
@@ -422,6 +442,7 @@ void ImuOdoTask(void *argument)
   for (;;)
   {
     uint16_t t0 = g0_task_begin(G0_T_IMU_ODO, true);
+    g0_imu_leggi();
     g0_busy_wait_us(t0, G0_LOAD_IMU_ODO_US);
     g0_task_end(G0_T_IMU_ODO, t0);
     g0_deadline_job(G0_T_IMU_ODO, g0_is_late(last, G0_PERIOD_IMU_ODO_MS));
@@ -492,6 +513,112 @@ void g0_assert_failed(void)
   for (;;)
   {
   }
+}
+
+/* Registri dell'IMU su I2C2, per il driver ST (lsm6dsr_reg.c) */
+static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+  return (HAL_I2C_Mem_Write((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+                            I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
+}
+
+static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+  return (HAL_I2C_Mem_Read((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+                           I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
+}
+
+/* Riconosce l'IMU e la configura come il driver ST (LSM6DSR_Init): 104 Hz, +-2 g, +-2000 dps.
+   Prima il banco dei registri utente: un'inizializzazione interrotta può averlo lasciato cambiato */
+static bool g0_imu_init(void)
+{
+  uint8_t id = 0U;
+  int32_t err;
+
+  g0_imu_ctx.write_reg = g0_imu_write;
+  g0_imu_ctx.read_reg = g0_imu_read;
+  g0_imu_ctx.handle = &hi2c2;
+  err = lsm6dsr_mem_bank_set(&g0_imu_ctx, LSM6DSR_USER_BANK);
+  err |= lsm6dsr_device_id_get(&g0_imu_ctx, &id);
+  if ((err != 0) || (id != LSM6DSR_ID))
+  {
+    return false;
+  }
+  err = lsm6dsr_i3c_disable_set(&g0_imu_ctx, LSM6DSR_I3C_DISABLE);
+  err |= lsm6dsr_auto_increment_set(&g0_imu_ctx, PROPERTY_ENABLE);
+  err |= lsm6dsr_block_data_update_set(&g0_imu_ctx, PROPERTY_ENABLE);
+  err |= lsm6dsr_fifo_mode_set(&g0_imu_ctx, LSM6DSR_BYPASS_MODE);
+  err |= lsm6dsr_xl_full_scale_set(&g0_imu_ctx, LSM6DSR_2g);
+  err |= lsm6dsr_gy_full_scale_set(&g0_imu_ctx, LSM6DSR_2000dps);
+  err |= lsm6dsr_xl_data_rate_set(&g0_imu_ctx, LSM6DSR_XL_ODR_104Hz);
+  err |= lsm6dsr_gy_data_rate_set(&g0_imu_ctx, LSM6DSR_GY_ODR_104Hz);
+  return (err == 0);
+}
+
+/* Passo del modello generato (g0_imu) con i dati grezzi, se l'IMU ne ha di nuovi.
+   Dopo un errore I2C si reinizializza la periferica (un timeout a metà trasferimento la
+   lascia occupata) e l'IMU si riconfigura; anche dopo G0_IMU_MAX_SENZA cicli senza dati */
+static void g0_imu_leggi(void)
+{
+  static uint8_t attesa;
+  static uint8_t senza;
+  lsm6dsr_status_reg_t st;
+  bool nuovo = false;
+  bool errore = false;
+
+  if (!g0_imu_pronta)
+  {
+    if (attesa == 0U)
+    {
+      g0_imu_pronta = g0_imu_init();
+      errore = !g0_imu_pronta;
+      attesa = G0_IMU_RIPROVA;
+    }
+    else
+    {
+      attesa--;
+    }
+  }
+  else if ((__HAL_I2C_GET_FLAG(&hi2c2, I2C_FLAG_BUSY) != RESET) ||
+           (lsm6dsr_status_reg_get(&g0_imu_ctx, &st) != 0))
+  {
+    errore = true;
+  }
+  else if ((st.xlda != 0U) && (st.gda != 0U))
+  {
+    errore = (lsm6dsr_acceleration_raw_get(&g0_imu_ctx, g0_imu_U.acc_raw) != 0) ||
+             (lsm6dsr_angular_rate_raw_get(&g0_imu_ctx, g0_imu_U.gyr_raw) != 0);
+    nuovo = !errore;
+  }
+  else
+  {
+    /* Dati non ancora pronti */
+  }
+
+  if (errore)
+  {
+    g0_imu_err_i2c++;
+    (void)HAL_I2C_DeInit(&hi2c2);
+    MX_I2C2_Init();
+    g0_imu_pronta = false;
+  }
+  if (nuovo)
+  {
+    g0_imu_letture++;
+    senza = 0U;
+  }
+  else
+  {
+    g0_imu_senza++;
+    senza++;
+    if (senza >= G0_IMU_MAX_SENZA)
+    {
+      g0_imu_pronta = false;
+      senza = 0U;
+    }
+  }
+  g0_imu_U.nuovo = nuovo;
+  g0_imu_step();
 }
 
 /* TIM17 fermo, interrupt annullati, PHASE_A basso */
@@ -661,6 +788,23 @@ static void g0_report(void)
                  (unsigned long)xTaskGetTickCount(), (unsigned long)g0_comm_timeouts,
                  (unsigned long)g0_iwdg_reset, (g0_fail_silent ? 1U : 0U),
                  (unsigned long)g0_fail_tick, (unsigned long)g0_safe_tick);
+  if ((len > 0) && ((uint32_t)len < sizeof(line)))
+  {
+    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
+  }
+
+  /* IMU: letture con dati nuovi, cicli senza, errori I2C, guasto, accelerazione [mm/s^2] e
+     velocità angolare [mrad/s] */
+  taskENTER_CRITICAL();
+  ExtY_g0_imu_T imu = g0_imu_Y;
+  uint32_t imu_n = g0_imu_letture;
+  uint32_t imu_s = g0_imu_senza;
+  uint32_t imu_e = g0_imu_err_i2c;
+  taskEXIT_CRITICAL();
+  len = snprintf(line, sizeof(line), "IMU nuove=%lu senza=%lu i2c=%lu G=%u a=%ld,%ld,%ld w=%ld,%ld,%ld\r\n",
+                 (unsigned long)imu_n, (unsigned long)imu_s, (unsigned long)imu_e, (imu.guasto ? 1U : 0U),
+                 (long)(imu.acc[0] * 1000.0F), (long)(imu.acc[1] * 1000.0F), (long)(imu.acc[2] * 1000.0F),
+                 (long)(imu.gyr[0] * 1000.0F), (long)(imu.gyr[1] * 1000.0F), (long)(imu.gyr[2] * 1000.0F));
   if ((len > 0) && ((uint32_t)len < sizeof(line)))
   {
     (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
