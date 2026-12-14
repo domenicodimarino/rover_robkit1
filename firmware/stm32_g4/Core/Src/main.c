@@ -30,6 +30,7 @@
 /* USER CODE BEGIN Includes */
 #include "sr04.h"
 #include "g4_rtsa_tasks.h"
+#include "g4_can.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -107,6 +108,12 @@ int main(void)
   ultrasonic.echo_channel = TIM_CHANNEL_1;
   ultrasonic.offset_mm    = SR04_DEFAULT_OFFSET_MM;
   sr04_init(&ultrasonic);
+#ifdef G4_CAN_LOOPBACK_TEST
+  (void)g4_can_run_internal_loopback_suite();
+  for (;;) {
+    HAL_Delay(1000U);
+  }
+#endif
   /* USER CODE END 2 */
 
   /* Init scheduler */
