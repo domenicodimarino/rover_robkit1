@@ -196,13 +196,15 @@ end
 function [inp, out] = build_sil_episode_1(model_name, ts)
     N = 70;
     inp = base_inp(N, ts);
-    inp.selftest_ok(1:5)     = uint8(0);
-    inp.joy_y(6:end)         = int16(800);
-    inp.h7_cmd_v_mms(6:end)  = int16(200);
-    inp.v_left_mms(6:30)     = int16(200);
-    inp.v_right_mms(6:15)    = int16(200);
-    inp.v_right_mms(16:30)   = int16(165); % deriva ruota destra
-    inp.h7_cmd_w_mrads(16:30)= int16(150);
+    inp.selftest_ok(1:5)      = uint8(0);
+    inp.sonar_valid_mask(1:5) = uint8(0); % sensori non ancora pronti in INIT (no falso rover_blind)
+    inp.tof_flags(1:5)        = uint8(0);
+    inp.joy_y(6:end)          = int16(800);
+    inp.h7_cmd_v_mms(6:end)   = int16(200);
+    inp.v_left_mms(6:30)      = int16(200);
+    inp.v_right_mms(6:15)     = int16(200);
+    inp.v_right_mms(16:30)    = int16(165); % deriva ruota destra (L=135 mm)
+    inp.h7_cmd_w_mrads(16:30) = int16(220);
     % Ostacolo statico 950 mm -> SMOOTH, poi 650 mm improvviso -> EMERG -> svolta SX
     inp.sonar_front_mm(31:40)= uint16(950);
     inp.h7_cmd_v_mms(31:60)  = int16(0);
@@ -227,11 +229,11 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.h7_cmd_v_mms(1:25)= int16(200);
     inp.v_left_mms(1:25)  = int16(200);
     inp.v_right_mms(1:25) = int16(200);
-    % Ostacolo in movimento L -> F
+    % Ostacolo in movimento L -> F (cinematica L=135 mm per w=800 mrad/s)
     inp.sonar_left_mm(5:8)   = uint16(2200);
     inp.sonar_front_mm(16:20)= uint16(2100);
-    inp.v_left_mms(16:25)    = int16(132);
-    inp.v_right_mms(16:25)   = int16(268);
+    inp.v_left_mms(16:25)    = int16(146);
+    inp.v_right_mms(16:25)   = int16(254);
     inp.h7_cmd_w_mrads(16:25)= int16(800);
     % REV_COMBO
     inp.joy_buttons(26:40)   = uint8(16);
@@ -264,10 +266,10 @@ end
 function [inp, out] = build_sil_episode_4(model_name, ts)
     N = 40;
     inp = base_inp(N, ts);
-    inp.joy_y(:)         = int16(1000);
-    inp.h7_cmd_v_mms(:)  = int16(250);
-    % 3 cicli disaccordo H7 <-> G4 -> FAULT_STOP + H7 isolata
-    inp.h7_cmd_v_mms(12:25) = int16(0);
+    inp.joy_y(:)           = int16(1000);
+    inp.h7_cmd_v_mms(:)    = int16(250);
+    % Ostacolo a 900 mm: G4 frena (v=0), H7 continua a comandare 250 mm/s -> 3 cicli -> FAULT_STOP
+    inp.sonar_front_mm(12:25) = uint16(900);
     out = sim_episode(model_name, inp);
 end
 

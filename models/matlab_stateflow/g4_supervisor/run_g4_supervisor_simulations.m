@@ -26,27 +26,32 @@ function results = run_g4_supervisor_simulations()
     fprintf('=== Avvio suite di validazione g4_supervisor (8 scenari, Ts=%.3f s) ===\n', ts);
 
     % -------------------------------------------------------------------------
-    % SCENARIO 1: Boot INIT->OPERATIONAL + Guida rettilinea + Controllo encoder
+    % SCENARIO 1: Boot INIT->OPERATIONAL (sensori non ancora pronti in INIT) + Controllo encoder
     % -------------------------------------------------------------------------
     N1 = 150; % 3.0 s
     in1 = make_default_inputs(N1, ts);
-    in1.selftest_ok(1:10) = uint8(0); % primi 0.2 s in INIT
-    in1.joy_y(11:end)     = int16(800); % v_ref = 200 mm/s
-    in1.h7_cmd_v_mms(11:end) = int16(200);
-    in1.v_left_mms(11:end)   = int16(200);
-    in1.v_right_mms(11:end)  = int16(200);
+    in1.selftest_ok(1:10)      = uint8(0); % primi 0.2 s in INIT
+    in1.sonar_valid_mask(1:10) = uint8(0); % primo eco sonar non ancora arrivato in INIT
+    in1.tof_flags(1:10)        = uint8(0); % primo pacchetto ToF da H7 non ancora arrivato in INIT
+    in1.joy_y(11:end)          = int16(800); % v_ref = 200 mm/s
+    in1.h7_cmd_v_mms(11:end)   = int16(200);
+    in1.v_left_mms(11:end)     = int16(200);
+    in1.v_right_mms(11:end)    = int16(200);
     % Da t=1.0 s (k=51) a t=2.2 s (k=110): deriva ruota destra lenta (170 mm/s)
-    in1.v_right_mms(51:110) = int16(170);
-    % H7 allineato alla correzione per evitare falso disaccordo nello scenario 1
-    in1.h7_cmd_w_mrads(51:110) = int16(150);
+    in1.v_right_mms(51:110)    = int16(170);
+    % H7 allineato alla correzione (anche in deadband dove enc_int_acc resta tenuto)
+    in1.h7_cmd_w_mrads(51:150) = int16(250);
     out1 = run_one_sim(model_name, in1, ts);
 
-    assert(out1.fsm_state(5) == 0 && out1.op_mode(5) == 0, 'S1: deve essere in INIT prima del selftest');
+    assert(out1.fsm_state(5) == 0 && out1.op_mode(5) == 0 && out1.fault_code(5) == 0, ...
+        'S1: in INIT con sonar/ToF ancora a 0 non deve scattare rover_blind');
     assert(out1.fsm_state(20) == 1 && out1.op_mode(20) == 1, 'S1: deve entrare in OPERATIONAL');
     assert(out1.v_cmd_mms(30) == 200 && out1.w_cmd_mrads(30) == 0, 'S1: marcia dritta nominale 200 mm/s');
-    assert(out1.w_cmd_mrads(80) > 50, 'S1: controllo encoder deve correggere deriva ruota destra (w_cmd > 0)');
+    assert(out1.w_cmd_mrads(80) > 100, 'S1: controllo encoder (L=135 mm) deve correggere deriva ruota destra');
+    assert(out1.w_cmd_mrads(120) > 100, 'S1: dentro deadband deve mantenere il bias integrale senza scatti');
     assert(out1.estop_req(end) == 0, 'S1: nessun estop atteso');
-    fprintf('[PASS] Scenario 1: Boot INIT->OPERATIONAL + controllo direzione encoder (w_corr=%d mrad/s)\n', out1.w_cmd_mrads(80));
+    fprintf('[PASS] Scenario 1: Boot INIT (no falso blind) + encoder L=135 mm (w_corr=%d, deadband_hold=%d mrad/s)\n', ...
+        out1.w_cmd_mrads(80), out1.w_cmd_mrads(120));
 
     % -------------------------------------------------------------------------
     % SCENARIO 2: Ostacolo statico frontale (1000 mm dolce / blocco, 750 mm emergenza)
@@ -119,9 +124,9 @@ function results = run_g4_supervisor_simulations()
     in4.sonar_left_mm(25:30)  = uint16(2200);
     % k=45..52: oggetto passa sul sonar ANTERIORE a 2100 mm (age ~ 20 cicli in [8..100])
     in4.sonar_front_mm(45:52) = uint16(2100);
-    % Durante la sterzata a +800 mrad/s (25 cicli: k=45..69) le ruote seguono la cinematica differenziale
-    in4.v_left_mms(45:69)     = int16(132);
-    in4.v_right_mms(45:69)    = int16(268);
+    % Durante la sterzata a +800 mrad/s (25 cicli: k=45..69) cinematica differenziale L=135 mm
+    in4.v_left_mms(45:69)     = int16(146);
+    in4.v_right_mms(45:69)    = int16(254);
     in4.h7_cmd_w_mrads(45:69) = int16(800);
     out4 = run_one_sim(model_name, in4, ts);
 
@@ -291,7 +296,29 @@ function results = run_g4_supervisor_simulations()
     out8f = run_one_sim(model_name, in8f, ts);
     assert(out8f.fsm_state(20) == 2 && out8f.h7_isolated(20) == 1, 'S8f: H7 isolata -> DEGRADED_L1');
     assert(out8f.fsm_state(30) == 3 && out8f.fault_code(30) == 6 && out8f.estop_req(30) == 1, 'S8f: H7 isolata + sonar F KO -> rover cieco FAULT_STOP');
-    fprintf('[PASS] Scenario 8: FAULT_STOP + isteresi batt 25%%/30%% + rover cieco con H7 isolata\n');
+
+    % 8g: Consenso attivo anche durante frenata ostacolo (Spec. Sez. 4.5: G4 frena, H7 comanda v>0)
+    N8g = 50;
+    in8g = make_default_inputs(N8g, ts);
+    in8g.joy_y(:)             = int16(800);  % 200 mm/s
+    in8g.h7_cmd_v_mms(:)      = int16(200);  % H7 continua a comandare 200 mm/s senza frenare!
+    in8g.sonar_front_mm(15:end) = uint16(900); % ostacolo 90 cm: G4 frena (v=0), H7 no -> 3 cicli -> FAULT_STOP
+    out8g = run_one_sim(model_name, in8g, ts);
+    assert(out8g.h7_disagree_cnt(17) == 3, 'S8g: disaccordo durante frenata ostacolo deve raggiungere 3');
+    assert(out8g.fsm_state(20) == 3 && out8g.h7_isolated(20) == 1 && out8g.fault_code(20) == 8, ...
+        'S8g: disaccordo durante frenata ostacolo -> FAULT_STOP + H7 isolata');
+
+    % 8h: Consenso attivo anche durante emergenza ToF <= 150 mm (G4 frena, H7 comanda v>0)
+    N8h = 50;
+    in8h = make_default_inputs(N8h, ts);
+    in8h.joy_y(:)          = int16(800);
+    in8h.h7_cmd_v_mms(:)   = int16(200);
+    in8h.tof_min_mm(15:end)= uint16(120); % ToF 12 cm: G4 frena (v=0), H7 no -> FAULT_STOP
+    out8h = run_one_sim(model_name, in8h, ts);
+    assert(out8h.h7_disagree_cnt(17) == 3 && out8h.fsm_state(20) == 3 && out8h.fault_code(20) == 8, ...
+        'S8h: disaccordo durante emergenza ToF -> FAULT_STOP + H7 isolata');
+
+    fprintf('[PASS] Scenario 8: FAULT_STOP + isteresi batt + rover cieco + consenso in frenata ostacolo/ToF\n');
 
     % =========================================================================
     % Esportazione 3 figure PNG ad alta risoluzione

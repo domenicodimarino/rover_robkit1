@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 17:45:28 2026
+ * C/C++ source code generated on : Mon Dec 14 23:57:33 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -48,23 +48,23 @@ void g4_supervisor_step(void)
 {
   int32_t abs_vl;
   int32_t abs_vr;
-  int32_t w_corr;
-  int32_t w_err;
+  int32_t jy;
+  int32_t q1;
   int32_t w_ref;
   uint32_t qY;
   uint8_t click_180;
+  uint8_t click_auto;
   uint8_t minor_fault;
   uint8_t rev_combo;
-  uint8_t rtb_init_done;
   uint8_t sf_cnt;
   bool front_ok;
   bool guard1;
   bool guard2;
-  bool guard3;
-  bool guard4;
   bool is_stopped;
   bool left_ok;
   bool right_ok;
+  bool run_consensus;
+  bool run_normal_path;
 
   /* MATLAB Function: '<Root>/g4_fault_classifier' incorporates:
    *  Inport: '<Root>/batt_pct'
@@ -150,9 +150,9 @@ void g4_supervisor_step(void)
     break;
   }
 
-  rtb_init_done = (uint8_t)(((g4_supervisor_U.selftest_ok != 0) || (click_180 !=
-    0)) && (g4_supervisor_DW.h7_mon_state != 0) &&
-    (g4_supervisor_DW.esp_mon_state != 0));
+  click_auto = (uint8_t)(((g4_supervisor_U.selftest_ok != 0) || (click_180 != 0))
+    && (g4_supervisor_DW.h7_mon_state != 0) && (g4_supervisor_DW.esp_mon_state
+    != 0));
   if (g4_supervisor_DW.temp_high_latch == 0) {
     g4_supervisor_DW.temp_clr_cnt = 0U;
     if (g4_supervisor_U.temp_deci_c >= 450) {
@@ -259,8 +259,8 @@ void g4_supervisor_step(void)
   } else if ((g4_supervisor_U.g0_fault_flags & 179U) != 0U) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 5U;
-  } else if ((((g4_supervisor_U.sensor_fault_mask & 1U) != 0U) ||
-              ((g4_supervisor_U.sonar_valid_mask & 1U) == 0U)) &&
+  } else if ((click_auto != 0) && (((g4_supervisor_U.sensor_fault_mask & 1U) !=
+               0U) || ((g4_supervisor_U.sonar_valid_mask & 1U) == 0U)) &&
              (((g4_supervisor_U.sensor_fault_mask & 8U) != 0U) ||
               ((g4_supervisor_U.tof_flags & 1U) == 0U) ||
               (g4_supervisor_DW.h7_iso_latch != 0))) {
@@ -410,11 +410,11 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((rtb_init_done != 0) && (minor_fault == 0)) {
+      } else if ((click_auto != 0) && (minor_fault == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
         g4_supervisor_Y.op_mode = 1U;
-      } else if ((click_180 != 0) || ((rtb_init_done != 0) && (minor_fault != 0)))
+      } else if ((click_180 != 0) || ((click_auto != 0) && (minor_fault != 0)))
       {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED;
         g4_supervisor_Y.fsm_state = 2U;
@@ -459,14 +459,8 @@ void g4_supervisor_step(void)
 
   /* End of Chart: '<Root>/g4_mode_chart' */
 
-  /* Outport: '<Root>/v_cmd_mms' incorporates:
-   *  MATLAB Function: '<Root>/g4_motion_controller'
-   */
+  /* MATLAB Function: '<Root>/g4_motion_controller' */
   g4_supervisor_Y.v_cmd_mms = 0;
-
-  /* Outport: '<Root>/w_cmd_mrads' incorporates:
-   *  MATLAB Function: '<Root>/g4_motion_controller'
-   */
   g4_supervisor_Y.w_cmd_mrads = 0;
 
   /* Outport: '<Root>/brake_mode' incorporates:
@@ -497,16 +491,16 @@ void g4_supervisor_step(void)
    *  UnitDelay: '<Root>/h7_disagree_delay'
    */
   g4_supervisor_DW.h7_disagree_delay_DSTATE = 0U;
-  rtb_init_done = (uint8_t)((g4_supervisor_U.joy_buttons & 8U) != 0U);
+  click_auto = (uint8_t)((g4_supervisor_U.joy_buttons & 8U) != 0U);
   click_180 = (uint8_t)((g4_supervisor_U.joy_buttons & 4U) != 0U);
   rev_combo = (uint8_t)((g4_supervisor_U.joy_buttons & 16U) != 0U);
   if (g4_supervisor_U.joy_health != 1) {
     g4_supervisor_DW.drv_mode = 1U;
-  } else if ((rtb_init_done == 1) && (g4_supervisor_DW.prev_click_auto == 0)) {
+  } else if ((click_auto == 1) && (g4_supervisor_DW.prev_click_auto == 0)) {
     g4_supervisor_DW.drv_mode = (uint8_t)(g4_supervisor_DW.drv_mode == 0);
   }
 
-  g4_supervisor_DW.prev_click_auto = rtb_init_done;
+  g4_supervisor_DW.prev_click_auto = click_auto;
   if (g4_supervisor_Y.fsm_state == 0) {
     g4_supervisor_DW.enc_int_acc = 0;
     g4_supervisor_DW.turn_180_cnt = 0U;
@@ -545,6 +539,8 @@ void g4_supervisor_step(void)
     front_ok = ((g4_supervisor_U.sonar_valid_mask & 1U) != 0U);
     left_ok = ((g4_supervisor_U.sonar_valid_mask & 2U) != 0U);
     right_ok = ((g4_supervisor_U.sonar_valid_mask & 4U) != 0U);
+    run_normal_path = true;
+    run_consensus = true;
     if ((((g4_supervisor_U.tof_flags & 1U) != 0U) && (g4_supervisor_U.tof_min_mm
           <= 150)) || ((g4_supervisor_U.tof_flags & 8U) != 0U) ||
         ((g4_supervisor_U.pitch_cdeg > 2000) || (g4_supervisor_U.pitch_cdeg <
@@ -556,24 +552,25 @@ void g4_supervisor_step(void)
       g4_supervisor_DW.avoid_dir = 0;
       g4_supervisor_DW.sudden_pending = 0U;
       g4_supervisor_DW.mov_steer_cnt = 0U;
-      g4_supervisor_DW.prev_click_180 = click_180;
+      run_normal_path = false;
+    }
 
-      /* Outport: '<Root>/h7_disagree_cnt' */
-      g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-    } else {
-      if (g4_supervisor_Y.fsm_state == 2) {
-        if (g4_supervisor_Y.degraded_level >= 2) {
-          abs_vl = 100;
-        } else {
-          abs_vl = 120;
-        }
+    if (g4_supervisor_Y.fsm_state == 2) {
+      if (g4_supervisor_Y.degraded_level >= 2) {
+        abs_vl = 100;
       } else {
-        abs_vl = 250;
+        abs_vl = 120;
       }
+    } else {
+      abs_vl = 250;
+    }
 
+    abs_vr = 0;
+    w_ref = 0;
+    if (run_normal_path) {
       if (g4_supervisor_DW.drv_mode == 0) {
         w_ref = g4_supervisor_U.joy_x;
-        abs_vr = g4_supervisor_U.joy_y;
+        jy = g4_supervisor_U.joy_y;
         if (g4_supervisor_U.joy_x > 1000) {
           w_ref = 1000;
         } else if (g4_supervisor_U.joy_x < -1000) {
@@ -581,33 +578,24 @@ void g4_supervisor_step(void)
         }
 
         if (g4_supervisor_U.joy_y > 1000) {
-          abs_vr = 1000;
+          jy = 1000;
         } else if (g4_supervisor_U.joy_y < -1000) {
-          abs_vr = -1000;
+          jy = -1000;
         }
 
-        if (abs_vr >= 0) {
-          abs_vr = (int32_t)((uint32_t)(abs_vr * abs_vl) / 1000U);
+        if (jy >= 0) {
+          abs_vr = (int32_t)((uint32_t)(jy * abs_vl) / 1000U);
         } else if ((g4_supervisor_Y.fsm_state == 1) && (rev_combo == 1)) {
-          abs_vr = abs_vr * 100 / 1000;
-        } else {
-          abs_vr = 0;
+          abs_vr = jy * 100 / 1000;
         }
 
         w_ref = -w_ref * 2000 / 1000;
+      } else if (abs_vl <= 180) {
+        abs_vr = abs_vl;
       } else {
-        if (abs_vl <= 180) {
-          abs_vr = abs_vl;
-        } else {
-          abs_vr = 180;
-        }
-
-        w_ref = 0;
+        abs_vr = 180;
       }
 
-      guard1 = false;
-      guard2 = false;
-      guard3 = false;
       if (g4_supervisor_Y.fsm_state == 2) {
         g4_supervisor_DW.turn_180_cnt = 0U;
         g4_supervisor_DW.avoid_dir = 0;
@@ -621,12 +609,7 @@ void g4_supervisor_step(void)
           /* Outport: '<Root>/brake_mode' */
           g4_supervisor_Y.brake_mode = 2U;
           g4_supervisor_DW.enc_int_acc = 0;
-          g4_supervisor_DW.prev_click_180 = click_180;
-
-          /* Outport: '<Root>/h7_disagree_cnt' */
-          g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-        } else {
-          guard1 = true;
+          run_normal_path = false;
         }
       } else {
         if ((((click_180 == 1) && (g4_supervisor_DW.prev_click_180 == 0)) ||
@@ -648,26 +631,26 @@ void g4_supervisor_step(void)
           }
         }
 
-        guard4 = false;
+        guard1 = false;
         if (left_ok && (g4_supervisor_U.sonar_left_mm >= 1500) &&
             (g4_supervisor_U.sonar_left_mm <= 3000)) {
-          rtb_init_done = 2U;
-          guard4 = true;
+          click_auto = 2U;
+          guard1 = true;
         } else if (right_ok && (g4_supervisor_U.sonar_right_mm >= 1500) &&
                    (g4_supervisor_U.sonar_right_mm <= 3000)) {
-          rtb_init_done = 3U;
-          guard4 = true;
+          click_auto = 3U;
+          guard1 = true;
         } else if (front_ok && (g4_supervisor_U.sonar_front_mm >= 1500) &&
                    (g4_supervisor_U.sonar_front_mm <= 3000)) {
-          rtb_init_done = 1U;
-          guard4 = true;
+          click_auto = 1U;
+          guard1 = true;
         }
 
-        if (guard4) {
+        if (guard1) {
           if (g4_supervisor_DW.mov_first_id == 0) {
-            g4_supervisor_DW.mov_first_id = rtb_init_done;
+            g4_supervisor_DW.mov_first_id = click_auto;
             g4_supervisor_DW.mov_age = 0U;
-          } else if ((rtb_init_done != g4_supervisor_DW.mov_first_id) &&
+          } else if ((click_auto != g4_supervisor_DW.mov_first_id) &&
                      (g4_supervisor_DW.mov_age >= 8) &&
                      (g4_supervisor_DW.mov_age <= 100)) {
             switch (g4_supervisor_DW.mov_first_id) {
@@ -680,7 +663,7 @@ void g4_supervisor_step(void)
               break;
 
              default:
-              if (rtb_init_done == 2) {
+              if (click_auto == 2) {
                 g4_supervisor_DW.mov_steer_dir = -1;
               } else {
                 g4_supervisor_DW.mov_steer_dir = 1;
@@ -700,85 +683,76 @@ void g4_supervisor_step(void)
           g4_supervisor_DW.sudden_pending = 1U;
         }
 
+        guard1 = false;
+        guard2 = false;
         if (g4_supervisor_DW.sudden_pending != 0) {
           if ((!is_stopped) && (g4_supervisor_DW.avoid_dir == 0)) {
             /* Outport: '<Root>/brake_mode' */
             g4_supervisor_Y.brake_mode = 2U;
             g4_supervisor_DW.enc_int_acc = 0;
-            g4_supervisor_DW.prev_click_180 = click_180;
-
-            /* Outport: '<Root>/h7_disagree_cnt' */
-            g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
+            run_normal_path = false;
           } else if (g4_supervisor_DW.avoid_dir == 0) {
             is_stopped = (right_ok && (g4_supervisor_U.sonar_right_mm > 1000));
             if (left_ok && (g4_supervisor_U.sonar_left_mm > 1000) &&
                 ((!is_stopped) || (g4_supervisor_U.sonar_left_mm >=
                                    g4_supervisor_U.sonar_right_mm))) {
               g4_supervisor_DW.avoid_dir = 1;
-              guard3 = true;
+              guard2 = true;
             } else if (is_stopped) {
               g4_supervisor_DW.avoid_dir = -1;
-              guard3 = true;
+              guard2 = true;
             } else {
               /* Outport: '<Root>/brake_mode' */
               g4_supervisor_Y.brake_mode = 2U;
               g4_supervisor_DW.enc_int_acc = 0;
-              g4_supervisor_DW.prev_click_180 = click_180;
-
-              /* Outport: '<Root>/h7_disagree_cnt' */
-              g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
+              run_normal_path = false;
             }
           } else {
-            guard3 = true;
+            guard2 = true;
           }
         } else {
-          guard2 = true;
+          guard1 = true;
         }
-      }
 
-      if (guard3) {
-        if (front_ok && (g4_supervisor_U.sonar_front_mm > 1000)) {
-          g4_supervisor_DW.avoid_dir = 0;
-          g4_supervisor_DW.sudden_pending = 0U;
-          guard2 = true;
-        } else {
-          abs_vl = g4_supervisor_DW.avoid_dir * 1200;
-          if (abs_vl > 32767) {
-            abs_vl = 32767;
-          } else if (abs_vl < -32768) {
-            abs_vl = -32768;
+        if (guard2) {
+          if (front_ok && (g4_supervisor_U.sonar_front_mm > 1000)) {
+            g4_supervisor_DW.avoid_dir = 0;
+            g4_supervisor_DW.sudden_pending = 0U;
+            guard1 = true;
+          } else {
+            jy = g4_supervisor_DW.avoid_dir * 1200;
+            if (jy > 32767) {
+              jy = 32767;
+            } else if (jy < -32768) {
+              jy = -32768;
+            }
+
+            g4_supervisor_Y.w_cmd_mrads = (int16_t)jy;
+
+            /* Outport: '<Root>/brake_mode' */
+            g4_supervisor_Y.brake_mode = 0U;
+            g4_supervisor_DW.enc_int_acc = 0;
+            run_normal_path = false;
           }
-
-          /* Outport: '<Root>/w_cmd_mrads' */
-          g4_supervisor_Y.w_cmd_mrads = (int16_t)abs_vl;
-          g4_supervisor_DW.enc_int_acc = 0;
-          g4_supervisor_DW.prev_click_180 = click_180;
-
-          /* Outport: '<Root>/h7_disagree_cnt' */
-          g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
         }
-      }
 
-      if (guard2) {
-        if (front_ok && (g4_supervisor_U.sonar_front_mm <= 750)) {
-          /* Outport: '<Root>/brake_mode' */
-          g4_supervisor_Y.brake_mode = 2U;
-          g4_supervisor_DW.enc_int_acc = 0;
-          g4_supervisor_DW.turn_180_cnt = 0U;
-          g4_supervisor_DW.prev_click_180 = click_180;
+        if (guard1) {
+          if (front_ok && (g4_supervisor_U.sonar_front_mm <= 750)) {
+            /* Outport: '<Root>/brake_mode' */
+            g4_supervisor_Y.brake_mode = 2U;
+            g4_supervisor_DW.enc_int_acc = 0;
+            g4_supervisor_DW.turn_180_cnt = 0U;
+            run_normal_path = false;
+          } else if (front_ok && (g4_supervisor_U.sonar_front_mm <= 1000) &&
+                     (abs_vr > 0)) {
+            /* Outport: '<Root>/brake_mode' */
+            g4_supervisor_Y.brake_mode = 1U;
+            g4_supervisor_DW.enc_int_acc = 0;
+            run_normal_path = false;
+          }
+        }
 
-          /* Outport: '<Root>/h7_disagree_cnt' */
-          g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-        } else if (front_ok && (g4_supervisor_U.sonar_front_mm <= 1000) &&
-                   (abs_vr > 0)) {
-          /* Outport: '<Root>/brake_mode' */
-          g4_supervisor_Y.brake_mode = 1U;
-          g4_supervisor_DW.enc_int_acc = 0;
-          g4_supervisor_DW.prev_click_180 = click_180;
-
-          /* Outport: '<Root>/h7_disagree_cnt' */
-          g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-        } else if (g4_supervisor_DW.turn_180_cnt > 0) {
+        if (run_normal_path && (g4_supervisor_DW.turn_180_cnt > 0)) {
           qY = g4_supervisor_DW.turn_180_cnt -
             /*MW:operator MISRA2012:D4.1 CERT-C:INT30-C 'Justifying MISRA C rule violation'*/
             /*MW:OvSatOk*/ 1U;
@@ -788,145 +762,154 @@ void g4_supervisor_step(void)
           }
 
           g4_supervisor_DW.turn_180_cnt = (uint16_t)qY;
-
-          /* Outport: '<Root>/w_cmd_mrads' */
           g4_supervisor_Y.w_cmd_mrads = 2000;
+
+          /* Outport: '<Root>/brake_mode' */
+          g4_supervisor_Y.brake_mode = 0U;
           g4_supervisor_DW.enc_int_acc = 0;
-          g4_supervisor_DW.prev_click_180 = click_180;
-
-          /* Outport: '<Root>/h7_disagree_cnt' */
-          g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-        } else {
-          if (g4_supervisor_DW.mov_steer_cnt > 0) {
-            qY = g4_supervisor_DW.mov_steer_cnt -
-              /*MW:operator MISRA2012:D4.1 CERT-C:INT30-C 'Justifying MISRA C rule violation'*/
-              /*MW:OvSatOk*/ 1U;
-            if (g4_supervisor_DW.mov_steer_cnt - 1U >
-                g4_supervisor_DW.mov_steer_cnt) {
-              qY = 0U;
-            }
-
-            g4_supervisor_DW.mov_steer_cnt = (uint16_t)qY;
-            w_ref = g4_supervisor_DW.mov_steer_dir * 800;
-          }
-
-          guard1 = true;
-        }
-      }
-
-      if (guard1) {
-        w_corr = 0;
-        if (((g4_supervisor_U.sensor_fault_mask & 96U) == 0U) && (abs_vr > 20))
-        {
-          w_err = w_ref - (g4_supervisor_U.v_right_mms -
-                           g4_supervisor_U.v_left_mms) * 1000 / 172;
-          if ((w_err > 40) || (w_err < -40)) {
-            w_corr = w_err / 32;
-            if ((g4_supervisor_DW.enc_int_acc < 0) && (w_corr < INT32_MIN -
-                 g4_supervisor_DW.enc_int_acc)) {
-              g4_supervisor_DW.enc_int_acc = INT32_MIN;
-            } else if ((g4_supervisor_DW.enc_int_acc > 0) && (w_corr > INT32_MAX
-                        - g4_supervisor_DW.enc_int_acc)) {
-              g4_supervisor_DW.enc_int_acc = INT32_MAX;
-            } else {
-              g4_supervisor_DW.enc_int_acc += w_corr;
-            }
-
-            if (g4_supervisor_DW.enc_int_acc > 400) {
-              g4_supervisor_DW.enc_int_acc = 400;
-            } else if (g4_supervisor_DW.enc_int_acc < -400) {
-              g4_supervisor_DW.enc_int_acc = -400;
-            }
-
-            w_err /= 4;
-            if ((w_err < 0) && (g4_supervisor_DW.enc_int_acc < INT32_MIN - w_err))
-            {
-              w_corr = INT32_MIN;
-            } else if ((w_err > 0) && (g4_supervisor_DW.enc_int_acc > INT32_MAX
-                        - w_err)) {
-              w_corr = INT32_MAX;
-            } else {
-              w_corr = w_err + g4_supervisor_DW.enc_int_acc;
-            }
-
-            if (w_corr > 400) {
-              w_corr = 400;
-            } else if (w_corr < -400) {
-              w_corr = -400;
-            }
-          }
-        } else {
-          g4_supervisor_DW.enc_int_acc = 0;
+          run_normal_path = false;
+          run_consensus = false;
         }
 
-        w_ref += w_corr;
-        if (w_ref > 2000) {
-          w_ref = 2000;
-        } else if (w_ref < -2000) {
-          w_ref = -2000;
+        if (run_normal_path && (g4_supervisor_DW.mov_steer_cnt > 0)) {
+          qY = g4_supervisor_DW.mov_steer_cnt -
+            /*MW:operator MISRA2012:D4.1 CERT-C:INT30-C 'Justifying MISRA C rule violation'*/
+            /*MW:OvSatOk*/ 1U;
+          if (g4_supervisor_DW.mov_steer_cnt - 1U >
+              g4_supervisor_DW.mov_steer_cnt) {
+            qY = 0U;
+          }
+
+          g4_supervisor_DW.mov_steer_cnt = (uint16_t)qY;
+          w_ref = g4_supervisor_DW.mov_steer_dir * 800;
         }
-
-        if (abs_vr > abs_vl) {
-          abs_vr = abs_vl;
-        } else if (abs_vr < -100) {
-          abs_vr = -100;
-        }
-
-        /* Outport: '<Root>/v_cmd_mms' incorporates:
-         *  Inport: '<Root>/sensor_fault_mask'
-         */
-        g4_supervisor_Y.v_cmd_mms = (int16_t)abs_vr;
-
-        /* Outport: '<Root>/w_cmd_mrads' */
-        g4_supervisor_Y.w_cmd_mrads = (int16_t)w_ref;
-        if ((g4_supervisor_Y.fsm_state == 1) && (g4_supervisor_U.h7_alive != 0) &&
-            (g4_supervisor_DW.h7_iso_latch == 0)) {
-          abs_vl = abs_vr - g4_supervisor_U.h7_cmd_v_mms;
-          if (abs_vl < 0) {
-            abs_vl = -abs_vl;
-          }
-
-          abs_vr = w_ref - g4_supervisor_U.h7_cmd_w_mrads;
-          if (abs_vr < 0) {
-            abs_vr = -abs_vr;
-          }
-
-          if ((abs_vl > 30) || (abs_vr > 250) || (g4_supervisor_U.h7_mode !=
-               g4_supervisor_Y.op_mode)) {
-            if (g4_supervisor_DW.dis_cnt < 3) {
-              g4_supervisor_DW.dis_cnt++;
-            }
-          } else {
-            g4_supervisor_DW.dis_cnt = 0U;
-          }
-
-          if (g4_supervisor_DW.dis_cnt >= 3) {
-            g4_supervisor_DW.h7_disagree_delay_DSTATE = 1U;
-
-            /* Outport: '<Root>/v_cmd_mms' */
-            g4_supervisor_Y.v_cmd_mms = 0;
-
-            /* Outport: '<Root>/w_cmd_mrads' */
-            g4_supervisor_Y.w_cmd_mrads = 0;
-
-            /* Outport: '<Root>/brake_mode' */
-            g4_supervisor_Y.brake_mode = 2U;
-          }
-        } else {
-          g4_supervisor_DW.dis_cnt = 0U;
-        }
-
-        /* Outport: '<Root>/h7_disagree_cnt' incorporates:
-         *  Inport: '<Root>/h7_alive'
-         *  Inport: '<Root>/h7_cmd_v_mms'
-         *  Inport: '<Root>/h7_cmd_w_mrads'
-         *  Inport: '<Root>/h7_mode'
-         *  MATLAB Function: '<Root>/g4_fault_classifier'
-         */
-        g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
-        g4_supervisor_DW.prev_click_180 = click_180;
       }
     }
+
+    if (run_normal_path) {
+      jy = 0;
+      if (((g4_supervisor_U.sensor_fault_mask & 96U) == 0U) && (abs_vr > 20)) {
+        jy = w_ref - (g4_supervisor_U.v_right_mms - g4_supervisor_U.v_left_mms) *
+          1000 / 135;
+        if ((jy > 40) || (jy < -40)) {
+          q1 = jy / 32;
+          if ((g4_supervisor_DW.enc_int_acc < 0) && (q1 < INT32_MIN -
+               g4_supervisor_DW.enc_int_acc)) {
+            g4_supervisor_DW.enc_int_acc = INT32_MIN;
+          } else if ((g4_supervisor_DW.enc_int_acc > 0) && (q1 > INT32_MAX -
+                      g4_supervisor_DW.enc_int_acc)) {
+            g4_supervisor_DW.enc_int_acc = INT32_MAX;
+          } else {
+            g4_supervisor_DW.enc_int_acc += q1;
+          }
+
+          if (g4_supervisor_DW.enc_int_acc > 400) {
+            g4_supervisor_DW.enc_int_acc = 400;
+          } else if (g4_supervisor_DW.enc_int_acc < -400) {
+            g4_supervisor_DW.enc_int_acc = -400;
+          }
+
+          jy /= 4;
+          if ((jy < 0) && (g4_supervisor_DW.enc_int_acc < INT32_MIN - jy)) {
+            jy = INT32_MIN;
+          } else if ((jy > 0) && (g4_supervisor_DW.enc_int_acc > INT32_MAX - jy))
+          {
+            jy = INT32_MAX;
+          } else {
+            jy += g4_supervisor_DW.enc_int_acc;
+          }
+
+          if (jy > 400) {
+            jy = 400;
+          } else if (jy < -400) {
+            jy = -400;
+          }
+        } else {
+          jy = g4_supervisor_DW.enc_int_acc;
+        }
+      } else {
+        g4_supervisor_DW.enc_int_acc = 0;
+      }
+
+      if ((w_ref < 0) && (jy < INT32_MIN - w_ref)) {
+        w_ref = INT32_MIN;
+      } else if ((w_ref > 0) && (jy > INT32_MAX - w_ref)) {
+        w_ref = INT32_MAX;
+      } else {
+        w_ref += jy;
+      }
+
+      if (w_ref > 2000) {
+        w_ref = 2000;
+      } else if (w_ref < -2000) {
+        w_ref = -2000;
+      }
+
+      if (abs_vr > abs_vl) {
+        abs_vr = abs_vl;
+      } else if (abs_vr < -100) {
+        abs_vr = -100;
+      }
+
+      g4_supervisor_Y.v_cmd_mms = (int16_t)abs_vr;
+      g4_supervisor_Y.w_cmd_mrads = (int16_t)w_ref;
+    }
+
+    if (run_consensus && (g4_supervisor_Y.fsm_state == 1) &&
+        (g4_supervisor_U.h7_alive != 0) && (g4_supervisor_DW.h7_iso_latch == 0))
+    {
+      abs_vl = g4_supervisor_Y.v_cmd_mms - g4_supervisor_U.h7_cmd_v_mms;
+      if (abs_vl < 0) {
+        abs_vl = -abs_vl;
+      }
+
+      abs_vr = g4_supervisor_Y.w_cmd_mrads - g4_supervisor_U.h7_cmd_w_mrads;
+      if (abs_vr < 0) {
+        abs_vr = -abs_vr;
+      }
+
+      if ((abs_vl > 30) || (abs_vr > 250) || (g4_supervisor_U.h7_mode !=
+           g4_supervisor_Y.op_mode)) {
+        if (g4_supervisor_DW.dis_cnt < 3) {
+          g4_supervisor_DW.dis_cnt++;
+        }
+      } else {
+        g4_supervisor_DW.dis_cnt = 0U;
+      }
+
+      if (g4_supervisor_DW.dis_cnt >= 3) {
+        g4_supervisor_DW.h7_disagree_delay_DSTATE = 1U;
+        g4_supervisor_Y.v_cmd_mms = 0;
+        g4_supervisor_Y.w_cmd_mrads = 0;
+
+        /* Outport: '<Root>/brake_mode' */
+        g4_supervisor_Y.brake_mode = 2U;
+      }
+    } else {
+      g4_supervisor_DW.dis_cnt = 0U;
+    }
+
+    /* Outport: '<Root>/h7_disagree_cnt' incorporates:
+     *  Inport: '<Root>/h7_alive'
+     *  Inport: '<Root>/h7_cmd_v_mms'
+     *  Inport: '<Root>/h7_cmd_w_mrads'
+     *  Inport: '<Root>/h7_mode'
+     *  Inport: '<Root>/joy_x'
+     *  Inport: '<Root>/joy_y'
+     *  Inport: '<Root>/pitch_cdeg'
+     *  Inport: '<Root>/sensor_fault_mask'
+     *  Inport: '<Root>/sonar_front_mm'
+     *  Inport: '<Root>/sonar_left_mm'
+     *  Inport: '<Root>/sonar_right_mm'
+     *  Inport: '<Root>/sonar_valid_mask'
+     *  Inport: '<Root>/tof_flags'
+     *  Inport: '<Root>/tof_min_mm'
+     *  Inport: '<Root>/v_left_mms'
+     *  Inport: '<Root>/v_right_mms'
+     *  MATLAB Function: '<Root>/g4_fault_classifier'
+     */
+    g4_supervisor_Y.h7_disagree_cnt = g4_supervisor_DW.dis_cnt;
+    g4_supervisor_DW.prev_click_180 = click_180;
   }
 
   /* Outport: '<Root>/drive_mode' incorporates:

@@ -12,6 +12,9 @@ function p = g4_supervisor_params()
     % Periodo del task supervisore G4 [s] (20 ms = 50 Hz, ROVER_PERIOD_SUPERVISOR_MS)
     p.ts_s = 0.02;
 
+    % Geometria cinematica (rover_params.h: ROVER_WHEEL_BASE_MM = 135 mm)
+    p.wheel_base_mm       = int32(135);   % Carreggiata congelata T23 / rover_params.h
+
     % Velocita [mm/s] e rotazione [mrad/s] (rover_params.h)
     p.v_max_mms           = int16(250);   % ROVER_V_MAX_MMS
     p.v_deg_l1_mms        = int16(120);   % ROVER_V_DEGRADED_L1_MMS
