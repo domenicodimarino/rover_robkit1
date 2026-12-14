@@ -44,7 +44,7 @@ Comando: `run_braking_simulations()` in MATLAB R2025b (`models/matlab_stateflow/
 | 1. Accelerazione normale | $0 \to 0.25\text{ m/s}$ a $0.50\text{ m/s}^2$ | `0.490` | — | — | $|a|_{\max} = 0.500\text{ m/s}^2$ | — | PASS |
 | 2. Frenata dolce da 1.00 m | $0.25 \to 0\text{ m/s}$ a $0.35\text{ m/s}^2$ | `0.720` | `0.0893` | `0.0893` | `0.00%` | **`0.867 m` (`86.7 cm`)** (con $L_{E2E} = 174\text{ ms}$) | PASS |
 | 3. Frenata emergenza da 0.75 m | $0.25 \to 0\text{ m/s}$ a $1.00\text{ m/s}^2$ | `0.250` | `0.0312` | `0.0312` | `0.00%` | **`0.675 m` (`67.5 cm`)** (con $L_{E2E} = 174\text{ ms}$) | PASS |
-| 4. Saturazione, inversione e `reset_ramp` | $v_{\text{tgt}} = +0.50 \to -0.20$, $\omega_{\text{tgt}} = +3.5 \to -1.5$, reset a $t = 2.0\text{ s}$ | — | — | — | `max_v = 0.250`, `max_w = 2.000`, `reset_ok = 1` | — | PASS |
+| 4. Saturazione, inversione e `reset_ramp` | $v_{\text{tgt}} = +0.80 \to -0.10 \to +0.15\text{ m/s}$, $\omega_{\text{tgt}} = +5.0 \to -1.5 \to 0\text{ rad/s}$, reset a $t = 1.50\text{ s}$ | — | — | — | `max_v = 0.250`, `max_w = 2.000`, `reset_ok = 1` | — | PASS |
 
 ### Verifica margine di arresto di sicurezza (con catena RTSA T13)
 

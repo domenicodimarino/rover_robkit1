@@ -3,13 +3,18 @@
 
 CC       ?= cc
 CPPCHECK ?= cppcheck
-SYSROOT  := $(shell xcrun --show-sdk-path 2>/dev/null)
-ISYSFLAG := $(if $(SYSROOT),-isysroot $(SYSROOT),)
-
 EC_DIR   := ../../../firmware/stm32_g0/EmbeddedCoder/rover_braking_ramps
 
 CFLAGS   := -std=c99 -Wall -Wextra -Werror -O2 -g \
-            -I. -I$(EC_DIR) $(ISYSFLAG)
+            -I. -I$(EC_DIR)
+
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  SDK_PATH := $(wildcard /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)
+  ifneq ($(SDK_PATH),)
+    CFLAGS += -isysroot $(SDK_PATH)
+  endif
+endif
 
 SRCS     := test_braking_sil.c \
             $(EC_DIR)/rover_braking_ramps.c
