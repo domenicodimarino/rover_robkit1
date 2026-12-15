@@ -2,6 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 idf_component_register(
-    SRCS "main.c" "board_io.c" "bridge_mode.c" "bridge_timing.c" "bridge_tasks.c" "bridge_scenarios.c"
-    INCLUDE_DIRS "." "../../common/inc"
+    SRCS
+        "main.c"
+        "board_io.c"
+        "bridge_mode.c"
+        "bridge_timing.c"
+        "bridge_tasks.c"
+        "bridge_scenarios.c"
+        "bridge_can_link.c"
+        "bridge_can.c"
+        "bridge_uart_link.c"
+        "bridge_uart.c"
+        "../../common/src/rover_msg.c"
+        "../../common/cantools/rover.c"
+    INCLUDE_DIRS
+        "."
+        "../../common/inc"
+        "../../common/cantools"
 )

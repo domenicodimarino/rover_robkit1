@@ -1,0 +1,211 @@
+// Mini Rover STEVAL-ROBKIT1 - UML Component & Deployment Diagram (STM32G4 - P2)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+digraph G4_Component_Architecture {
+    graph [
+        rankdir=LR,
+        splines=true,
+        nodesep=0.35,
+        ranksep=0.65,
+        fontname="Helvetica",
+        fontsize=15,
+        label=<<b>UML Component &amp; Deployment Diagram — Nodo STM32G474RE (P2)</b>>,
+        labelloc="t",
+        pad="0.3",
+        bgcolor="white"
+    ];
+    node [fontname="Helvetica", fontsize=9.2, shape=none, margin=0];
+    edge [fontname="Helvetica", fontsize=8.3, color="#334155", arrowsize=0.75];
+
+    // Colonna 1: Sensori e Pulsanti Locali
+    subgraph cluster_sensors {
+        label=<<b>&laquo;hardware&raquo; Sensori Locali</b>>;
+        style="filled,rounded";
+        color="#64748b";
+        fillcolor="#f8fafc";
+        fontsize=10;
+
+        hw_estop [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#dc2626" BGCOLOR="#fee2e2" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#fecaca"><FONT POINT-SIZE="8">&laquo;hardware&raquo;</FONT><BR/><B>Pulsanti E-Stop / Stop</B></TD></TR>
+            <TR><TD>PB1 / PB2 (EXTI)</TD></TR>
+            </TABLE>>];
+
+        hw_analog [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0284c7" BGCOLOR="#e0f2fe" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;sensor&raquo;</FONT><BR/><B>TMP36 + Partitore Batt.</B></TD></TR>
+            <TR><TD>ADC1 4 canali DMA</TD></TR>
+            </TABLE>>];
+
+        hw_sonar [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0284c7" BGCOLOR="#e0f2fe" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;sensor&raquo;</FONT><BR/><B>3x HC-SR04</B></TD></TR>
+            <TR><TD>Front, Left (-45&deg;), Right (+45&deg;)</TD></TR>
+            </TABLE>>];
+    }
+
+    // MCU STM32G474RE (flusso pulito sinistra -> destra)
+    subgraph cluster_g4 {
+        label=<<b>&laquo;device&raquo; NUCLEO-G474RE (STM32G474RET6 — Cortex-M4F @ 170 MHz, 512 KB Flash, 128 KB SRAM)</b>>;
+        style="filled,rounded";
+        color="#1e40af";
+        fillcolor="#eff6ff";
+        fontsize=11;
+
+        // Colonna 2: Driver Acquisizione
+        subgraph cluster_in_drv {
+            label=<<b>&laquo;layer&raquo; Driver Acquisizione (T33)</b>>;
+            style="filled,rounded";
+            color="#3b82f6";
+            fillcolor="#dbeafe";
+            fontsize=9.5;
+
+            drv_exti [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#dc2626" BGCOLOR="#fef2f2" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#fee2e2"><FONT POINT-SIZE="8">&laquo;isr&raquo;</FONT> <B>EXTI PB1/PB2</B></TD></TR>
+                <TR><TD>NVIC prio 5 | DWT 1 us</TD></TR>
+                </TABLE>>];
+
+            drv_adc [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#2563eb" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#eff6ff"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT> <B>ADC1 + g4_env_monitor</B></TD></TR>
+                <TR><TD>Temp 45/55 &deg;C, Batt 25/10%</TD></TR>
+                </TABLE>>];
+
+            drv_tim [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#2563eb" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#eff6ff"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT> <B>TIM1 IC + g4_sonar_sched</B></TD></TR>
+                <TR><TD>F-L-F-R (40 ms/slot)</TD></TR>
+                </TABLE>>];
+        }
+
+        // Colonna 3: Task FreeRTOS di acquisizione & controllo
+        subgraph cluster_rtos {
+            label=<<b>&laquo;rtos&raquo; FreeRTOS V10.3.1 (7 Task Statici — Zero Heap — RM/DM)</b>>;
+            style="filled,rounded";
+            color="#0f766e";
+            fillcolor="#ccfbf1";
+            fontsize=9.5;
+
+            t_stop [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#b91c1c" BGCOLOR="#fecaca" STYLE="ROUNDED">
+                <TR><TD><B>task_stop</B> (prio 40)</TD></TR>
+                <TR><TD>Spor. T&ge;10 ms, D=2 ms</TD></TR>
+                </TABLE>>];
+
+            t_joy [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#0f766e" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD><B>task_joy_temp</B> (prio 35)</TD></TR>
+                <TR><TD>T = D = 10 ms</TD></TR>
+                </TABLE>>];
+
+            t_snr [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#0f766e" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD><B>task_sonar</B> (prio 20)</TD></TR>
+                <TR><TD>T = D = 40 ms</TD></TR>
+                </TABLE>>];
+
+            t_sup [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#ca8a04" BGCOLOR="#fef9c3" STYLE="ROUNDED">
+                <TR><TD><B>task_supervision</B> (prio 30, NORMAL)<BR/><B>task_degraded</B> (prio 30, DEGRADED)</TD></TR>
+                <TR><TD>Mutualmente esclusivi via EventGroup (T=D=20 ms)</TD></TR>
+                </TABLE>>];
+
+            t_tx [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#0f766e" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD><B>task_tx</B> (prio 25, catena)</TD></TR>
+                <TR><TD>T=D=20 ms (TaskNotify, prec_viol=0)</TD></TR>
+                </TABLE>>];
+
+            t_diag [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#0f766e" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD><B>task_diag</B> (prio 12)</TD></TR>
+                <TR><TD>T = D = 100 ms (LPUART1 CSV)</TD></TR>
+                </TABLE>>];
+        }
+
+        // Colonna 4: Logica Embedded Coder & Moduli Sicurezza
+        subgraph cluster_ec {
+            label=<<b>&laquo;component&raquo; Logica &amp; Driver Comunicazione</b>>;
+            style="filled,rounded";
+            color="#7c3aed";
+            fillcolor="#ede9fe";
+            fontsize=9.5;
+
+            mod_mode [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#7c3aed" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#f5f3ff"><FONT POINT-SIZE="8">&laquo;module&raquo;</FONT> <B>g4_mode + g4_timing (T10)</B></TD></TR>
+                <TR><TD>EventGroup + 3x Miss -&gt; STOP</TD></TR>
+                </TABLE>>];
+
+            ec_sup [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#7c3aed" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#f5f3ff"><FONT POINT-SIZE="8">&laquo;Embedded Coder&raquo;</FONT><BR/><B>g4_supervisor (T32)</B></TD></TR>
+                <TR><TD ALIGN="LEFT">Intero puro (0 float / 0 double)<BR ALIGN="LEFT"/>Stateflow grafico + PI encoder L=135 mm<BR ALIGN="LEFT"/>2664 B Flash / 112 B RAM (-Os)<BR ALIGN="LEFT"/></TD></TR>
+                </TABLE>>];
+
+            drv_can [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#2563eb" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#eff6ff"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT> <B>FDCAN1 (500 kbit/s)</B></TD></TR>
+                <TR><TD>g4_can (PR #20) + rover_msg</TD></TR>
+                </TABLE>>];
+
+            drv_uart [label=<
+                <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#7c3aed" BGCOLOR="white" STYLE="ROUNDED">
+                <TR><TD BGCOLOR="#f5f3ff"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT> <B>USART3 (115200 IT)</B></TD></TR>
+                <TR><TD>g4_uart_backup + g4_uart_link (T31)</TD></TR>
+                </TABLE>>];
+        }
+    }
+
+    // Colonna 5: Altri Nodi del Mini Rover
+    subgraph cluster_remote {
+        label=<<b>&laquo;network&raquo; Altri Nodi</b>>;
+        style="filled,rounded";
+        color="#475569";
+        fillcolor="#f1f5f9";
+        fontsize=10;
+
+        node_esp [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#db2777" BGCOLOR="#fce7f3" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#fbcfe8"><FONT POINT-SIZE="8">&laquo;device&raquo; P4</FONT><BR/><B>ESP32-S3</B></TD></TR>
+            <TR><TD>Arbitro, BLE 0x3A, Bridge UART G0</TD></TR>
+            </TABLE>>];
+
+        node_h7 [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#16a34a" BGCOLOR="#dcfce7" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#bbf7d0"><FONT POINT-SIZE="8">&laquo;device&raquo; P1</FONT><BR/><B>STM32H725</B></TD></TR>
+            <TR><TD>Supervisore 1, ToF 8x8, IMU, Bussola</TD></TR>
+            </TABLE>>];
+
+        node_pc [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#475569" BGCOLOR="#e2e8f0" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#cbd5e1"><FONT POINT-SIZE="8">&laquo;device&raquo; Debug</FONT><BR/><B>PC Host</B></TD></TR>
+            <TR><TD>Serial Tools (LPUART1 CSV)</TD></TR>
+            </TABLE>>];
+    }
+
+    // Flusso pulito sinistra -> destra
+    hw_estop  -> drv_exti [label="IRQ"];
+    hw_analog -> drv_adc  [label="4 ch ADC"];
+    hw_sonar  -> drv_tim  [label="Echo IC"];
+
+    drv_exti -> t_stop [label="NotifyFromISR"];
+    drv_adc  -> t_joy;
+    drv_tim  -> t_snr;
+
+    t_stop -> mod_mode [label="ESTOP"];
+    t_joy  -> t_sup    [label="temp/batt"];
+    t_snr  -> t_sup    [label="dist F/L/R"];
+    t_sup  -> ec_sup   [label="step()"];
+    t_sup  -> t_tx     [label="TaskNotify", color="#ca8a04", penwidth=1.4];
+
+    t_stop -> drv_can  [label="0x11 ESTOP_G4", color="#dc2626", penwidth=1.5];
+    t_tx   -> drv_can  [label="0x21, 0x38,\n0x39, 0x3B"];
+    t_tx   -> drv_uart [label="Copia backup"];
+    t_diag -> node_pc  [label="LPUART1 115200"];
+
+    drv_can  -> node_esp [dir=both, label="CAN 500k\n(0x3A, 0x40, 0x58)"];
+    drv_can  -> node_h7  [dir=both, label="CAN 500k\n(0x20, 0x30..33)"];
+    drv_uart -> node_h7  [dir=both, label="USART3 Backup\n(115200, 14 B)", style=dashed, color="#7c3aed"];
+}

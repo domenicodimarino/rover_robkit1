@@ -46,6 +46,7 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
     active_tasks.sort(key=lambda t: (-int(t["priority"]), int(t["task_id"])))
 
     utilization = sum(float(t["wcet_us"]) / float(t["period_us"]) for t in active_tasks)
+    utilization_d = sum(float(t["wcet_us"]) / float(t["deadline_us"]) for t in active_tasks)
     ll_bound = liu_layland_bound(len(active_tasks))
 
     results = []
@@ -106,8 +107,10 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
         "wcet_status": str(board["wcet_status"]),
         "mode": mode,
         "utilization": utilization,
+        "utilization_d": utilization_d,
         "ll_bound": ll_bound,
         "ll_pass": utilization <= ll_bound,
+        "ll_d_pass": utilization_d <= ll_bound,
         "all_schedulable": all_schedulable,
         "tasks": results,
     }
@@ -382,15 +385,17 @@ def render_markdown_report(
         "",
         "## 1. Riepilogo Globale delle 4 Board",
         "",
-        "| Board | MCU | Origine WCET | Modalita | Utilizzazione $U$ | Bound $U_{LL}$ | RTA | Esito |",
-        "|---|---|---|---|---:|---:|---|---|",
+        "| Board | MCU | Origine WCET | Modalita | $U_T = \\sum C_i/T_i$ | $U_D = \\sum C_i/D_i$ | Bound $U_{LL}$ | Test $U_D$ | RTA | Esito |",
+        "|---|---|---|---|---:|---:|---:|---|---|---|",
     ]
 
     for br in board_results:
+        ud_str = "PASS" if br["ll_d_pass"] else "CHECK"
         rta_str = "PASS" if br["all_schedulable"] else "FAIL"
         lines.append(
             f"| `{br['board_name']}` | {br['mcu']} | `{br['wcet_status']}` | `{br['mode']}` "
-            f"| {br['utilization'] * 100.0:.2f}% | {br['ll_bound'] * 100.0:.2f}% | {rta_str} | {rta_str} |"
+            f"| {br['utilization'] * 100.0:.2f}% | {br['utilization_d'] * 100.0:.2f}% "
+            f"| {br['ll_bound'] * 100.0:.2f}% | {ud_str} | {rta_str} | {rta_str} |"
         )
 
     lines.extend(["", "---", "", "## 2. Dettaglio Response Time Analysis (RTA) per Board", ""])
