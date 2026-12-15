@@ -143,4 +143,4 @@ Tutti i moduli operativi G4 sviluppati per l'integrazione finale sono stati comp
 | `g4_supervisor` (`T32`) | `task_supervision` / `task_degraded` (`20 ms`) | `997` / `667` | `2664 B` Flash / `112 B` RAM | Intero puro (`0 float/double`), nessun ciclo non limitato (esecuzione attesa `< 50 us` @ `170 MHz`) |
 | `g4_uart_link` + `g4_uart_backup` (`T31`) | `task_tx` (`20 ms`) | `422` | `1204 B` Flash / `271 B` RAM | TX asincrona `HAL_UART_Transmit_IT` (`0 ms` di blocco) + ring RX `128 B` limitato a `64 B/call` |
 
-I budget stub `T10` su `STM32G4` risultano quindi **ampiamente conservativi** rispetto al codice reale integrato: al completamento dell'integrazione finale su scheda (`T34` / `T14`), le misure `DWT->CYCCNT` reali confermeranno un'utilizzazione CPU ancora inferiore al `19.21%` gia certificato.
+I budget stub `T10` su `STM32G4` risultano quindi **ampiamente conservativi** rispetto al codice reale integrato: al completamento dell'integrazione finale su scheda (`T38` / `T14`), le misure `DWT->CYCCNT` reali confermeranno un'utilizzazione CPU ancora inferiore al `19.21%` gia certificato.
