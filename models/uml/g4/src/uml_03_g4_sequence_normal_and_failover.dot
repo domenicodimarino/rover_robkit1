@@ -53,7 +53,7 @@ digraph G4_Sequence_Failover {
         fillcolor="#f0fdf4";
 
         ok_tx [label="xTaskNotifyGive(task_tx) [prec_viol=0]\nTX FDCAN1: 0x21 CMD_G4, 0x38 SONAR,\n0x39 TEMP, 0x3B HEALTH\nTX USART3 IT: copia backup (1.22 ms, 0 ms blocco)", fillcolor="white", color="#16a34a"];
-        ok_esp [label="ESP32-S3 Arbitro (P4)\nConfronta 0x20 (H7) e 0x21 (G4)\nInoltra comando valido su UART 460800 -> G0", fillcolor="#dcfce7", color="#16a34a"];
+        ok_esp [label="ESP32-S3 Arbitro (P4)\nIn NORMAL inoltra 0x20 (H7) su UART 460800 -> G0\ne monitora 0x21 (G4) in standby caldo (seq+CRC)", fillcolor="#dcfce7", color="#16a34a"];
     }
 
     // Ramo B: H7 silente -> DEGRADED_L1

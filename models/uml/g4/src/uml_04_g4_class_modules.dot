@@ -20,9 +20,9 @@ digraph G4_Class_Modules {
     // Row 1: Protocollo comune
     c_rover_msg [label=<
         <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#475569" BGCOLOR="#f8fafc">
-        <TR><TD BGCOLOR="#e2e8f0"><FONT POINT-SIZE="8">&laquo;common&raquo;</FONT><BR/><B>rover_msg (firmware/common)</B></TD></TR>
-        <TR><TD ALIGN="LEFT">+ rover_msg_rx_ctx_t<BR ALIGN="LEFT"/>+ ROVER_WHEEL_BASE_MM = 135<BR ALIGN="LEFT"/>+ ROVER_V_MAX_MMS = 250<BR ALIGN="LEFT"/></TD></TR>
-        <TR><TD ALIGN="LEFT">+ rover_msg_tx_finalize(frame, ctx)<BR ALIGN="LEFT"/>+ rover_msg_rx_validate(frame, ctx)<BR ALIGN="LEFT"/>+ rover_msg_uart_encode(frame, out14)<BR ALIGN="LEFT"/>+ rover_msg_uart_decode_byte(st, b, out)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#e2e8f0"><FONT POINT-SIZE="8">&laquo;common&raquo;</FONT><BR/><B>rover_msg.h + rover_params.h</B></TD></TR>
+        <TR><TD ALIGN="LEFT">+ rover_seq_rx_t (rover_msg.h)<BR ALIGN="LEFT"/>+ ROVER_WHEEL_BASE_MM = 135 / _M = 0.135F (rover_params.h)<BR ALIGN="LEFT"/>+ ROVER_V_MAX_MMS = 250 / _MS = 0.25F (rover_params.h)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ rover_msg_tx_finalize(data, seq)<BR ALIGN="LEFT"/>+ rover_msg_rx_validate(data, rx_ctx)<BR ALIGN="LEFT"/>+ rover_uart_encode(frame, out14)<BR ALIGN="LEFT"/>+ rover_uart_parser_feed(parser, byte, out)<BR ALIGN="LEFT"/></TD></TR>
         </TABLE>>];
 
     // Row 2: Moduli P2 driver & logica pura
@@ -71,7 +71,7 @@ digraph G4_Class_Modules {
     c_can [label=<
         <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#db2777" BGCOLOR="#fdf2f8">
         <TR><TD BGCOLOR="#fbcfe8"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT><BR/><B>g4_can (PR #20)</B></TD></TR>
-        <TR><TD ALIGN="LEFT">+ g4_can_init()<BR ALIGN="LEFT"/>+ g4_can_send(frame)<BR ALIGN="LEFT"/>+ g4_can_poll_rx(frame)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_can_init()<BR ALIGN="LEFT"/>+ g4_can_send_frame(frame)<BR ALIGN="LEFT"/>+ g4_can_send_payload(id, data, dlc)<BR ALIGN="LEFT"/>+ g4_can_poll_rx(frame)<BR ALIGN="LEFT"/></TD></TR>
         <TR><TD BGCOLOR="#fce7f3"><FONT POINT-SIZE="8.5">FDCAN1 500 kbit/s (testato G4 &lt;-&gt; ESP32)</FONT></TD></TR>
         </TABLE>>];
 

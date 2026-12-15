@@ -4,6 +4,7 @@
 digraph G4_State_Machine {
     graph [
         rankdir=TB,
+        compound=true,
         splines=true,
         nodesep=0.70,
         ranksep=0.85,
@@ -68,12 +69,12 @@ digraph G4_State_Machine {
     start_node -> s_init;
 
     s_init -> s_oper  [label=" [2] init_done && !minor_fault ", color="#16a34a", penwidth=1.4];
-    s_init -> s_deg1  [label=" [3] init_timeout ||\n(init_done && minor_fault) ", color="#d97706", penwidth=1.3];
+    s_init -> s_deg1  [lhead=cluster_degraded, label=" [3] init_timeout ||\n(init_done && minor_fault) ", color="#d97706", penwidth=1.3];
     s_init -> s_fault [label=" [1] grave_fault ", color="#dc2626", penwidth=1.6];
 
-    s_oper -> s_deg1  [label=" [2] minor_fault\n(H7 persa >=100 ms,\ntemp >=45 C/3 s, batt <=25%/2 s) ", color="#d97706", penwidth=1.4];
-    s_deg1 -> s_oper  [label=" [2] deg_clear_ready (1 s) &&\n!h7_isolated && !minor_fault\n(isteresi: batt >=30%/2 s, temp <=40 C/3 s) ", color="#16a34a", style=dashed, penwidth=1.3];
+    s_oper -> s_deg1  [lhead=cluster_degraded, label=" [2] minor_fault\n(H7 persa >=100 ms,\ntemp >=45 C/3 s, batt <=25%/2 s) ", color="#d97706", penwidth=1.4];
+    s_deg1 -> s_oper  [ltail=cluster_degraded, label=" [2] deg_clear_ready (1 s) &&\n!h7_isolated && !minor_fault\n(isteresi: batt >=30%/2 s, temp <=40 C/3 s) ", color="#16a34a", style=dashed, penwidth=1.3];
 
     s_oper -> s_fault [label=" [1] grave_fault\n(incl. disaccordo H7 3x) ", color="#dc2626", penwidth=1.6];
-    s_deg2 -> s_fault [label=" [1] grave_fault\n(incl. rover cieco con H7 isolata) ", color="#dc2626", penwidth=1.6];
+    s_deg2 -> s_fault [ltail=cluster_degraded, label=" [1] grave_fault\n(da L1 o L2, incl. rover cieco) ", color="#dc2626", penwidth=1.6];
 }
