@@ -144,6 +144,16 @@ void bridge_arbiter_on_can_rx(bridge_arbiter_t *arb,
                               bridge_arbiter_action_t *out_action);
 
 /**
+ * @brief Aggiorna la liveness UART di STM32G0 (attivo in tutti i modi, incluso STOP).
+ * @param arb        Puntatore al contesto arbitro.
+ * @param g0_alive   Esito corrente di bridge_uart_is_g0_alive().
+ * @param out_action Struttura azioni in uscita (reset_uart_rx_seq su fronte di perdita G0).
+ */
+void bridge_arbiter_update_g0_liveness(bridge_arbiter_t *arb,
+                                       bool g0_alive,
+                                       bridge_arbiter_action_t *out_action);
+
+/**
  * @brief Esegue il controllo periodico (10 ms) di watchdog H7/G4 e liveness UART G0.
  * @param arb        Puntatore al contesto arbitro.
  * @param now_ms     Timestamp corrente in millisecondi.

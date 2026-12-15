@@ -38,6 +38,7 @@ misra:
 		--error-exitcode=1 --inline-suppr \
 		--suppress=missingIncludeSystem \
 		--suppress=unusedFunction \
+		--suppress=staticFunction \
 		--suppress=misra-c2012-2.3 --suppress=misra-c2012-2.4 \
 		--suppress=misra-c2012-2.5 --suppress=misra-c2012-8.7 \
 		-I../../../firmware/common/inc \

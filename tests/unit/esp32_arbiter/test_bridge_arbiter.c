@@ -588,6 +588,37 @@ static void test_build_status_frame_and_dbc_roundtrip(void)
                "test_status_0x58", "seq incrementato a 1 e flag bus-off non sticky se falso");
 }
 
+/* 13. Aggiornamento liveness G0 anche in stato STOP (nota review PR #22) */
+static void test_g0_liveness_in_stop_mode(void)
+{
+    bridge_arbiter_t arb;
+    bridge_arbiter_action_t act = {0};
+    bridge_arbiter_snapshot_t snap = {0};
+
+    bridge_arbiter_init(&arb);
+    (void)bridge_arbiter_start(&arb, 1000U);
+    bridge_arbiter_update_g0_liveness(&arb, true, &act);
+    bridge_arbiter_force_stop(&arb, BRIDGE_ARB_STOP_CAN_ESTOP_H7);
+
+    /* Perdita G0 mentre l'arbitro e in STOP -> flag G0_TIMEOUT e reset_uart_rx_seq */
+    bridge_arbiter_update_g0_liveness(&arb, false, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((snap.mode == BRIDGE_ARB_MODE_STOP) &&
+               act.reset_uart_rx_seq &&
+               ((snap.fault_flags & BRIDGE_ARB_FAULT_G0_TIMEOUT) != 0U) &&
+               (snap.stats.g0_timeout_events == 1U),
+               "test_g0_liveness_stop", "perdita G0 in STOP aggiorna G0_TIMEOUT e resetta seq");
+
+    /* Ripresa G0 mentre resta in STOP -> pulisce G0_TIMEOUT preservando STOP_ACTIVE */
+    bridge_arbiter_update_g0_liveness(&arb, true, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((snap.mode == BRIDGE_ARB_MODE_STOP) &&
+               (!act.reset_uart_rx_seq) &&
+               ((snap.fault_flags & BRIDGE_ARB_FAULT_G0_TIMEOUT) == 0U) &&
+               ((snap.fault_flags & BRIDGE_ARB_FAULT_STOP_ACTIVE) != 0U),
+               "test_g0_liveness_stop", "ripresa G0 in STOP pulisce G0_TIMEOUT restando in STOP");
+}
+
 int main(void)
 {
     test_init_and_null_safety();
@@ -602,6 +633,7 @@ int main(void)
     test_g0_uart_liveness_edge();
     test_tick_wraparound_rollover_safe();
     test_build_status_frame_and_dbc_roundtrip();
+    test_g0_liveness_in_stop_mode();
 
     printf("\nRisultato unit test esp32_arbiter: %u/%u PASS, %u FAIL\n",
            (unsigned int)(g_tests_run - g_tests_failed),

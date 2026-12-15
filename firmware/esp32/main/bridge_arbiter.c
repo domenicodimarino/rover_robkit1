@@ -377,10 +377,9 @@ void bridge_arbiter_on_can_rx(bridge_arbiter_t *arb,
     }
 }
 
-void bridge_arbiter_tick(bridge_arbiter_t *arb,
-                         uint32_t now_ms,
-                         bool g0_alive,
-                         bridge_arbiter_action_t *out_action)
+void bridge_arbiter_update_g0_liveness(bridge_arbiter_t *arb,
+                                       bool g0_alive,
+                                       bridge_arbiter_action_t *out_action)
 {
     bridge_arbiter_clear_action(out_action);
 
@@ -398,6 +397,17 @@ void bridge_arbiter_tick(bridge_arbiter_t *arb,
                 out_action->reset_uart_rx_seq = true;
             }
         }
+    }
+}
+
+void bridge_arbiter_tick(bridge_arbiter_t *arb,
+                         uint32_t now_ms,
+                         bool g0_alive,
+                         bridge_arbiter_action_t *out_action)
+{
+    bridge_arbiter_update_g0_liveness(arb, g0_alive, out_action);
+
+    if ((arb != NULL) && (out_action != NULL)) {
 
         if (arb->mode == BRIDGE_ARB_MODE_NORMAL) {
             uint32_t h7_age_ms = (uint32_t)(now_ms - arb->h7_last_hb_ms);
