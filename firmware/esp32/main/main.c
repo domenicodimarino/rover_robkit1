@@ -61,13 +61,30 @@ void app_main(void)
         ESP_LOGE(TAG, "Errore critico: impossibile avviare la suite loopback UART.");
         board_io_led_set_rgb(true, false, false);
     }
+#elif defined(CONFIG_BRIDGE_RTSA_SCENARIOS_TEST)
+    if ((!bridge_can_init(BRIDGE_CAN_MODE_NORMAL)) ||
+        (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
+        (!bridge_tasks_start()) ||
+        (!bridge_scenarios_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare la suite scenari RTSA.");
+        board_io_led_set_rgb(true, false, false);
+    }
+#elif defined(CONFIG_BRIDGE_ARBITER_BENCH_TEST)
+    if ((!bridge_can_init(BRIDGE_CAN_MODE_LOOPBACK)) ||
+        (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
+        (!bridge_tasks_start()) ||
+        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
+        (!bridge_arbiter_bench_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bench arbitro T32-esp.");
+        board_io_led_set_rgb(true, false, false);
+    }
 #else
     if ((!bridge_can_init(BRIDGE_CAN_MODE_NORMAL)) ||
         (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
         (!bridge_tasks_start()) ||
-        (!bridge_scenarios_start()) ||
+        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
         (!bridge_ble_gamepad_start())) {
-        ESP_LOGE(TAG, "Errore critico: impossibile avviare il task set FreeRTOS, TWAI, UART o Bluepad32.");
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bridge arbitro ESP32 o Bluepad32.");
         board_io_led_set_rgb(true, false, false);
     }
 #endif

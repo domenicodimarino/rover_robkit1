@@ -54,6 +54,7 @@ static bool s_has_logged = false;                   /**< True dopo il primo log 
 static bool s_pad_ready = false;                    /**< True quando il pad BLE e pronto. */
 static uint8_t s_can_tx_seq = 0U;                   /**< Sequence counter 0x3A aggiornato solo a TX CAN OK. */
 static btstack_timer_source_t s_gp_timer;           /**< Timer periodico BTstack a 20 ms. */
+static btstack_timer_source_t s_gp_tx_retry_timer;  /**< Timer one-shot retry TX 0x3A dopo pacing 4 ms. */
 
 /**
  * @brief Elabora lo stato corrente del pad e aggiorna lo snapshot condiviso.
@@ -93,24 +94,39 @@ static void ble_gp_process_and_publish(void)
 }
 
 /**
- * @brief Impacchetta e trasmette ESP32_JOYSTICK (0x3A) su bus CAN ogni 20 ms.
+ * @brief Impacchetta e trasmette ESP32_JOYSTICK (0x3A) su bus CAN.
+ * @return Esito della trasmissione CAN (BRIDGE_CAN_TX_OK o stato pacing/errore).
  * @note  Incrementa s_can_tx_seq solo quando bridge_can_send_frame() accetta il frame.
  */
-static void ble_gp_send_can_frame(void)
+static bridge_can_tx_status_t ble_gp_send_can_frame(void)
 {
     bridge_gamepad_cmd_t cmd = {0};
     rover_can_frame_t frame = {0};
+    bridge_can_tx_status_t tx_st = BRIDGE_CAN_TX_ERR_NULL;
     uint8_t next_seq = s_can_tx_seq;
 
     if (bridge_ble_gamepad_get_cmd(&cmd)) {
         frame.id = (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID;
         frame.dlc = ROVER_CAN_DLC;
         if (bridge_gamepad_pack_frame(&cmd, &next_seq, frame.data)) {
-            if (bridge_can_send_frame(&frame, bridge_timing_now_ms()) == BRIDGE_CAN_TX_OK) {
+            tx_st = bridge_can_send_frame(&frame, bridge_timing_now_ms());
+            if (tx_st == BRIDGE_CAN_TX_OK) {
                 s_can_tx_seq = next_seq;
             }
         }
     }
+
+    return tx_st;
+}
+
+/**
+ * @brief Timer one-shot BTstack per ritentare la TX di 0x3A dopo un rinvio da pacing 4 ms.
+ * @param ts Handle del timer BTstack.
+ */
+static void ble_gp_tx_retry_handler(btstack_timer_source_t *ts)
+{
+    (void)ts;
+    (void)ble_gp_send_can_frame();
 }
 
 /**
@@ -120,7 +136,11 @@ static void ble_gp_send_can_frame(void)
 static void ble_gp_timer_handler(btstack_timer_source_t *ts)
 {
     ble_gp_process_and_publish();
-    ble_gp_send_can_frame();
+    if (ble_gp_send_can_frame() == BRIDGE_CAN_TX_PACING_WAIT) {
+        (void)btstack_run_loop_remove_timer(&s_gp_tx_retry_timer);
+        btstack_run_loop_set_timer(&s_gp_tx_retry_timer, ROVER_CAN_PACING_MS);
+        btstack_run_loop_add_timer(&s_gp_tx_retry_timer);
+    }
     btstack_run_loop_set_timer(ts, ROVER_PERIOD_SUPERVISOR_MS);
     btstack_run_loop_add_timer(ts);
 }
@@ -139,6 +159,7 @@ static void gp_platform_on_init_complete(void)
     uni_bt_start_scanning_and_autoconnect_unsafe();
     uni_bt_allow_incoming_connections(true);
 
+    btstack_run_loop_set_timer_handler(&s_gp_tx_retry_timer, &ble_gp_tx_retry_handler);
     btstack_run_loop_set_timer_handler(&s_gp_timer, &ble_gp_timer_handler);
     btstack_run_loop_set_timer(&s_gp_timer, ROVER_PERIOD_SUPERVISOR_MS);
     btstack_run_loop_add_timer(&s_gp_timer);
