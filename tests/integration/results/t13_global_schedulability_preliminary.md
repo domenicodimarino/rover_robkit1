@@ -9,15 +9,15 @@
 
 ## 1. Riepilogo Globale delle 4 Board
 
-| Board | MCU | Origine WCET | Modalita | Utilizzazione $U$ | Bound $U_{LL}$ | RTA | Esito |
-|---|---|---|---|---:|---:|---|---|
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `NORMAL` | 21.20% | 72.86% | PASS | PASS |
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `DEGRADED` | 18.70% | 72.86% | PASS | PASS |
-| `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `NORMAL` | 13.58% | 73.48% | PASS | PASS |
-| `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `DEGRADED` | 11.92% | 73.48% | PASS | PASS |
-| `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `NORMAL` | 18.72% | 75.68% | PASS | PASS |
-| `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `DEGRADED` | 18.87% | 74.35% | PASS | PASS |
-| `STM32G0` | STM32G071 (Cortex-M0+ @ 64 MHz, soft-float) | `ESTIMATED` | `NORMAL` | 36.50% | 75.68% | PASS | PASS |
+| Board | MCU | Origine WCET | Modalita | $U_T = \sum C_i/T_i$ | $U_D = \sum C_i/D_i$ | Bound $U_{LL}$ | Test $U_D$ | RTA | Esito |
+|---|---|---|---|---:|---:|---:|---|---|---|
+| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `NORMAL` | 21.20% | 32.45% | 72.86% | PASS | PASS | PASS |
+| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `DEGRADED` | 18.70% | 29.95% | 72.86% | PASS | PASS | PASS |
+| `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `NORMAL` | 13.58% | 19.21% | 73.48% | PASS | PASS | PASS |
+| `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `DEGRADED` | 11.92% | 17.57% | 73.48% | PASS | PASS | PASS |
+| `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `NORMAL` | 18.72% | 30.84% | 75.68% | PASS | PASS | PASS |
+| `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `DEGRADED` | 18.87% | 30.99% | 74.35% | PASS | PASS | PASS |
+| `STM32G0` | STM32G071 (Cortex-M0+ @ 64 MHz, soft-float) | `ESTIMATED` | `NORMAL` | 36.50% | 44.50% | 75.68% | PASS | PASS | PASS |
 
 ---
 
