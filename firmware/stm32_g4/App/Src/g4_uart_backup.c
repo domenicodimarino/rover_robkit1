@@ -28,7 +28,6 @@ static volatile uint32_t s_rx_tail = 0U;
 static volatile uint32_t s_isr_ring_dropped = 0U;
 static volatile uint32_t s_isr_hw_errors = 0U;
 static uint8_t s_rx_irq_byte = 0U;
-static uint8_t s_tx_buf[ROVER_UART_FRAME_LEN];
 static volatile bool s_tx_busy = false;
 static bool s_uart_init = false;
 
@@ -76,7 +75,9 @@ void g4_uart_backup_on_tx_cplt(void)
 void g4_uart_backup_on_error(void)
 {
     s_isr_hw_errors++;
-    s_tx_busy = false;
+    if (huart3.gState == HAL_UART_STATE_READY) {
+        s_tx_busy = false;
+    }
     __HAL_UART_CLEAR_OREFLAG(&huart3);
     __HAL_UART_CLEAR_NEFLAG(&huart3);
     __HAL_UART_CLEAR_FEFLAG(&huart3);
@@ -109,12 +110,12 @@ bool g4_uart_backup_send_frame(const rover_can_frame_t *frame)
     bool started = false;
 
     if (s_uart_init && (frame != NULL)) {
-        rover_msg_status_t enc_st = ROVER_MSG_ERR_NULL;
+        static uint8_t s_tx_buf[ROVER_UART_FRAME_LEN];
         bool can_start = false;
         uint32_t pm = g4_uart_enter_crit();
 
         if (!s_tx_busy) {
-            enc_st = g4_uart_link_encode_tx(&s_uart_link, frame, s_tx_buf);
+            rover_msg_status_t enc_st = g4_uart_link_encode_tx(&s_uart_link, frame, s_tx_buf);
             if (enc_st == ROVER_MSG_OK) {
                 s_tx_busy = true;
                 can_start = true;
@@ -147,7 +148,6 @@ uint32_t g4_uart_backup_poll_rx(uint32_t now_ms, rover_can_frame_t *out_buf, uin
 
     if (s_uart_init) {
         bool output_bounded = (out_buf != NULL);
-        uint32_t processed = 0U;
         uint32_t pm = g4_uart_enter_crit();
 
         s_uart_link.stats.rx_ring_dropped += s_isr_ring_dropped;
@@ -157,44 +157,45 @@ uint32_t g4_uart_backup_poll_rx(uint32_t now_ms, rover_can_frame_t *out_buf, uin
         g4_uart_exit_crit(pm);
 
         if ((!output_bounded) || (max_out > 0U)) {
-            while (processed < G4_UART_POLL_MAX_BYTES) {
-                uint8_t byte_val = 0U;
-                bool has_byte = false;
+            uint32_t processed = 0U;
+            bool keep_polling = true;
 
+            while (keep_polling && (processed < G4_UART_POLL_MAX_BYTES)) {
                 if (output_bounded && (accepted >= max_out)) {
                     /* Lascia i byte residui nel ring buffer ISR per la chiamata successiva. */
-                    break;
-                }
-
-                pm = g4_uart_enter_crit();
-                if (s_rx_tail != s_rx_head) {
-                    uint32_t tail = s_rx_tail;
-                    byte_val = s_rx_ring[tail];
-                    s_rx_tail = (tail + 1U) & G4_UART_RING_MASK;
-                    has_byte = true;
-                }
-                g4_uart_exit_crit(pm);
-
-                if (!has_byte) {
-                    break;
-                }
-
-                {
-                    rover_can_frame_t rx_frame;
-                    g4_uart_rx_status_t st;
+                    keep_polling = false;
+                } else {
+                    uint8_t byte_val = 0U;
+                    bool has_byte = false;
 
                     pm = g4_uart_enter_crit();
-                    st = g4_uart_link_feed_byte(&s_uart_link, byte_val, now_ms, &rx_frame);
+                    if (s_rx_tail != s_rx_head) {
+                        uint32_t tail = s_rx_tail;
+                        byte_val = s_rx_ring[tail];
+                        s_rx_tail = (tail + 1U) & G4_UART_RING_MASK;
+                        has_byte = true;
+                    }
                     g4_uart_exit_crit(pm);
 
-                    if (st == G4_UART_RX_FRAME_OK) {
-                        if (output_bounded) {
-                            out_buf[accepted] = rx_frame;
+                    if (!has_byte) {
+                        keep_polling = false;
+                    } else {
+                        rover_can_frame_t rx_frame;
+                        g4_uart_rx_status_t st;
+
+                        pm = g4_uart_enter_crit();
+                        st = g4_uart_link_feed_byte(&s_uart_link, byte_val, now_ms, &rx_frame);
+                        g4_uart_exit_crit(pm);
+
+                        if (st == G4_UART_RX_FRAME_OK) {
+                            if (output_bounded) {
+                                out_buf[accepted] = rx_frame;
+                            }
+                            accepted++;
                         }
-                        accepted++;
+                        processed++;
                     }
                 }
-                processed++;
             }
         }
     }

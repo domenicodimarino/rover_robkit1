@@ -16,23 +16,35 @@ ifeq ($(UNAME_S),Darwin)
   endif
 endif
 
-SRCS := test_g4_uart_link.c \
-        ../../../firmware/stm32_g4/App/Src/g4_uart_link.c \
-        ../../../firmware/common/src/rover_msg.c \
-        ../../../firmware/common/cantools/rover.c
+SRCS_LINK := test_g4_uart_link.c \
+             ../../../firmware/stm32_g4/App/Src/g4_uart_link.c \
+             ../../../firmware/common/src/rover_msg.c \
+             ../../../firmware/common/cantools/rover.c
 
-TARGET := build/test_g4_uart_link
+SRCS_DRV  := test_g4_uart_backup.c \
+             ../../../firmware/stm32_g4/App/Src/g4_uart_backup.c \
+             ../../../firmware/stm32_g4/App/Src/g4_uart_link.c \
+             ../../../firmware/common/src/rover_msg.c \
+             ../../../firmware/common/cantools/rover.c
+
+TARGET_LINK := build/test_g4_uart_link
+TARGET_DRV  := build/test_g4_uart_backup
 
 .PHONY: all test misra clean
 
-all: $(TARGET)
+all: $(TARGET_LINK) $(TARGET_DRV)
 
-$(TARGET): $(SRCS)
+$(TARGET_LINK): $(SRCS_LINK)
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(SRCS) -o $(TARGET)
+	$(CC) $(CFLAGS) $(SRCS_LINK) -o $(TARGET_LINK)
 
-test: $(TARGET)
-	./$(TARGET)
+$(TARGET_DRV): $(SRCS_DRV) hal_stub/stm32g4xx_hal.h hal_stub/usart.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Ihal_stub $(SRCS_DRV) -o $(TARGET_DRV)
+
+test: $(TARGET_LINK) $(TARGET_DRV)
+	./$(TARGET_LINK)
+	./$(TARGET_DRV)
 
 misra:
 	$(CPPCHECK) --addon=misra --std=c99 --enable=all --check-level=exhaustive \
@@ -41,10 +53,13 @@ misra:
 		--suppress=unusedFunction --suppress=staticFunction \
 		--suppress=misra-c2012-2.3 --suppress=misra-c2012-2.4 \
 		--suppress=misra-c2012-2.5 --suppress=misra-c2012-8.7 \
+		--suppress=misra-c2012-21.1:hal_stub/stm32g4xx_hal.h \
 		-I../../../firmware/common/inc \
 		-I../../../firmware/common/cantools \
 		-I../../../firmware/stm32_g4/App/Inc \
-		../../../firmware/stm32_g4/App/Src/g4_uart_link.c
+		-Ihal_stub \
+		../../../firmware/stm32_g4/App/Src/g4_uart_link.c \
+		../../../firmware/stm32_g4/App/Src/g4_uart_backup.c
 
 clean:
 	rm -rf build
