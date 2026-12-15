@@ -34,4 +34,12 @@ bool bridge_scenarios_start(void);
 bool bridge_arbiter_bench_start(void);
 #endif
 
+#ifdef CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST
+/**
+ * @brief Avvia su Core 0 il task di validazione hardware degli hook T36 in loopback TWAI.
+ * @return true se il task e stato creato correttamente, false altrimenti.
+ */
+bool bridge_fault_inj_bench_start(void);
+#endif
+
 #endif /* BRIDGE_SCENARIOS_H */

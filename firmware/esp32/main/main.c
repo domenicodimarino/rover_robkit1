@@ -13,6 +13,7 @@
 #include "board_io.h"
 #include "board_pins.h"
 #include "bridge_can.h"
+#include "bridge_fault_runtime.h"
 #include "bridge_mode.h"
 #include "bridge_scenarios.h"
 #include "bridge_tasks.h"
@@ -32,6 +33,7 @@ void app_main(void)
     static const char *const TAG = "ESP32_BRIDGE";
 
     board_io_init();
+    bridge_fault_runtime_init();
     board_io_led_set_rgb(false, false, true);
 
     ESP_LOGI(TAG,
@@ -75,6 +77,15 @@ void app_main(void)
         (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
         (!bridge_arbiter_bench_start())) {
         ESP_LOGE(TAG, "Errore critico: impossibile avviare il bench arbitro T32-esp.");
+        board_io_led_set_rgb(true, false, false);
+    }
+#elif defined(CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST)
+    if ((!bridge_can_init(BRIDGE_CAN_MODE_LOOPBACK)) ||
+        (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
+        (!bridge_tasks_start()) ||
+        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
+        (!bridge_fault_inj_bench_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bench fault injection T36.");
         board_io_led_set_rgb(true, false, false);
     }
 #else

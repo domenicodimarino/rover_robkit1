@@ -33,4 +33,20 @@ menu "Mini Rover ESP32 Bridge"
             (failover 150 ms, isolamento permanente, dual timeout 200 ms,
             ripetizione ESTOP e WCRT sotto carico reale).
 
+    config BRIDGE_FAULT_INJECTION
+        bool "Abilita hook di fault injection T36 su CAN e UART"
+        default n
+        help
+            Abilita il modulo T36 (bridge_fault_inj + bridge_fault_runtime) per
+            iniettare drop e corruzioni CRC/seq su CAN RX/TX e UART TX/RX.
+            Quando disabilitato non introduce alcun overhead sui task RT.
+
+    config BRIDGE_FAULT_INJ_BENCH_TEST
+        bool "Esegui bench hardware fault injection T36 (TWAI loopback + UART TX)"
+        depends on BRIDGE_FAULT_INJECTION && !BRIDGE_CAN_LOOPBACK_TEST && !BRIDGE_UART_LOOPBACK_TEST && !BRIDGE_RTSA_SCENARIOS_TEST && !BRIDGE_ARBITER_BENCH_TEST
+        default n
+        help
+            Abilita su Core 0 il bench di verifica hardware degli hook T36
+            (corruzione CRC/seq, failover H7->G4, drop UART TX e dual timeout).
+
 endmenu

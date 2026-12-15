@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "board_pins.h"
+#include "bridge_fault_runtime.h"
 #include "bridge_timing.h"
 #include "esp_attr.h"
 #include "esp_err.h"
@@ -214,27 +215,35 @@ bridge_can_tx_status_t bridge_can_send_frame(const rover_can_frame_t *frame,
             }
 
             if (status == BRIDGE_CAN_TX_OK) {
-                uint8_t slot = s_tx_pool_idx;
-                uint32_t next_slot = ((uint32_t)slot + 1U) % BRIDGE_CAN_TX_POOL_SLOTS;
-                twai_frame_t twai_f = {0};
-                esp_err_t tx_err = ESP_FAIL;
+                rover_can_frame_t tx_frame = *frame;
+                bridge_fi_outcome_t fi_out =
+                    bridge_fault_runtime_apply_can_frame(BRIDGE_FI_POINT_CAN_TX,
+                                                         &tx_frame,
+                                                         now_ms);
 
-                s_tx_pool_idx = (uint8_t)next_slot;
-                (void)memcpy(s_tx_pool[slot], frame->data, ROVER_CAN_DLC);
+                if (fi_out != BRIDGE_FI_OUTCOME_DROPPED) {
+                    uint8_t slot = s_tx_pool_idx;
+                    uint32_t next_slot = ((uint32_t)slot + 1U) % BRIDGE_CAN_TX_POOL_SLOTS;
+                    twai_frame_t twai_f = {0};
+                    esp_err_t tx_err = ESP_FAIL;
 
-                twai_f.header.id = frame->id;
-                twai_f.header.dlc = ROVER_CAN_DLC;
-                twai_f.buffer = s_tx_pool[slot];
-                twai_f.buffer_len = ROVER_CAN_DLC;
+                    s_tx_pool_idx = (uint8_t)next_slot;
+                    (void)memcpy(s_tx_pool[slot], tx_frame.data, ROVER_CAN_DLC);
 
-                tx_err = twai_node_transmit(s_twai_node, &twai_f, 0);
-                if (tx_err == ESP_OK) {
-                    if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
-                        bridge_can_link_record_tx(&s_link, now_ms);
-                        (void)xSemaphoreGive(s_link_mutex);
+                    twai_f.header.id = tx_frame.id;
+                    twai_f.header.dlc = ROVER_CAN_DLC;
+                    twai_f.buffer = s_tx_pool[slot];
+                    twai_f.buffer_len = ROVER_CAN_DLC;
+
+                    tx_err = twai_node_transmit(s_twai_node, &twai_f, 0);
+                    if (tx_err == ESP_OK) {
+                        if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
+                            bridge_can_link_record_tx(&s_link, now_ms);
+                            (void)xSemaphoreGive(s_link_mutex);
+                        }
+                    } else {
+                        status = BRIDGE_CAN_TX_PACING_WAIT;
                     }
-                } else {
-                    status = BRIDGE_CAN_TX_PACING_WAIT;
                 }
             }
 
@@ -320,14 +329,21 @@ uint32_t bridge_can_poll_rx(uint32_t now_ms)
                 rover_can_frame_t raw_frame = {0};
 
                 if (xQueueReceive(s_raw_rx_queue, &raw_frame, 0U) == pdTRUE) {
-                    bridge_can_rx_status_t st =
-                        bridge_can_link_process_rx(&s_link, &raw_frame, now_ms);
+                    bridge_fi_outcome_t fi_out =
+                        bridge_fault_runtime_apply_can_frame(BRIDGE_FI_POINT_CAN_RX,
+                                                             &raw_frame,
+                                                             now_ms);
 
-                    if (st == BRIDGE_CAN_RX_OK) {
-                        if (xQueueSend(s_valid_rx_queue, &raw_frame, 0U) == pdTRUE) {
-                            accepted++;
-                        } else {
-                            s_link.stats.rx_queue_dropped++;
+                    if (fi_out != BRIDGE_FI_OUTCOME_DROPPED) {
+                        bridge_can_rx_status_t st =
+                            bridge_can_link_process_rx(&s_link, &raw_frame, now_ms);
+
+                        if (st == BRIDGE_CAN_RX_OK) {
+                            if (xQueueSend(s_valid_rx_queue, &raw_frame, 0U) == pdTRUE) {
+                                accepted++;
+                            } else {
+                                s_link.stats.rx_queue_dropped++;
+                            }
                         }
                     }
                     processed++;
