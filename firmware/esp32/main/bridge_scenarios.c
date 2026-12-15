@@ -21,6 +21,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#ifdef CONFIG_BRIDGE_ARBITER_BENCH_TEST
+#include "bridge_arbiter.h"
+#include "bridge_can.h"
+#include "bridge_uart.h"
+#include "rover.h"
+#include "rover_msg.h"
+#include "rover_params.h"
+#endif
+
 /** @brief Durata scenario 1 (funzionamento nominale) [ms]. */
 #define BRIDGE_SCENARIO_NORMAL_MS         (3000U)
 /** @brief Durata scenario 2 (failover H7 -> G4) [ms]. */
@@ -168,3 +177,207 @@ bool bridge_scenarios_start(void)
 
     return (handle_monitor != NULL);
 }
+
+#ifdef CONFIG_BRIDGE_ARBITER_BENCH_TEST
+/**
+ * @brief Invia un frame su TWAI loopback ritentando se in finestra pacing 4 ms.
+ * @param frame Frame CAN sorgente gia finalizzato.
+ * @return true se accettato dal driver CAN entro 20 ms, false altrimenti.
+ */
+static bool bench_send_can_wait(const rover_can_frame_t *frame)
+{
+    bool sent = false;
+    uint32_t retries = 0U;
+
+    while ((!sent) && (retries < 20U)) {
+        if (bridge_can_send_frame(frame, bridge_timing_now_ms()) == BRIDGE_CAN_TX_OK) {
+            sent = true;
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(1U));
+            retries++;
+        }
+    }
+
+    return sent;
+}
+
+/**
+ * @brief Prepara un frame CMD_H7 (0x20) o CMD_G4 (0x21) finalizzato con seq e CRC-8.
+ * @param is_h7 true per 0x20 CMD_H7, false per 0x21 CMD_G4.
+ * @param v_mms Velocita lineare [mm/s].
+ * @param seq   Contatore sequenza sorgente.
+ * @param out   Frame CAN di destinazione.
+ */
+static void bench_pack_cmd(bool is_h7, int16_t v_mms, uint8_t *seq, rover_can_frame_t *out)
+{
+    if ((seq != NULL) && (out != NULL)) {
+        out->dlc = ROVER_CAN_DLC;
+        if (is_h7) {
+            struct rover_cmd_h7_t m = {0};
+            m.v_cmd_mms = v_mms;
+            m.omega_cmd_mrads = (int16_t)0;
+            m.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
+            m.op_mode = (uint8_t)ROVER_MODE_NORMAL;
+            m.fsm_state = 1U;
+            out->id = (uint16_t)ROVER_CMD_H7_FRAME_ID;
+            (void)rover_cmd_h7_pack(out->data, &m, ROVER_CAN_DLC);
+        } else {
+            struct rover_cmd_g4_t m = {0};
+            m.v_cmd_mms = v_mms;
+            m.omega_cmd_mrads = (int16_t)0;
+            m.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
+            m.op_mode = (uint8_t)ROVER_MODE_DEGRADED_L1;
+            m.fsm_state = 2U;
+            out->id = (uint16_t)ROVER_CMD_G4_FRAME_ID;
+            (void)rover_cmd_g4_pack(out->data, &m, ROVER_CAN_DLC);
+        }
+        (void)rover_msg_tx_finalize(out->data, seq);
+    }
+}
+
+/**
+ * @brief Task bench su Core 0 per validare l'arbitro reale su ESP32-S3 in TWAI loopback.
+ * @param arg Parametro FreeRTOS inutilizzato.
+ */
+static void task_arbiter_bench_fn(void *arg)
+{
+    static const char *const TAG = "ARB_BENCH";
+    uint8_t seq_h7 = 0U;
+    uint8_t seq_g4 = 0U;
+    bridge_arbiter_snapshot_t snap = {0};
+    bridge_can_stats_t can_st = {0};
+    bridge_uart_stats_t uart_st = {0};
+    bool all_ok = true;
+
+    (void)arg;
+
+    ESP_LOGI(TAG, "Avvio bench arbitro T32-esp (TWAI loopback reale + UART TX)");
+
+    /* Fase 1: 1000 ms in NORMAL con CMD_H7 (0x20) e CMD_G4 (0x21) */
+    for (uint32_t i = 0U; i < 50U; i++) {
+        rover_can_frame_t fh7 = {0};
+        rover_can_frame_t fg4 = {0};
+        bench_pack_cmd(true, (int16_t)150, &seq_h7, &fh7);
+        bench_pack_cmd(false, (int16_t)100, &seq_g4, &fg4);
+        (void)bench_send_can_wait(&fh7);
+        vTaskDelay(pdMS_TO_TICKS(5U));
+        (void)bench_send_can_wait(&fg4);
+        vTaskDelay(pdMS_TO_TICKS(15U));
+    }
+
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    (void)bridge_uart_get_stats(&uart_st);
+    (void)bridge_can_get_stats(&can_st);
+    if ((snap.mode != BRIDGE_ARB_MODE_NORMAL) ||
+        (snap.active_master != ROVER_MASTER_H7) ||
+        (snap.stats.fwd_h7_cmds < 40U) ||
+        (snap.stats.fwd_g4_cmds != 0U) ||
+        (snap.stats.rx_standby_g4_cmds < 40U) ||
+        (uart_st.tx_frames != snap.stats.fwd_h7_cmds)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[1/4] NORMAL: mode=%d master=%d fwd_h7=%" PRIu32 " fwd_g4=%" PRIu32 " g4_stby=%" PRIu32 " uart_tx=%" PRIu32,
+             (int)snap.mode, (int)snap.active_master,
+             snap.stats.fwd_h7_cmds, snap.stats.fwd_g4_cmds,
+             snap.stats.rx_standby_g4_cmds, uart_st.tx_frames);
+
+    /* Fase 2: Stop H7 -> failover G4 (target 150 +/- 10 ms), poi reclaim H7 ignorato */
+    uint32_t t_h7_stop = snap.h7_last_hb_ms;
+    uint32_t failover_ms = 0U;
+    bool failover_seen = false;
+    for (uint32_t i = 0U; i < 300U; i++) {
+        if ((i % 10U) == 0U) {
+            rover_can_frame_t fg4 = {0};
+            bench_pack_cmd(false, (int16_t)110, &seq_g4, &fg4);
+            (void)bench_send_can_wait(&fg4);
+        }
+        vTaskDelay(pdMS_TO_TICKS(2U));
+        if (!failover_seen) {
+            (void)bridge_tasks_get_arbiter_snapshot(&snap);
+            if (snap.mode == BRIDGE_ARB_MODE_DEGRADED) {
+                failover_ms = bridge_timing_now_ms() - t_h7_stop;
+                failover_seen = true;
+            }
+        }
+    }
+
+    /* Invia CMD_H7 con seq valida successiva -> deve restare isolata nell'arbitro */
+    rover_can_frame_t fh7_reclaim = {0};
+    bench_pack_cmd(true, (int16_t)200, &seq_h7, &fh7_reclaim);
+    (void)bench_send_can_wait(&fh7_reclaim);
+    vTaskDelay(pdMS_TO_TICKS(40U));
+
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    if ((!failover_seen) ||
+        (failover_ms < 140U) ||
+        (failover_ms > 165U) ||
+        (snap.active_master != ROVER_MASTER_G4) ||
+        ((snap.isolated_mask & ROVER_ISOLATED_H7_BIT) == 0U) ||
+        (snap.stats.fwd_g4_cmds == 0U) ||
+        (snap.stats.rx_ignored_isolated == 0U)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[2/4] FAILOVER: lat=%" PRIu32 " ms master=%d iso=0x%02X fwd_g4=%" PRIu32 " ign_iso=%" PRIu32,
+             failover_ms, (int)snap.active_master, (unsigned int)snap.isolated_mask,
+             snap.stats.fwd_g4_cmds, snap.stats.rx_ignored_isolated);
+
+    /* Fase 3: Stop anche G4 -> STOP a 200 ms + ripetizione ESTOP_ESP32 ogni 50 ms */
+    rover_can_frame_t fg4_last = {0};
+    bench_pack_cmd(false, (int16_t)110, &seq_g4, &fg4_last);
+    (void)bench_send_can_wait(&fg4_last);
+    vTaskDelay(pdMS_TO_TICKS(15U));
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+
+    uint32_t t_g4_stop = snap.g4_last_hb_ms;
+    uint32_t dual_ms = 0U;
+    bool stop_seen = false;
+    for (uint32_t i = 0U; i < 175U; i++) {
+        vTaskDelay(pdMS_TO_TICKS(2U));
+        (void)bridge_tasks_get_arbiter_snapshot(&snap);
+        if ((!stop_seen) && (snap.mode == BRIDGE_ARB_MODE_STOP)) {
+            dual_ms = bridge_timing_now_ms() - t_g4_stop;
+            stop_seen = true;
+            break;
+        }
+    }
+
+    (void)bridge_uart_get_stats(&uart_st);
+    uint32_t uart_tx_before_repeat = uart_st.tx_frames;
+    vTaskDelay(pdMS_TO_TICKS(300U));
+    (void)bridge_uart_get_stats(&uart_st);
+    uint32_t uart_repeat_delta = uart_st.tx_frames - uart_tx_before_repeat;
+
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    if ((!stop_seen) ||
+        (dual_ms < 190U) ||
+        (dual_ms > 220U) ||
+        (snap.stop_reason != BRIDGE_ARB_STOP_DUAL_TIMEOUT) ||
+        (uart_repeat_delta < 4U)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[3/4] DUAL STOP: lat=%" PRIu32 " ms reason=%s repeat_uart_300ms=%" PRIu32,
+             dual_ms, bridge_arbiter_stop_reason_to_str(snap.stop_reason), uart_repeat_delta);
+
+    /* Fase 4: Report temporale finale (WCET/WCRT e 0 deadline miss) */
+    (void)bridge_can_get_stats(&can_st);
+    ESP_LOGI(TAG, "[4/4] STATS CAN: tx=%" PRIu32 " rx_ok=%" PRIu32 " drops=%" PRIu32 " | BENCH=%s",
+             can_st.tx_frames, can_st.rx_frames_ok, can_st.rx_queue_dropped,
+             all_ok ? "PASS" : "FAIL");
+    bridge_timing_print_report("BENCH ARBITRO REALE T32-ESP");
+
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(BRIDGE_MONITOR_IDLE_MS));
+    }
+}
+
+bool bridge_arbiter_bench_start(void)
+{
+    static StackType_t s_stack_bench[BRIDGE_STACK_MONITOR_BYTES];
+    static StaticTask_t s_tcb_bench;
+    TaskHandle_t handle_bench = xTaskCreateStaticPinnedToCore(
+        task_arbiter_bench_fn, "arbiter_bench", BRIDGE_STACK_MONITOR_BYTES, NULL,
+        BRIDGE_PRIO_MONITOR, s_stack_bench, &s_tcb_bench, BRIDGE_CORE_MONITOR);
+
+    return (handle_bench != NULL);
+}
+#endif

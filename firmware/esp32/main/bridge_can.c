@@ -30,21 +30,21 @@
 #include "bridge_scenarios.h"
 #endif
 
-static twai_node_handle_t s_twai_node = NULL;
-static SemaphoreHandle_t s_tx_mutex = NULL;
-static SemaphoreHandle_t s_link_mutex = NULL;
-static QueueHandle_t s_raw_rx_queue = NULL;
-static QueueHandle_t s_valid_rx_queue = NULL;
-static bridge_can_link_t s_link;
-static uint8_t s_tx_pool[BRIDGE_CAN_TX_POOL_SLOTS][ROVER_CAN_DLC];
-static uint8_t s_tx_pool_idx = 0U;
-static uint8_t s_estop_tx_seq = 0U;
-static bool s_initialized = false;
+static twai_node_handle_t s_twai_node = NULL;     /**< Handle del controller TWAI ESP-IDF. */
+static SemaphoreHandle_t s_tx_mutex = NULL;       /**< Mutex per serializzazione TX CAN e pacing. */
+static SemaphoreHandle_t s_link_mutex = NULL;     /**< Mutex a protezione del contesto bridge_can_link. */
+static QueueHandle_t s_raw_rx_queue = NULL;       /**< Coda statica RX grezza riempita dalla ISR TWAI. */
+static QueueHandle_t s_valid_rx_queue = NULL;     /**< Coda statica RX validata (CRC-8 e seq OK). */
+static bridge_can_link_t s_link;                  /**< Stato puro del link CAN (filtro, pacing, seq). */
+static uint8_t s_tx_pool[BRIDGE_CAN_TX_POOL_SLOTS][ROVER_CAN_DLC]; /**< Pool statico payload TX TWAI. */
+static uint8_t s_tx_pool_idx = 0U;                /**< Indice circolare corrente nel pool TX. */
+static uint8_t s_estop_tx_seq = 0U;               /**< Contatore seq per TX ESTOP_ESP32 (0x12). */
+static bool s_initialized = false;                /**< Flag di avvenuta inizializzazione del driver. */
 
-static portMUX_TYPE s_isr_mux = portMUX_INITIALIZER_UNLOCKED;
-static uint32_t s_isr_rx_dropped = 0U;
-static uint32_t s_isr_bus_off_count = 0U;
-static bool s_bus_off_pending = false;
+static portMUX_TYPE s_isr_mux = portMUX_INITIALIZER_UNLOCKED; /**< Spinlock per statistiche condivise con ISR. */
+static uint32_t s_isr_rx_dropped = 0U;            /**< Frame persi in ISR per coda RX grezza piena. */
+static uint32_t s_isr_bus_off_count = 0U;         /**< Contatore eventi bus-off rilevati in ISR. */
+static bool s_bus_off_pending = false;            /**< Flag pendente di richiesta recovery bus-off. */
 
 /**
  * @brief Callback ISR TWAI su ricezione frame CAN completata.
@@ -68,7 +68,8 @@ static bool IRAM_ATTR bridge_can_rx_isr_cb(twai_node_handle_t handle,
     rx_frame.buffer_len = ROVER_CAN_DLC;
 
     if (twai_node_receive_from_isr(handle, &rx_frame) == ESP_OK) {
-        if (s_raw_rx_queue != NULL) {
+        if ((rx_frame.header.ide == 0U) && (rx_frame.header.rtr == 0U) &&
+            (s_raw_rx_queue != NULL)) {
             rover_can_frame_t msg = {0};
             uint8_t dlc_u8 = (uint8_t)rx_frame.header.dlc;
             uint8_t copy_len = (dlc_u8 <= ROVER_CAN_DLC) ? dlc_u8 : ROVER_CAN_DLC;
@@ -204,18 +205,19 @@ bridge_can_tx_status_t bridge_can_send_frame(const rover_can_frame_t *frame,
 
     if (s_initialized && (frame != NULL) && (s_twai_node != NULL) &&
         (s_link_mutex != NULL) && (s_tx_mutex != NULL)) {
-        if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
-            status = bridge_can_link_prepare_tx(&s_link, frame, now_ms);
-            (void)xSemaphoreGive(s_link_mutex);
-        }
+        status = BRIDGE_CAN_TX_PACING_WAIT;
 
-        if (status == BRIDGE_CAN_TX_OK) {
-            esp_err_t tx_err = ESP_FAIL;
+        if (xSemaphoreTake(s_tx_mutex, pdMS_TO_TICKS(BRIDGE_CAN_TX_MUTEX_TIMEOUT_MS)) == pdTRUE) {
+            if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
+                status = bridge_can_link_prepare_tx(&s_link, frame, now_ms);
+                (void)xSemaphoreGive(s_link_mutex);
+            }
 
-            if (xSemaphoreTake(s_tx_mutex, pdMS_TO_TICKS(BRIDGE_CAN_TX_MUTEX_TIMEOUT_MS)) == pdTRUE) {
+            if (status == BRIDGE_CAN_TX_OK) {
                 uint8_t slot = s_tx_pool_idx;
                 uint32_t next_slot = ((uint32_t)slot + 1U) % BRIDGE_CAN_TX_POOL_SLOTS;
                 twai_frame_t twai_f = {0};
+                esp_err_t tx_err = ESP_FAIL;
 
                 s_tx_pool_idx = (uint8_t)next_slot;
                 (void)memcpy(s_tx_pool[slot], frame->data, ROVER_CAN_DLC);
@@ -226,17 +228,17 @@ bridge_can_tx_status_t bridge_can_send_frame(const rover_can_frame_t *frame,
                 twai_f.buffer_len = ROVER_CAN_DLC;
 
                 tx_err = twai_node_transmit(s_twai_node, &twai_f, 0);
-                (void)xSemaphoreGive(s_tx_mutex);
+                if (tx_err == ESP_OK) {
+                    if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
+                        bridge_can_link_record_tx(&s_link, now_ms);
+                        (void)xSemaphoreGive(s_link_mutex);
+                    }
+                } else {
+                    status = BRIDGE_CAN_TX_PACING_WAIT;
+                }
             }
 
-            if (tx_err == ESP_OK) {
-                if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
-                    bridge_can_link_record_tx(&s_link, now_ms);
-                    (void)xSemaphoreGive(s_link_mutex);
-                }
-            } else {
-                status = BRIDGE_CAN_TX_PACING_WAIT;
-            }
+            (void)xSemaphoreGive(s_tx_mutex);
         }
     }
 
