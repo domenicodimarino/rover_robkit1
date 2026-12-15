@@ -108,10 +108,22 @@ class TestGlobalSchedulability(unittest.TestCase):
             self.assertEqual(joy_task["wcet_us"], 620.0)
             self.assertEqual(joy_task["measured_wcrt_us"], 640.0)
 
+    def test_course_utilization_bound_ud_passes_all_boards(self) -> None:
+        """Verifica il test sufficiente del corso U_D = sum(C_i / D_i) <= U_LL(n) su tutte le board."""
+        for board in self.model["boards"]:
+            for mode in board["modes"]:
+                res = compute_board_rta(board, mode)
+                self.assertGreaterEqual(res["utilization_d"], res["utilization"])
+                self.assertTrue(
+                    res["ll_d_pass"],
+                    msg=f"{board['name']} ({mode}): U_D={res['utilization_d']:.4f} > U_LL={res['ll_bound']:.4f}",
+                )
+
     def test_full_system_analysis_passes_and_under_250ms(self) -> None:
         all_ok, report = run_analysis(self.model_path)
         self.assertTrue(all_ok)
         self.assertIn("Analisi Preliminare di Schedulabilita Globale RTSA", report)
+        self.assertIn("U_D", report)
         self.assertIn("STM32G4", report)
         self.assertIn("ESP32", report)
         self.assertIn("STM32H7", report)
