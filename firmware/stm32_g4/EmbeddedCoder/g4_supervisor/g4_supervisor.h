@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 23:57:33 2026
+ * C/C++ source code generated on : Tue Dec 15 16:16:14 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -48,11 +48,9 @@ typedef struct {
   uint16_t temp_crit_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t batt_warn_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t batt_clr_cnt;               /* '<Root>/g4_fault_classifier' */
-  uint16_t batt_crit_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t h7_mon_cnt;                 /* '<Root>/g4_fault_classifier' */
   uint16_t esp_mon_cnt;                /* '<Root>/g4_fault_classifier' */
   uint16_t deg_clear_cnt;              /* '<Root>/g4_fault_classifier' */
-  uint8_t h7_disagree_delay_DSTATE;    /* '<Root>/h7_disagree_delay' */
   int8_t avoid_dir;                    /* '<Root>/g4_motion_controller' */
   int8_t mov_steer_dir;                /* '<Root>/g4_motion_controller' */
   uint8_t drv_mode;                    /* '<Root>/g4_motion_controller' */
@@ -63,7 +61,6 @@ typedef struct {
   uint8_t dis_cnt;                     /* '<Root>/g4_motion_controller' */
   uint8_t is_active_c3_g4_supervisor;  /* '<Root>/g4_mode_chart' */
   uint8_t is_c3_g4_supervisor;         /* '<Root>/g4_mode_chart' */
-  uint8_t is_DEGRADED;                 /* '<Root>/g4_mode_chart' */
   uint8_t temp_high_latch;             /* '<Root>/g4_fault_classifier' */
   uint8_t batt_low_latch;              /* '<Root>/g4_fault_classifier' */
   uint8_t h7_mon_state;                /* '<Root>/g4_fault_classifier' */

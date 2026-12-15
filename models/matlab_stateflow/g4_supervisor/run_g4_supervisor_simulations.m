@@ -229,15 +229,16 @@ function results = run_g4_supervisor_simulations()
     in7b.h7_cmd_v_mms(:) = int16(250);
     in7b.sensor_fault_mask(30:80) = uint16(32); % bit5 = enc_L
     in7b.h7_cmd_v_mms(30:129) = int16(100);
-    in7b.h7_mode(30:129) = uint8(3);
+    in7b.h7_mode(30:129) = uint8(2); % H7Mode::DEGRADED = 2 (omogeneo a fsm_state)
     out7b = run_one_sim(model_name, in7b, ts);
 
-    assert(out7b.fsm_state(50) == 2 && out7b.op_mode(50) == 3 && out7b.v_cmd_mms(50) == 100, 'S7b: encoder fault -> DEGRADED_L2 100 mm/s');
+    assert(out7b.fsm_state(50) == 2 && out7b.op_mode(50) == 3 && out7b.v_cmd_mms(50) == 100 && out7b.h7_disagree_cnt(50) == 0, ...
+        'S7b: encoder fault -> DEGRADED_L2 100 mm/s, h7_mode=2 omogeneo a fsm_state=2 (0 disaccordo)');
     assert(out7b.fsm_state(150) == 1 && out7b.op_mode(150) == 1 && out7b.v_cmd_mms(150) == 250, 'S7b: recupero OPERATIONAL dopo 1 s');
     fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 isolata permanente) + DEGRADED_L2 (encoder 100 mm/s + recupero 1 s)\n');
 
     % -------------------------------------------------------------------------
-    % SCENARIO 8: FAULT_STOP (Temp 55 C / 5 s, Batt 10% / 2 s, H7 disagree 3x, E-Stop HW)
+    % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10% immediato, E-Stop HW) + Consenso diagnostico H7<->G4
     % -------------------------------------------------------------------------
     % 8a: Temperatura 56.0 C (560) -> DEGRADED a 3 s (150), FAULT_STOP a 5 s (250)
     N8a = 320; % 6.4 s
@@ -251,24 +252,34 @@ function results = run_g4_supervisor_simulations()
     assert(out8a.fsm_state(275) == 3 && out8a.estop_req(275) == 1 && out8a.fault_code(275) == 4, 'S8a: temp >= 55 C per 5 s -> FAULT_STOP');
     assert(out8a.fsm_state(315) == 3 && out8a.estop_req(315) == 1, 'S8a: FAULT_STOP e terminale');
 
-    % 8b: Batteria 8% per 2 s (100 cicli) -> FAULT_STOP
-    N8b = 150;
+    % 8b: Batteria 8% (<= 10%) -> FAULT_STOP immediato senza ritardo (Spec. Sez. 4.10) e terminale
+    N8b = 60;
     in8b = make_default_inputs(N8b, ts);
-    in8b.batt_pct(15:130) = uint8(8);
+    in8b.batt_pct(15:30) = uint8(8);
     out8b = run_one_sim(model_name, in8b, ts);
-    assert(out8b.fsm_state(120) == 3 && out8b.estop_req(120) == 1 && out8b.fault_code(120) == 3, 'S8b: batt <= 10%% per 2 s -> FAULT_STOP');
+    assert(out8b.fsm_state(15) == 3 && out8b.estop_req(15) == 1 && out8b.fault_code(15) == 3, ...
+        'S8b: batt <= 10%% -> FAULT_STOP immediato');
+    assert(out8b.fsm_state(50) == 3 && out8b.estop_req(50) == 1, 'S8b: FAULT_STOP terminale anche se batt risale');
 
-    % 8c: Disaccordo H7 <-> G4 per 3 cicli consecutivi -> H7 isolata + FAULT_STOP
+    % 8c: Consenso H7 <-> G4 (Spec. Sez. 4.5): finche H7 e vivo vince H7;
+    %     disaccordo su velocita o su h7_mode (~= fsm_state) SOLO contato/loggato, NO FAULT_STOP, NO isolamento H7
     N8c = 60;
     in8c = make_default_inputs(N8c, ts);
     in8c.joy_y(:)        = int16(1000);
     in8c.h7_cmd_v_mms(:) = int16(250);
-    % k=25..35: H7 propone 0 mm/s mentre G4 calcola 250 mm/s (|dv|=250 > 30)
-    in8c.h7_cmd_v_mms(25:35) = int16(0);
+    % k=20..30: H7 propone 0 mm/s mentre G4 calcola 250 mm/s (|dv|=250 > 30)
+    in8c.h7_cmd_v_mms(20:30) = int16(0);
+    % k=40..46: mismatch di modo H7Mode=2 (DEGRADED) vs fsm_state=1 (OPERATIONAL)
+    in8c.h7_mode(40:46) = uint8(2);
     out8c = run_one_sim(model_name, in8c, ts);
-    assert(out8c.h7_disagree_cnt(27) == 3, 'S8c: 3 cicli consecutivi di disaccordo');
-    assert(out8c.fsm_state(30) == 3 && out8c.h7_isolated(30) == 1 && out8c.estop_req(30) == 1 && out8c.fault_code(30) == 8, ...
-        'S8c: disaccordo 3x -> FAULT_STOP + H7 isolata');
+    assert(out8c.h7_disagree_cnt(22) == 3 && out8c.h7_disagree_cnt(30) == 11, ...
+        'S8c: disaccordo velocita conta cicli consecutivi');
+    assert(out8c.fsm_state(30) == 1 && out8c.h7_isolated(30) == 0 && out8c.estop_req(30) == 0, ...
+        'S8c: con H7 vivo il disaccordo non ferma il rover ne isola H7');
+    assert(out8c.h7_disagree_cnt(35) == 0, 'S8c: contatore azzerato al riallineamento');
+    assert(out8c.h7_disagree_cnt(42) == 3 && out8c.fsm_state(46) == 1 && out8c.h7_isolated(46) == 0, ...
+        'S8c: mismatch h7_mode vs fsm_state loggato senza isolare H7');
+    assert(out8c.h7_disagree_cnt(52) == 0, 'S8c: contatore azzerato dopo rientro mode_mismatch');
 
     % 8d: E-Stop HW immediato
     N8d = 40;
@@ -297,26 +308,27 @@ function results = run_g4_supervisor_simulations()
     assert(out8f.fsm_state(20) == 2 && out8f.h7_isolated(20) == 1, 'S8f: H7 isolata -> DEGRADED_L1');
     assert(out8f.fsm_state(30) == 3 && out8f.fault_code(30) == 6 && out8f.estop_req(30) == 1, 'S8f: H7 isolata + sonar F KO -> rover cieco FAULT_STOP');
 
-    % 8g: Consenso attivo anche durante frenata ostacolo (Spec. Sez. 4.5: G4 frena, H7 comanda v>0)
+    % 8g: Monitor consenso attivo anche durante frenata ostacolo (G4 frena, H7 comanda v>0 -> loggato, NO FAULT_STOP)
     N8g = 50;
     in8g = make_default_inputs(N8g, ts);
     in8g.joy_y(:)             = int16(800);  % 200 mm/s
-    in8g.h7_cmd_v_mms(:)      = int16(200);  % H7 continua a comandare 200 mm/s senza frenare!
-    in8g.sonar_front_mm(15:end) = uint16(900); % ostacolo 90 cm: G4 frena (v=0), H7 no -> 3 cicli -> FAULT_STOP
+    in8g.h7_cmd_v_mms(:)      = int16(200);  % H7 continua a comandare 200 mm/s senza frenare
+    in8g.sonar_front_mm(15:end) = uint16(900); % ostacolo 90 cm: G4 frena (v=0), H7 no -> conteggio disaccordo
     out8g = run_one_sim(model_name, in8g, ts);
-    assert(out8g.h7_disagree_cnt(17) == 3, 'S8g: disaccordo durante frenata ostacolo deve raggiungere 3');
-    assert(out8g.fsm_state(20) == 3 && out8g.h7_isolated(20) == 1 && out8g.fault_code(20) == 8, ...
-        'S8g: disaccordo durante frenata ostacolo -> FAULT_STOP + H7 isolata');
+    assert(out8g.h7_disagree_cnt(17) == 3 && out8g.h7_disagree_cnt(25) == 11, ...
+        'S8g: disaccordo durante frenata ostacolo deve contare cicli consecutivi');
+    assert(out8g.fsm_state(25) == 1 && out8g.h7_isolated(25) == 0 && out8g.estop_req(25) == 0, ...
+        'S8g: disaccordo in frenata solo diagnostico (vince H7 finche vivo)');
 
-    % 8h: Consenso attivo anche durante emergenza ToF <= 150 mm (G4 frena, H7 comanda v>0)
+    % 8h: Monitor consenso attivo anche durante emergenza ToF <= 150 mm (G4 frena, H7 comanda v>0 -> loggato, NO FAULT_STOP)
     N8h = 50;
     in8h = make_default_inputs(N8h, ts);
     in8h.joy_y(:)          = int16(800);
     in8h.h7_cmd_v_mms(:)   = int16(200);
-    in8h.tof_min_mm(15:end)= uint16(120); % ToF 12 cm: G4 frena (v=0), H7 no -> FAULT_STOP
+    in8h.tof_min_mm(15:end)= uint16(120); % ToF 12 cm: G4 frena (v=0), H7 no -> conteggio disaccordo
     out8h = run_one_sim(model_name, in8h, ts);
-    assert(out8h.h7_disagree_cnt(17) == 3 && out8h.fsm_state(20) == 3 && out8h.fault_code(20) == 8, ...
-        'S8h: disaccordo durante emergenza ToF -> FAULT_STOP + H7 isolata');
+    assert(out8h.h7_disagree_cnt(17) == 3 && out8h.fsm_state(25) == 1 && out8h.h7_isolated(25) == 0 && out8h.estop_req(25) == 0, ...
+        'S8h: disaccordo durante emergenza ToF solo diagnostico (NO FAULT_STOP, NO isolamento)');
 
     fprintf('[PASS] Scenario 8: FAULT_STOP + isteresi batt + rover cieco + consenso in frenata ostacolo/ToF\n');
 
@@ -542,10 +554,11 @@ function export_fig3(out7a, in7a, out8a, in8a, out8c, in8c, out_png)
     yyaxis right;
     stairs(out8c.t, double(out8c.h7_disagree_cnt), 'm-', 'LineWidth', 1.6); hold on;
     stairs(out8c.t, double(out8c.fsm_state), 'b:', 'LineWidth', 1.8);
-    ylabel('disagree\_cnt / fsm\_state'); ylim([-0.2 3.6]);
+    stairs(out8c.t, double(out8c.h7_isolated), 'r--', 'LineWidth', 1.4);
+    ylabel('disagree\_cnt / fsm / iso'); ylim([-0.5 13]);
     xlabel('Tempo [s]');
-    title('Scenario 8c: Consenso H7<->G4 (3 Cicli Disaccordo -> Isolamento H7 + FAULT\_STOP)');
-    legend('h7\_cmd\_v', 'g4 v\_cmd', 'disagree\_cnt', 'fsm\_state (3=FAULT)', 'Location', 'southwest');
+    title('Scenario 8c: Consenso H7<->G4 (Spec. 4.5: H7 Vince, Disaccordo Solo Loggato, NO Isolamento/Stop)');
+    legend('h7\_cmd\_v', 'g4 v\_cmd', 'disagree\_cnt', 'fsm\_state (1=OPER)', 'h7\_isolated (0)', 'Location', 'northwest');
     grid on;
 
     exportgraphics(f, out_png, 'Resolution', 200);

@@ -92,7 +92,7 @@ function run_g4_supervisor_codegen()
     [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso
     [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Movimento + 180 + REV_COMBO + AUTO/ToF/Cliff
     [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + DEGRADED_L1 H7 iso
-    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % H7 disagree 3x -> FAULT_STOP
+    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% FAULT_STOP immediato
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
         {in_e1, in_e2, in_e3, in_e4}, {out_e1, out_e2, out_e3, out_e4});
@@ -117,7 +117,7 @@ function write_generated_info(path_md, copied_files)
     fprintf(fid, '- **Target**: `ert.tlc`, `ARM Compatible->ARM Cortex-M`, C99, `-Os`\n');
     fprintf(fid, '- **Packaging**: `Nonreusable function` (dati statici, diversita Livello 2 rispetto a H7)\n');
     fprintf(fid, '- **Aritmetica**: `PurelyIntegerCode = on` (zero `float`, zero `double`)\n');
-    fprintf(fid, '- **Stateflow**: grafico gerarchico (`INIT`, `OPERATIONAL`, `DEGRADED {L1, L2}`, `FAULT_STOP`)\n');
+    fprintf(fid, '- **Stateflow**: grafico flat a un solo livello (`INIT`, `OPERATIONAL`, `DEGRADED_L1`, `DEGRADED_L2`, `FAULT_STOP`), zero `after()`/`duration()`, contatori espliciti\n');
     fprintf(fid, '- **Passo fisso**: `20 ms` (`50 Hz`, `ROVER_PERIOD_SUPERVISOR_MS`)\n\n');
     fprintf(fid, '## File generati\n\n');
     for i = 1:numel(copied_files)
@@ -256,7 +256,7 @@ function [inp, out] = build_sil_episode_3(model_name, ts)
     % Guasto encoder -> DEGRADED_L2 (100 mm/s), poi rientra dopo 50 cicli
     inp.sensor_fault_mask(5:15) = uint16(32);
     inp.h7_cmd_v_mms(5:64)      = int16(100);
-    inp.h7_mode(5:64)           = uint8(3);
+    inp.h7_mode(5:64)           = uint8(2); % H7Mode::DEGRADED = 2 (omogeneo a fsm_state)
     % Poi H7 silente >= 100 ms (6 cicli) -> DEGRADED_L1 (120 mm/s) permanente
     inp.h7_alive(70:75)         = uint8(0);
     inp.h7_alive(76:80)         = uint8(1);
@@ -268,8 +268,10 @@ function [inp, out] = build_sil_episode_4(model_name, ts)
     inp = base_inp(N, ts);
     inp.joy_y(:)           = int16(1000);
     inp.h7_cmd_v_mms(:)    = int16(250);
-    % Ostacolo a 900 mm: G4 frena (v=0), H7 continua a comandare 250 mm/s -> 3 cicli -> FAULT_STOP
-    inp.sonar_front_mm(12:25) = uint16(900);
+    % Ostacolo a 900 mm: G4 frena (v=0), H7 comanda 250 -> disaccordo solo loggato (NO FAULT_STOP)
+    inp.sonar_front_mm(12:22) = uint16(900);
+    % Poi batteria <= 10% (8%) -> FAULT_STOP immediato e terminale (Spec. Sez. 4.10)
+    inp.batt_pct(30:35)       = uint8(8);
     out = sim_episode(model_name, inp);
 end
 

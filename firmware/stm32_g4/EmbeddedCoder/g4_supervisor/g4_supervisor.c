@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 23:57:33 2026
+ * C/C++ source code generated on : Tue Dec 15 16:16:14 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -22,13 +22,11 @@
 #include <stdbool.h>
 
 /* Named constants for Chart: '<Root>/g4_mode_chart' */
-#define g4_superviso_IN_NO_ACTIVE_CHILD ((uint8_t)0U)
-#define g4_supervisor_IN_DEGRADED      ((uint8_t)1U)
 #define g4_supervisor_IN_DEGRADED_L1   ((uint8_t)1U)
 #define g4_supervisor_IN_DEGRADED_L2   ((uint8_t)2U)
-#define g4_supervisor_IN_FAULT_STOP    ((uint8_t)2U)
-#define g4_supervisor_IN_INIT          ((uint8_t)3U)
-#define g4_supervisor_IN_OPERATIONAL   ((uint8_t)4U)
+#define g4_supervisor_IN_FAULT_STOP    ((uint8_t)3U)
+#define g4_supervisor_IN_INIT          ((uint8_t)4U)
+#define g4_supervisor_IN_OPERATIONAL   ((uint8_t)5U)
 
 /* Block states (default storage) */
 DW_g4_supervisor_T g4_supervisor_DW;
@@ -77,7 +75,6 @@ void g4_supervisor_step(void)
    *  Inport: '<Root>/sonar_valid_mask'
    *  Inport: '<Root>/temp_deci_c'
    *  Inport: '<Root>/tof_flags'
-   *  UnitDelay: '<Root>/h7_disagree_delay'
    */
   if (g4_supervisor_U.selftest_ok == 0) {
     if (g4_supervisor_DW.init_cnt < 100) {
@@ -221,16 +218,7 @@ void g4_supervisor_step(void)
     }
   }
 
-  if (g4_supervisor_U.batt_pct <= 10) {
-    if (g4_supervisor_DW.batt_crit_cnt < 100) {
-      g4_supervisor_DW.batt_crit_cnt++;
-    }
-  } else {
-    g4_supervisor_DW.batt_crit_cnt = 0U;
-  }
-
-  if ((g4_supervisor_DW.h7_mon_state == 2) ||
-      (g4_supervisor_DW.h7_disagree_delay_DSTATE != 0)) {
+  if (g4_supervisor_DW.h7_mon_state == 2) {
     g4_supervisor_DW.h7_iso_latch = 1U;
   }
 
@@ -250,7 +238,7 @@ void g4_supervisor_step(void)
   } else if (g4_supervisor_DW.esp_mon_state == 2) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 2U;
-  } else if (g4_supervisor_DW.batt_crit_cnt >= 100) {
+  } else if (g4_supervisor_U.batt_pct <= 10) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 3U;
   } else if (g4_supervisor_DW.temp_crit_cnt >= 250) {
@@ -269,9 +257,6 @@ void g4_supervisor_step(void)
   } else if (sf_cnt >= 3) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 7U;
-  } else if (g4_supervisor_DW.h7_disagree_delay_DSTATE != 0) {
-    rev_combo = 1U;
-    g4_supervisor_Y.fault_code = 8U;
   }
 
   if ((rev_combo != 0) && (g4_supervisor_DW.grave_code_latch == 0)) {
@@ -341,6 +326,8 @@ void g4_supervisor_step(void)
     g4_supervisor_DW.deg_clear_cnt = 0U;
   }
 
+  sf_cnt = (uint8_t)(g4_supervisor_DW.deg_clear_cnt >= 50);
+
   /* Chart: '<Root>/g4_mode_chart' incorporates:
    *  MATLAB Function: '<Root>/g4_fault_classifier'
    */
@@ -348,49 +335,82 @@ void g4_supervisor_step(void)
     g4_supervisor_DW.is_active_c3_g4_supervisor = 1U;
     g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_INIT;
     g4_supervisor_Y.fsm_state = 0U;
+
+    /* Outport: '<Root>/op_mode' */
     g4_supervisor_Y.op_mode = 0U;
 
     /* Outport: '<Root>/estop_req' */
     g4_supervisor_Y.estop_req = 0U;
   } else {
     switch (g4_supervisor_DW.is_c3_g4_supervisor) {
-     case g4_supervisor_IN_DEGRADED:
+     case g4_supervisor_IN_DEGRADED_L1:
       g4_supervisor_Y.fsm_state = 2U;
+
+      /* Outport: '<Root>/op_mode' */
+      g4_supervisor_Y.op_mode = 2U;
 
       /* Outport: '<Root>/estop_req' */
       g4_supervisor_Y.estop_req = 0U;
       if (rev_combo != 0) {
-        g4_supervisor_DW.is_DEGRADED = g4_superviso_IN_NO_ACTIVE_CHILD;
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_FAULT_STOP;
         g4_supervisor_Y.fsm_state = 3U;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 4U;
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((g4_supervisor_DW.deg_clear_cnt >= 50) &&
-                 (g4_supervisor_DW.h7_iso_latch == 0) && (minor_fault == 0)) {
-        g4_supervisor_DW.is_DEGRADED = g4_superviso_IN_NO_ACTIVE_CHILD;
+      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level >= 2)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L2;
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 3U;
+      } else if ((sf_cnt != 0) && (g4_supervisor_DW.h7_iso_latch == 0) &&
+                 (minor_fault == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 1U;
-      } else if (g4_supervisor_DW.is_DEGRADED == g4_supervisor_IN_DEGRADED_L1) {
+      }
+      break;
+
+     case g4_supervisor_IN_DEGRADED_L2:
+      g4_supervisor_Y.fsm_state = 2U;
+
+      /* Outport: '<Root>/op_mode' */
+      g4_supervisor_Y.op_mode = 3U;
+
+      /* Outport: '<Root>/estop_req' */
+      g4_supervisor_Y.estop_req = 0U;
+      if (rev_combo != 0) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_FAULT_STOP;
+        g4_supervisor_Y.fsm_state = 3U;
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 4U;
+
+        /* Outport: '<Root>/estop_req' */
+        g4_supervisor_Y.estop_req = 1U;
+      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level < 2)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 2U;
-        if (g4_supervisor_Y.degraded_level >= 2) {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L2;
-          g4_supervisor_Y.op_mode = 3U;
-        }
-      } else {
-        /* case IN_DEGRADED_L2: */
-        g4_supervisor_Y.op_mode = 3U;
-        if (g4_supervisor_Y.degraded_level < 2) {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L1;
-          g4_supervisor_Y.op_mode = 2U;
-        }
+      } else if ((sf_cnt != 0) && (g4_supervisor_DW.h7_iso_latch == 0) &&
+                 (minor_fault == 0)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
+        g4_supervisor_Y.fsm_state = 1U;
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 1U;
       }
       break;
 
      case g4_supervisor_IN_FAULT_STOP:
       g4_supervisor_Y.fsm_state = 3U;
+
+      /* Outport: '<Root>/op_mode' */
       g4_supervisor_Y.op_mode = 4U;
 
       /* Outport: '<Root>/estop_req' */
@@ -399,6 +419,8 @@ void g4_supervisor_step(void)
 
      case g4_supervisor_IN_INIT:
       g4_supervisor_Y.fsm_state = 0U;
+
+      /* Outport: '<Root>/op_mode' */
       g4_supervisor_Y.op_mode = 0U;
 
       /* Outport: '<Root>/estop_req' */
@@ -406,6 +428,8 @@ void g4_supervisor_step(void)
       if (rev_combo != 0) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_FAULT_STOP;
         g4_supervisor_Y.fsm_state = 3U;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 4U;
 
         /* Outport: '<Root>/estop_req' */
@@ -413,24 +437,31 @@ void g4_supervisor_step(void)
       } else if ((click_auto != 0) && (minor_fault == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 1U;
+      } else if (((click_180 != 0) || (click_auto != 0)) &&
+                 (g4_supervisor_Y.degraded_level >= 2)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L2;
+        g4_supervisor_Y.fsm_state = 2U;
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 3U;
       } else if ((click_180 != 0) || ((click_auto != 0) && (minor_fault != 0)))
       {
-        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED;
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
         g4_supervisor_Y.fsm_state = 2U;
-        if (g4_supervisor_Y.degraded_level >= 2) {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L2;
-          g4_supervisor_Y.op_mode = 3U;
-        } else {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L1;
-          g4_supervisor_Y.op_mode = 2U;
-        }
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 2U;
       }
       break;
 
      default:
       /* case IN_OPERATIONAL: */
       g4_supervisor_Y.fsm_state = 1U;
+
+      /* Outport: '<Root>/op_mode' */
       g4_supervisor_Y.op_mode = 1U;
 
       /* Outport: '<Root>/estop_req' */
@@ -438,20 +469,24 @@ void g4_supervisor_step(void)
       if (rev_combo != 0) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_FAULT_STOP;
         g4_supervisor_Y.fsm_state = 3U;
+
+        /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 4U;
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if (minor_fault != 0) {
-        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED;
+      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level >= 2)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L2;
         g4_supervisor_Y.fsm_state = 2U;
-        if (g4_supervisor_Y.degraded_level >= 2) {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L2;
-          g4_supervisor_Y.op_mode = 3U;
-        } else {
-          g4_supervisor_DW.is_DEGRADED = g4_supervisor_IN_DEGRADED_L1;
-          g4_supervisor_Y.op_mode = 2U;
-        }
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 3U;
+      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level < 2)) {
+        g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
+        g4_supervisor_Y.fsm_state = 2U;
+
+        /* Outport: '<Root>/op_mode' */
+        g4_supervisor_Y.op_mode = 2U;
       }
       break;
     }
@@ -488,9 +523,7 @@ void g4_supervisor_step(void)
    *  Inport: '<Root>/v_left_mms'
    *  Inport: '<Root>/v_right_mms'
    *  MATLAB Function: '<Root>/g4_fault_classifier'
-   *  UnitDelay: '<Root>/h7_disagree_delay'
    */
-  g4_supervisor_DW.h7_disagree_delay_DSTATE = 0U;
   click_auto = (uint8_t)((g4_supervisor_U.joy_buttons & 8U) != 0U);
   click_180 = (uint8_t)((g4_supervisor_U.joy_buttons & 4U) != 0U);
   rev_combo = (uint8_t)((g4_supervisor_U.joy_buttons & 16U) != 0U);
@@ -855,7 +888,8 @@ void g4_supervisor_step(void)
       g4_supervisor_Y.w_cmd_mrads = (int16_t)w_ref;
     }
 
-    if (run_consensus && (g4_supervisor_Y.fsm_state == 1) &&
+    if (run_consensus && ((g4_supervisor_Y.fsm_state == 1) ||
+                          (g4_supervisor_Y.fsm_state == 2)) &&
         (g4_supervisor_U.h7_alive != 0) && (g4_supervisor_DW.h7_iso_latch == 0))
     {
       abs_vl = g4_supervisor_Y.v_cmd_mms - g4_supervisor_U.h7_cmd_v_mms;
@@ -869,21 +903,12 @@ void g4_supervisor_step(void)
       }
 
       if ((abs_vl > 30) || (abs_vr > 250) || (g4_supervisor_U.h7_mode !=
-           g4_supervisor_Y.op_mode)) {
-        if (g4_supervisor_DW.dis_cnt < 3) {
+           g4_supervisor_Y.fsm_state)) {
+        if (g4_supervisor_DW.dis_cnt < 255) {
           g4_supervisor_DW.dis_cnt++;
         }
       } else {
         g4_supervisor_DW.dis_cnt = 0U;
-      }
-
-      if (g4_supervisor_DW.dis_cnt >= 3) {
-        g4_supervisor_DW.h7_disagree_delay_DSTATE = 1U;
-        g4_supervisor_Y.v_cmd_mms = 0;
-        g4_supervisor_Y.w_cmd_mrads = 0;
-
-        /* Outport: '<Root>/brake_mode' */
-        g4_supervisor_Y.brake_mode = 2U;
       }
     } else {
       g4_supervisor_DW.dis_cnt = 0U;

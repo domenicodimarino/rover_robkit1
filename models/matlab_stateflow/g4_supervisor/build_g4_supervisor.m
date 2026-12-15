@@ -2,7 +2,9 @@ function build_g4_supervisor()
 % BUILD_G4_SUPERVISOR Costruisce g4_supervisor.slx (Supervisore STM32G4, T32).
 %
 % Diversita Livello 2 rispetto a STM32H7 (Spec. Sez. 4.5):
-%   - Stateflow a grafico (Stateflow.Chart in ActionLanguage 'C', NON tabella)
+%   - Stateflow a grafico a un solo livello (flat Stateflow.Chart in
+%     ActionLanguage 'C', senza sottostati e senza after()/duration(), con
+%     contatori espliciti in g4_fault_classifier)
 %   - Aritmetica intera pura (PurelyIntegerCode = 'on', zero float/double)
 %   - Controllo direzione basato su differenza velocita encoder (v_R - v_L),
 %     senza magnetometro/bussola
@@ -130,15 +132,6 @@ function build_g4_supervisor()
     add_block('simulink/User-Defined Functions/MATLAB Function', blk_mc, ...
         'Position', [920, 120, 1200, 860]);
 
-    % Unit Delay per retroazione h7_disagree_trip (evita loop algebrici)
-    blk_ud = [model_name '/h7_disagree_delay'];
-    add_block('simulink/Discrete/Unit Delay', blk_ud, ...
-        'Position', [670, 500, 720, 535]);
-    set_param(blk_ud, ...
-        'InitialCondition', 'uint8(0)', ...
-        'SampleTime',       'ts_s', ...
-        'Orientation',      'left');
-
     % =========================================================================
     % 5. Porte di uscita (11 uscite scalari intere)
     % =========================================================================
@@ -191,7 +184,7 @@ function build_g4_supervisor()
     % Ingressi -> g4_fault_classifier
     % Firma: (selftest_ok, estop_hw, esp32_alive, h7_alive, batt_pct,
     %         temp_deci_c, sensor_fault_mask, g0_fault_flags,
-    %         sonar_valid_mask, tof_flags, h7_disagree_trip)
+    %         sonar_valid_mask, tof_flags)
     add_line(model_name, 'selftest_ok/1',       'g4_fault_classifier/1',  'autorouting', 'on');
     add_line(model_name, 'estop_hw/1',          'g4_fault_classifier/2',  'autorouting', 'on');
     add_line(model_name, 'esp32_alive/1',       'g4_fault_classifier/3',  'autorouting', 'on');
@@ -202,7 +195,6 @@ function build_g4_supervisor()
     add_line(model_name, 'g0_fault_flags/1',    'g4_fault_classifier/8',  'autorouting', 'on');
     add_line(model_name, 'sonar_valid_mask/1',  'g4_fault_classifier/9',  'autorouting', 'on');
     add_line(model_name, 'tof_flags/1',         'g4_fault_classifier/10', 'autorouting', 'on');
-    add_line(model_name, 'h7_disagree_delay/1', 'g4_fault_classifier/11', 'autorouting', 'on');
 
     % g4_fault_classifier -> g4_mode_chart
     % Uscite fc: (1:grave_fault, 2:minor_fault, 3:deg_level, 4:h7_isolated,
@@ -218,38 +210,34 @@ function build_g4_supervisor()
     add_line(model_name, 'g4_fault_classifier/6', 'g4_mode_chart/7', 'autorouting', 'on');
 
     % Ingressi -> g4_motion_controller
-    % Firma mc (22 ingressi):
-    % 1:fsm_state, 2:op_mode, 3:deg_level, 4:h7_isolated, 5:h7_alive,
-    % 6:joy_x, 7:joy_y, 8:joy_buttons, 9:joy_health,
-    % 10:sonar_front_mm, 11:sonar_left_mm, 12:sonar_right_mm, 13:sonar_valid_mask,
-    % 14:tof_min_mm, 15:tof_flags, 16:pitch_cdeg,
-    % 17:v_left_mms, 18:v_right_mms, 19:sensor_fault_mask,
-    % 20:h7_cmd_v_mms, 21:h7_cmd_w_mrads, 22:h7_mode
+    % Firma mc (21 ingressi):
+    % 1:fsm_state, 2:deg_level, 3:h7_isolated, 4:h7_alive,
+    % 5:joy_x, 6:joy_y, 7:joy_buttons, 8:joy_health,
+    % 9:sonar_front_mm, 10:sonar_left_mm, 11:sonar_right_mm, 12:sonar_valid_mask,
+    % 13:tof_min_mm, 14:tof_flags, 15:pitch_cdeg,
+    % 16:v_left_mms, 17:v_right_mms, 18:sensor_fault_mask,
+    % 19:h7_cmd_v_mms, 20:h7_cmd_w_mrads, 21:h7_mode
     add_line(model_name, 'g4_mode_chart/1',       'g4_motion_controller/1',  'autorouting', 'on');
-    add_line(model_name, 'g4_mode_chart/2',       'g4_motion_controller/2',  'autorouting', 'on');
-    add_line(model_name, 'g4_fault_classifier/3', 'g4_motion_controller/3',  'autorouting', 'on');
-    add_line(model_name, 'g4_fault_classifier/4', 'g4_motion_controller/4',  'autorouting', 'on');
-    add_line(model_name, 'h7_alive/1',            'g4_motion_controller/5',  'autorouting', 'on');
-    add_line(model_name, 'joy_x/1',               'g4_motion_controller/6',  'autorouting', 'on');
-    add_line(model_name, 'joy_y/1',               'g4_motion_controller/7',  'autorouting', 'on');
-    add_line(model_name, 'joy_buttons/1',         'g4_motion_controller/8',  'autorouting', 'on');
-    add_line(model_name, 'joy_health/1',          'g4_motion_controller/9',  'autorouting', 'on');
-    add_line(model_name, 'sonar_front_mm/1',      'g4_motion_controller/10', 'autorouting', 'on');
-    add_line(model_name, 'sonar_left_mm/1',       'g4_motion_controller/11', 'autorouting', 'on');
-    add_line(model_name, 'sonar_right_mm/1',      'g4_motion_controller/12', 'autorouting', 'on');
-    add_line(model_name, 'sonar_valid_mask/1',    'g4_motion_controller/13', 'autorouting', 'on');
-    add_line(model_name, 'tof_min_mm/1',          'g4_motion_controller/14', 'autorouting', 'on');
-    add_line(model_name, 'tof_flags/1',           'g4_motion_controller/15', 'autorouting', 'on');
-    add_line(model_name, 'pitch_cdeg/1',          'g4_motion_controller/16', 'autorouting', 'on');
-    add_line(model_name, 'v_left_mms/1',          'g4_motion_controller/17', 'autorouting', 'on');
-    add_line(model_name, 'v_right_mms/1',         'g4_motion_controller/18', 'autorouting', 'on');
-    add_line(model_name, 'sensor_fault_mask/1',   'g4_motion_controller/19', 'autorouting', 'on');
-    add_line(model_name, 'h7_cmd_v_mms/1',        'g4_motion_controller/20', 'autorouting', 'on');
-    add_line(model_name, 'h7_cmd_w_mrads/1',      'g4_motion_controller/21', 'autorouting', 'on');
-    add_line(model_name, 'h7_mode/1',             'g4_motion_controller/22', 'autorouting', 'on');
-
-    % Retroazione h7_disagree_trip tramite Unit Delay
-    add_line(model_name, 'g4_motion_controller/6', 'h7_disagree_delay/1', 'autorouting', 'on');
+    add_line(model_name, 'g4_fault_classifier/3', 'g4_motion_controller/2',  'autorouting', 'on');
+    add_line(model_name, 'g4_fault_classifier/4', 'g4_motion_controller/3',  'autorouting', 'on');
+    add_line(model_name, 'h7_alive/1',            'g4_motion_controller/4',  'autorouting', 'on');
+    add_line(model_name, 'joy_x/1',               'g4_motion_controller/5',  'autorouting', 'on');
+    add_line(model_name, 'joy_y/1',               'g4_motion_controller/6',  'autorouting', 'on');
+    add_line(model_name, 'joy_buttons/1',         'g4_motion_controller/7',  'autorouting', 'on');
+    add_line(model_name, 'joy_health/1',          'g4_motion_controller/8',  'autorouting', 'on');
+    add_line(model_name, 'sonar_front_mm/1',      'g4_motion_controller/9',  'autorouting', 'on');
+    add_line(model_name, 'sonar_left_mm/1',       'g4_motion_controller/10', 'autorouting', 'on');
+    add_line(model_name, 'sonar_right_mm/1',      'g4_motion_controller/11', 'autorouting', 'on');
+    add_line(model_name, 'sonar_valid_mask/1',    'g4_motion_controller/12', 'autorouting', 'on');
+    add_line(model_name, 'tof_min_mm/1',          'g4_motion_controller/13', 'autorouting', 'on');
+    add_line(model_name, 'tof_flags/1',           'g4_motion_controller/14', 'autorouting', 'on');
+    add_line(model_name, 'pitch_cdeg/1',          'g4_motion_controller/15', 'autorouting', 'on');
+    add_line(model_name, 'v_left_mms/1',          'g4_motion_controller/16', 'autorouting', 'on');
+    add_line(model_name, 'v_right_mms/1',         'g4_motion_controller/17', 'autorouting', 'on');
+    add_line(model_name, 'sensor_fault_mask/1',   'g4_motion_controller/18', 'autorouting', 'on');
+    add_line(model_name, 'h7_cmd_v_mms/1',        'g4_motion_controller/19', 'autorouting', 'on');
+    add_line(model_name, 'h7_cmd_w_mrads/1',      'g4_motion_controller/20', 'autorouting', 'on');
+    add_line(model_name, 'h7_mode/1',             'g4_motion_controller/21', 'autorouting', 'on');
 
     % Collegamento alle 11 porte di uscita
     add_line(model_name, 'g4_motion_controller/1', 'v_cmd_mms/1',       'autorouting', 'on');
@@ -303,7 +291,7 @@ function build_g4_supervisor()
 end
 
 function configure_mode_chart(ch)
-% CONFIGURE_MODE_CHART Configura il grafico Stateflow gerarchico a 4 stati (NON tabella).
+% CONFIGURE_MODE_CHART Configura il grafico Stateflow flat (1 solo livello, 5 stati, NON tabella).
     ch.ActionLanguage = 'C';
 
     % Ingressi del grafico
@@ -339,10 +327,10 @@ function configure_mode_chart(ch)
     end
 
     % =========================================================================
-    % Stati grafici (layout gerarchico pulito, zero sovrapposizioni)
+    % Stati grafici flat a un solo livello (zero sottostati, zero after/duration)
     % =========================================================================
     sInit = Stateflow.State(ch);
-    sInit.Position = [40, 80, 230, 120];
+    sInit.Position = [40, 70, 210, 115];
     sInit.LabelString = sprintf([ ...
         'INIT\n' ...
         'entry:\n' ...
@@ -351,7 +339,7 @@ function configure_mode_chart(ch)
         'estop_req = 0;']);
 
     sOper = Stateflow.State(ch);
-    sOper.Position = [620, 80, 250, 120];
+    sOper.Position = [650, 70, 220, 115];
     sOper.LabelString = sprintf([ ...
         'OPERATIONAL\n' ...
         'entry:\n' ...
@@ -359,61 +347,8 @@ function configure_mode_chart(ch)
         'op_mode = 1;\n' ...
         'estop_req = 0;']);
 
-    % Superstato DEGRADED con due sottostati grafici DEGRADED_L1 e DEGRADED_L2
-    sDeg = Stateflow.State(ch);
-    sDeg.Position = [500, 380, 520, 230];
-    sDeg.LabelString = sprintf([ ...
-        'DEGRADED\n' ...
-        'entry:\n' ...
-        'fsm_state = 2;\n' ...
-        'estop_req = 0;']);
-
-    sDegL1 = Stateflow.State(sDeg);
-    sDegL1.Position = [525, 470, 165, 110];
-    sDegL1.LabelString = sprintf('DEGRADED_L1\nentry:\nop_mode = 2;');
-
-    sDegL2 = Stateflow.State(sDeg);
-    sDegL2.Position = [825, 470, 165, 110];
-    sDegL2.LabelString = sprintf('DEGRADED_L2\nentry:\nop_mode = 3;');
-
-    % Default dentro DEGRADED: se deg_level >= 2 entra subito in DEGRADED_L2, altrimenti DEGRADED_L1
-    tDefDeg2 = Stateflow.Transition(sDeg);
-    tDefDeg2.Destination       = sDegL2;
-    tDefDeg2.DestinationOClock = 0;
-    tDefDeg2.SourceEndpoint    = [905, 425];
-    tDefDeg2.MidPoint          = [905, 448];
-    tDefDeg2.LabelString       = '[deg_level >= 2]';
-    tDefDeg2.LabelPosition     = [915, 425, 95, 18];
-    tDefDeg2.ExecutionOrder    = 1;
-
-    tDefDeg1 = Stateflow.Transition(sDeg);
-    tDefDeg1.Destination       = sDegL1;
-    tDefDeg1.DestinationOClock = 0;
-    tDefDeg1.SourceEndpoint    = [605, 425];
-    tDefDeg1.MidPoint          = [605, 448];
-    tDefDeg1.ExecutionOrder    = 2;
-
-    % Transizioni interne DEGRADED_L1 <-> DEGRADED_L2
-    tL12 = Stateflow.Transition(sDeg);
-    tL12.Source         = sDegL1;
-    tL12.Destination    = sDegL2;
-    tL12.SourceOClock   = 2;
-    tL12.DestinationOClock = 10;
-    tL12.LabelString    = '[deg_level >= 2]';
-    tL12.LabelPosition  = [710, 480, 95, 18];
-    tL12.ExecutionOrder = 1;
-
-    tL21 = Stateflow.Transition(sDeg);
-    tL21.Source         = sDegL2;
-    tL21.Destination    = sDegL1;
-    tL21.SourceOClock   = 8;
-    tL21.DestinationOClock = 4;
-    tL21.LabelString    = '[deg_level < 2]';
-    tL21.LabelPosition  = [712, 560, 90, 18];
-    tL21.ExecutionOrder = 1;
-
     sFault = Stateflow.State(ch);
-    sFault.Position = [40, 420, 230, 130];
+    sFault.Position = [40, 440, 210, 120];
     sFault.LabelString = sprintf([ ...
         'FAULT_STOP\n' ...
         'entry:\n' ...
@@ -421,82 +356,160 @@ function configure_mode_chart(ch)
         'op_mode = 4;\n' ...
         'estop_req = 1;']);
 
+    sDegL1 = Stateflow.State(ch);
+    sDegL1.Position = [460, 440, 215, 120];
+    sDegL1.LabelString = sprintf([ ...
+        'DEGRADED_L1\n' ...
+        'entry:\n' ...
+        'fsm_state = 2;\n' ...
+        'op_mode = 2;\n' ...
+        'estop_req = 0;']);
+
+    sDegL2 = Stateflow.State(ch);
+    sDegL2.Position = [950, 440, 215, 120];
+    sDegL2.LabelString = sprintf([ ...
+        'DEGRADED_L2\n' ...
+        'entry:\n' ...
+        'fsm_state = 2;\n' ...
+        'op_mode = 3;\n' ...
+        'estop_req = 0;']);
+
     % Transizione di default -> INIT
     tDef = Stateflow.Transition(ch);
     tDef.Destination       = sInit;
     tDef.DestinationOClock = 0;
-    tDef.SourceEndpoint    = [155, 30];
-    tDef.MidPoint          = [155, 55];
+    tDef.SourceEndpoint    = [145, 25];
+    tDef.MidPoint          = [145, 48];
 
-    % Da INIT: priorita 1 -> FAULT_STOP
+    % Da INIT: prio 1 -> FAULT_STOP
     tI2F = Stateflow.Transition(ch);
-    tI2F.Source         = sInit;
-    tI2F.Destination    = sFault;
-    tI2F.SourceOClock   = 6;
+    tI2F.Source            = sInit;
+    tI2F.Destination       = sFault;
+    tI2F.SourceOClock      = 6;
     tI2F.DestinationOClock = 0;
-    tI2F.LabelString    = '[grave_fault != 0]';
-    tI2F.LabelPosition  = [35, 305, 110, 18];
-    tI2F.ExecutionOrder = 1;
+    tI2F.LabelString       = '[grave_fault != 0]';
+    tI2F.LabelPosition     = [30, 305, 110, 18];
+    tI2F.ExecutionOrder    = 1;
 
-    % Da INIT: priorita 2 -> OPERATIONAL
+    % Da INIT: prio 2 -> OPERATIONAL
     tI2O = Stateflow.Transition(ch);
-    tI2O.Source         = sInit;
-    tI2O.Destination    = sOper;
-    tI2O.SourceOClock   = 3;
+    tI2O.Source            = sInit;
+    tI2O.Destination       = sOper;
+    tI2O.SourceOClock      = 3;
     tI2O.DestinationOClock = 9;
-    tI2O.LabelString    = '[init_done != 0 && minor_fault == 0]';
-    tI2O.LabelPosition  = [335, 95, 210, 18];
-    tI2O.ExecutionOrder = 2;
+    tI2O.LabelString       = '[init_done != 0 && minor_fault == 0]';
+    tI2O.LabelPosition     = [340, 95, 220, 18];
+    tI2O.ExecutionOrder    = 2;
 
-    % Da INIT: priorita 3 -> DEGRADED
-    tI2D = Stateflow.Transition(ch);
-    tI2D.Source         = sInit;
-    tI2D.Destination    = sDeg;
-    tI2D.SourceOClock   = 4;
-    tI2D.DestinationOClock = 11;
-    tI2D.LabelString    = '[init_timeout != 0 || (init_done != 0 && minor_fault != 0)]';
-    tI2D.LabelPosition  = [230, 305, 310, 18];
-    tI2D.ExecutionOrder = 3;
+    % Da INIT: prio 3 -> DEGRADED_L2
+    tI2D2 = Stateflow.Transition(ch);
+    tI2D2.Source            = sInit;
+    tI2D2.Destination       = sDegL2;
+    tI2D2.SourceOClock      = 4;
+    tI2D2.DestinationOClock = 11;
+    tI2D2.LabelString       = '[(init_timeout != 0 || init_done != 0) && deg_level >= 2]';
+    tI2D2.LabelPosition     = [300, 215, 310, 18];
+    tI2D2.ExecutionOrder    = 3;
 
-    % Da OPERATIONAL: priorita 1 -> FAULT_STOP
+    % Da INIT: prio 4 -> DEGRADED_L1
+    tI2D1 = Stateflow.Transition(ch);
+    tI2D1.Source            = sInit;
+    tI2D1.Destination       = sDegL1;
+    tI2D1.SourceOClock      = 5;
+    tI2D1.DestinationOClock = 11;
+    tI2D1.LabelString       = '[init_timeout != 0 || (init_done != 0 && minor_fault != 0)]';
+    tI2D1.LabelPosition     = [180, 345, 305, 18];
+    tI2D1.ExecutionOrder    = 4;
+
+    % Da OPERATIONAL: prio 1 -> FAULT_STOP
     tO2F = Stateflow.Transition(ch);
-    tO2F.Source         = sOper;
-    tO2F.Destination    = sFault;
-    tO2F.SourceOClock   = 8;
+    tO2F.Source            = sOper;
+    tO2F.Destination       = sFault;
+    tO2F.SourceOClock      = 8;
     tO2F.DestinationOClock = 1;
-    tO2F.LabelString    = '[grave_fault != 0]';
-    tO2F.LabelPosition  = [290, 215, 110, 18];
-    tO2F.ExecutionOrder = 1;
+    tO2F.LabelString       = '[grave_fault != 0]';
+    tO2F.LabelPosition     = [270, 265, 110, 18];
+    tO2F.ExecutionOrder    = 1;
 
-    % Da OPERATIONAL: priorita 2 -> DEGRADED
-    tO2D = Stateflow.Transition(ch);
-    tO2D.Source         = sOper;
-    tO2D.Destination    = sDeg;
-    tO2D.SourceOClock   = 5;
-    tO2D.DestinationOClock = 1;
-    tO2D.LabelString    = '[minor_fault != 0]';
-    tO2D.LabelPosition  = [880, 275, 115, 18];
-    tO2D.ExecutionOrder = 2;
+    % Da OPERATIONAL: prio 2 -> DEGRADED_L2
+    tO2D2 = Stateflow.Transition(ch);
+    tO2D2.Source            = sOper;
+    tO2D2.Destination       = sDegL2;
+    tO2D2.SourceOClock      = 5;
+    tO2D2.DestinationOClock = 1;
+    tO2D2.LabelString       = '[minor_fault != 0 && deg_level >= 2]';
+    tO2D2.LabelPosition     = [1015, 290, 200, 18];
+    tO2D2.ExecutionOrder    = 2;
 
-    % Da DEGRADED: priorita 1 -> FAULT_STOP
-    tD2F = Stateflow.Transition(ch);
-    tD2F.Source         = sDeg;
-    tD2F.Destination    = sFault;
-    tD2F.SourceOClock   = 9;
-    tD2F.DestinationOClock = 3;
-    tD2F.LabelString    = '[grave_fault != 0]';
-    tD2F.LabelPosition  = [325, 495, 110, 18];
-    tD2F.ExecutionOrder = 1;
+    % Da OPERATIONAL: prio 3 -> DEGRADED_L1
+    tO2D1 = Stateflow.Transition(ch);
+    tO2D1.Source            = sOper;
+    tO2D1.Destination       = sDegL1;
+    tO2D1.SourceOClock      = 7;
+    tO2D1.DestinationOClock = 1;
+    tO2D1.LabelString       = '[minor_fault != 0 && deg_level < 2]';
+    tO2D1.LabelPosition     = [585, 290, 195, 18];
+    tO2D1.ExecutionOrder    = 3;
 
-    % Da DEGRADED: priorita 2 -> OPERATIONAL (solo se H7 non isolata e 1 s pulito)
-    tD2O = Stateflow.Transition(ch);
-    tD2O.Source         = sDeg;
-    tD2O.Destination    = sOper;
-    tD2O.SourceOClock   = 11;
-    tD2O.DestinationOClock = 7;
-    tD2O.LabelString    = '[deg_clear_ready != 0 && h7_isolated == 0 && minor_fault == 0]';
-    tD2O.LabelPosition  = [555, 235, 330, 18];
-    tD2O.ExecutionOrder = 2;
+    % Da DEGRADED_L1: prio 1 -> FAULT_STOP
+    tD12F = Stateflow.Transition(ch);
+    tD12F.Source            = sDegL1;
+    tD12F.Destination       = sFault;
+    tD12F.SourceOClock      = 9;
+    tD12F.DestinationOClock = 3;
+    tD12F.LabelString       = '[grave_fault != 0]';
+    tD12F.LabelPosition     = [295, 480, 110, 18];
+    tD12F.ExecutionOrder    = 1;
+
+    % Da DEGRADED_L1: prio 2 -> DEGRADED_L2
+    tD12D2 = Stateflow.Transition(ch);
+    tD12D2.Source            = sDegL1;
+    tD12D2.Destination       = sDegL2;
+    tD12D2.SourceOClock      = 2;
+    tD12D2.DestinationOClock = 10;
+    tD12D2.LabelString       = '[minor_fault != 0 && deg_level >= 2]';
+    tD12D2.LabelPosition     = [700, 452, 215, 18];
+    tD12D2.ExecutionOrder    = 2;
+
+    % Da DEGRADED_L1: prio 3 -> OPERATIONAL (solo se H7 non isolata e 1 s pulito)
+    tD12O = Stateflow.Transition(ch);
+    tD12O.Source            = sDegL1;
+    tD12O.Destination       = sOper;
+    tD12O.SourceOClock      = 0;
+    tD12O.DestinationOClock = 7;
+    tD12O.LabelString       = '[deg_clear_ready != 0 && h7_isolated == 0 && minor_fault == 0]';
+    tD12O.LabelPosition     = [460, 390, 325, 18];
+    tD12O.ExecutionOrder    = 3;
+
+    % Da DEGRADED_L2: prio 1 -> FAULT_STOP
+    tD22F = Stateflow.Transition(ch);
+    tD22F.Source            = sDegL2;
+    tD22F.Destination       = sFault;
+    tD22F.SourceOClock      = 6;
+    tD22F.DestinationOClock = 5;
+    tD22F.LabelString       = '[grave_fault != 0]';
+    tD22F.LabelPosition     = [460, 610, 110, 18];
+    tD22F.ExecutionOrder    = 1;
+
+    % Da DEGRADED_L2: prio 2 -> DEGRADED_L1
+    tD22D1 = Stateflow.Transition(ch);
+    tD22D1.Source            = sDegL2;
+    tD22D1.Destination       = sDegL1;
+    tD22D1.SourceOClock      = 8;
+    tD22D1.DestinationOClock = 4;
+    tD22D1.LabelString       = '[minor_fault != 0 && deg_level < 2]';
+    tD22D1.LabelPosition     = [705, 540, 205, 18];
+    tD22D1.ExecutionOrder    = 2;
+
+    % Da DEGRADED_L2: prio 3 -> OPERATIONAL (solo se H7 non isolata e 1 s pulito)
+    tD22O = Stateflow.Transition(ch);
+    tD22O.Source            = sDegL2;
+    tD22O.Destination       = sOper;
+    tD22O.SourceOClock      = 0;
+    tD22O.DestinationOClock = 4;
+    tD22O.LabelString       = '[deg_clear_ready != 0 && h7_isolated == 0 && minor_fault == 0]';
+    tD22O.LabelPosition     = [965, 220, 325, 18];
+    tD22O.ExecutionOrder    = 3;
 end
 
 function code = build_fault_classifier_script()
@@ -505,11 +518,11 @@ function code = build_fault_classifier_script()
         'function [grave_fault, minor_fault, deg_level, h7_isolated, init_timeout, deg_clear_ready, fault_code, init_done] = ...\n' ...
         '    g4_fault_classifier(selftest_ok, estop_hw, esp32_alive, h7_alive, ...\n' ...
         '                        batt_pct, temp_deci_c, sensor_fault_mask, g0_fault_flags, ...\n' ...
-        '                        sonar_valid_mask, tof_flags, h7_disagree_trip)\n' ...
+        '                        sonar_valid_mask, tof_flags)\n' ...
         '%%#codegen\n' ...
         '\n' ...
         'persistent init_cnt temp_warn_cnt temp_clr_cnt temp_crit_cnt temp_high_latch ...\n' ...
-        '           batt_warn_cnt batt_clr_cnt batt_crit_cnt batt_low_latch ...\n' ...
+        '           batt_warn_cnt batt_clr_cnt batt_low_latch ...\n' ...
         '           h7_mon_state h7_mon_cnt esp_mon_state esp_mon_cnt ...\n' ...
         '           deg_clear_cnt h7_iso_latch grave_code_latch\n' ...
         'if isempty(init_cnt)\n' ...
@@ -520,7 +533,6 @@ function code = build_fault_classifier_script()
         '    temp_high_latch  = uint8(0);\n' ...
         '    batt_warn_cnt    = uint16(0);\n' ...
         '    batt_clr_cnt     = uint16(0);\n' ...
-        '    batt_crit_cnt    = uint16(0);\n' ...
         '    batt_low_latch   = uint8(0);\n' ...
         '    h7_mon_state     = uint8(0);  %% 0=ATTESA, 1=OK, 2=PERSA (latched)\n' ...
         '    h7_mon_cnt       = uint16(0);\n' ...
@@ -641,7 +653,7 @@ function code = build_fault_classifier_script()
         '    temp_crit_cnt = uint16(0);\n' ...
         'end\n' ...
         '\n' ...
-        '%% 5. Monitor Batteria con isteresi (<=25%%/2 s -> BASSA, >=30%%/2 s -> OK, <=10%%/2 s -> CRIT)\n' ...
+        '%% 5. Monitor Batteria con isteresi (<=25%%/2 s -> BASSA, >=30%%/2 s -> OK, <=10%% -> CRIT immediato Spec. Sez. 4.10)\n' ...
         'if batt_low_latch == uint8(0)\n' ...
         '    batt_clr_cnt = uint16(0);\n' ...
         '    if batt_pct <= uint8(25)\n' ...
@@ -669,16 +681,9 @@ function code = build_fault_classifier_script()
         '        batt_clr_cnt = uint16(0);\n' ...
         '    end\n' ...
         'end\n' ...
-        'if batt_pct <= uint8(10)\n' ...
-        '    if batt_crit_cnt < uint16(100)\n' ...
-        '        batt_crit_cnt = batt_crit_cnt + uint16(1);\n' ...
-        '    end\n' ...
-        'else\n' ...
-        '    batt_crit_cnt = uint16(0);\n' ...
-        'end\n' ...
         '\n' ...
-        '%% 6. Isolamento H7 latched fino a spegnimento (Spec. Sez. 4.5)\n' ...
-        'if (h7_mon_state == uint8(2)) || (h7_disagree_trip ~= uint8(0))\n' ...
+        '%% 6. Isolamento H7 latched fino a spegnimento: SOLO su perdita heartbeat 100 ms (Spec. Sez. 4.5)\n' ...
+        'if h7_mon_state == uint8(2)\n' ...
         '    h7_iso_latch = uint8(1);\n' ...
         'end\n' ...
         'h7_isolated = h7_iso_latch;\n' ...
@@ -714,7 +719,7 @@ function code = build_fault_classifier_script()
         'elseif esp_mon_state == uint8(2)\n' ...
         '    grave_fault = uint8(1);\n' ...
         '    fault_code  = uint8(2);\n' ...
-        'elseif batt_crit_cnt >= uint16(100)\n' ...
+        'elseif batt_pct <= uint8(10)\n' ...
         '    grave_fault = uint8(1);\n' ...
         '    fault_code  = uint8(3);\n' ...
         'elseif temp_crit_cnt >= uint16(250)\n' ...
@@ -729,9 +734,6 @@ function code = build_fault_classifier_script()
         'elseif sf_cnt >= uint8(3)\n' ...
         '    grave_fault = uint8(1);\n' ...
         '    fault_code  = uint8(7);\n' ...
-        'elseif h7_disagree_trip ~= uint8(0)\n' ...
-        '    grave_fault = uint8(1);\n' ...
-        '    fault_code  = uint8(8);\n' ...
         'end\n' ...
         '\n' ...
         '%% Latch causa radice guasto grave fino a spegnimento (diagnostica coerente)\n' ...
@@ -805,8 +807,8 @@ end
 function code = build_motion_controller_script()
 % BUILD_MOTION_CONTROLLER_SCRIPT Controllore moto G4 intero puro + direzione encoder.
     code = sprintf([ ...
-        'function [v_cmd_mms, w_cmd_mrads, brake_mode, drive_mode, h7_disagree_cnt, h7_disagree_trip] = ...\n' ...
-        '    g4_motion_controller(fsm_state, op_mode, deg_level, h7_isolated, h7_alive, ...\n' ...
+        'function [v_cmd_mms, w_cmd_mrads, brake_mode, drive_mode, h7_disagree_cnt] = ...\n' ...
+        '    g4_motion_controller(fsm_state, deg_level, h7_isolated, h7_alive, ...\n' ...
         '                         joy_x, joy_y, joy_buttons, joy_health, ...\n' ...
         '                         sonar_front_mm, sonar_left_mm, sonar_right_mm, sonar_valid_mask, ...\n' ...
         '                         tof_min_mm, tof_flags, pitch_cdeg, ...\n' ...
@@ -836,7 +838,6 @@ function code = build_motion_controller_script()
         'v_cmd_mms        = int16(0);\n' ...
         'w_cmd_mrads      = int16(0);\n' ...
         'brake_mode       = uint8(0);\n' ...
-        'h7_disagree_trip = uint8(0);\n' ...
         '\n' ...
         '%% 1. Selezione drive_mode (PR #13: bit3=CLICK_AUTO, joy_health!=1 -> AUTONOMOUS)\n' ...
         'click_auto = uint8(bitand(joy_buttons, uint8(8)) ~= uint8(0));\n' ...
@@ -1167,8 +1168,9 @@ function code = build_motion_controller_script()
         '    w_cmd_mrads = int16(w_tot);\n' ...
         'end\n' ...
         '\n' ...
-        '%% 11. Verifica consenso H7 <-> G4 (eseguita sempre in OPERATIONAL, inclusi rami frenata)\n' ...
-        'if run_consensus && (fsm_state == uint8(1)) && (h7_alive ~= uint8(0)) && (h7_isolated == uint8(0))\n' ...
+        '%% 11. Monitor consenso H7 <-> G4 (Spec. Sez. 4.5: finche H7 e vivo vince H7,\n' ...
+        '%%     il disaccordo viene solo contato/loggato senza fermare il rover ne isolare H7)\n' ...
+        'if run_consensus && ((fsm_state == uint8(1)) || (fsm_state == uint8(2))) && (h7_alive ~= uint8(0)) && (h7_isolated == uint8(0))\n' ...
         '    dv_cons = int32(v_cmd_mms) - int32(h7_cmd_v_mms);\n' ...
         '    if dv_cons < int32(0)\n' ...
         '        dv_cons = -dv_cons;\n' ...
@@ -1177,19 +1179,14 @@ function code = build_motion_controller_script()
         '    if dw_cons < int32(0)\n' ...
         '        dw_cons = -dw_cons;\n' ...
         '    end\n' ...
-        '    mode_mismatch = (h7_mode ~= op_mode);\n' ...
+        '    %% Confronto omogeneo: h7_mode (H7Mode 0..3) vs fsm_state (0..3)\n' ...
+        '    mode_mismatch = (h7_mode ~= fsm_state);\n' ...
         '    if (dv_cons > int32(30)) || (dw_cons > int32(250)) || mode_mismatch\n' ...
-        '        if dis_cnt < uint8(3)\n' ...
+        '        if dis_cnt < uint8(255)\n' ...
         '            dis_cnt = dis_cnt + uint8(1);\n' ...
         '        end\n' ...
         '    else\n' ...
         '        dis_cnt = uint8(0);\n' ...
-        '    end\n' ...
-        '    if dis_cnt >= uint8(3)\n' ...
-        '        h7_disagree_trip = uint8(1);\n' ...
-        '        v_cmd_mms        = int16(0);\n' ...
-        '        w_cmd_mrads      = int16(0);\n' ...
-        '        brake_mode       = uint8(2);\n' ...
         '    end\n' ...
         'else\n' ...
         '    dis_cnt = uint8(0);\n' ...

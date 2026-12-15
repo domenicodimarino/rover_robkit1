@@ -7,7 +7,7 @@
 - **Target**: `ert.tlc`, `ARM Compatible->ARM Cortex-M`, C99, `-Os`
 - **Packaging**: `Nonreusable function` (dati statici, diversita Livello 2 rispetto a H7)
 - **Aritmetica**: `PurelyIntegerCode = on` (zero `float`, zero `double`)
-- **Stateflow**: grafico gerarchico (`INIT`, `OPERATIONAL`, `DEGRADED {L1, L2}`, `FAULT_STOP`)
+- **Stateflow**: grafico flat a un solo livello (`INIT`, `OPERATIONAL`, `DEGRADED_L1`, `DEGRADED_L2`, `FAULT_STOP`), zero `after()`/`duration()`, contatori espliciti
 - **Passo fisso**: `20 ms` (`50 Hz`, `ROVER_PERIOD_SUPERVISOR_MS`)
 
 ## File generati
