@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "bridge_arbiter.h"
 #include "bridge_mode.h"
 
 /** @brief Core dedicato al task set hard real-time (APP_CPU, uniprocessore deterministico). */
@@ -31,18 +32,47 @@
 #define BRIDGE_PRIO_STATUS                (8U)
 
 /** @brief Dimensione stack statico per ciascun task RT su Core 1 [byte]. */
-#define BRIDGE_STACK_RT_BYTES             (3072U)
+#define BRIDGE_STACK_RT_BYTES             (4096U)
 
 /** @brief Soglia watchdog failover H7 -> G4 (allineata a ROVER_TIMEOUT_ESP32_FAILOVER_MS) [ms]. */
 #define BRIDGE_TIMEOUT_H7_FAILOVER_MS     (150U)
 /** @brief Soglia watchdog stop doppia board (allineata a ROVER_TIMEOUT_ESP32_STOP_MS) [ms]. */
 #define BRIDGE_TIMEOUT_DUAL_STOP_MS       (200U)
+/** @brief Periodo di ripetizione frame ESTOP_ESP32 verso G0/CAN durante stato STOP [ms]. */
+#define BRIDGE_ESTOP_REPEAT_PERIOD_MS     (50U)
+/** @brief Timeout acquisizione mutex stato arbitro [ms]. */
+#define BRIDGE_ARBITER_LOCK_TIMEOUT_MS    (2U)
 
 /**
  * @brief Inizializza stato/metriche e crea staticamente i 5 task RT su Core 1.
  * @return true se tutti i moduli e task sono stati avviati correttamente, false altrimenti.
  */
 bool bridge_tasks_start(void);
+
+/**
+ * @brief Avvia l'arbitro ESP32 in modalita NORMAL inizializzando i watchdog al tempo corrente.
+ * @param now_ms Timestamp corrente in millisecondi.
+ * @return true se la transizione INIT -> NORMAL e riuscita, false altrimenti.
+ */
+bool bridge_tasks_arbiter_start_normal(uint32_t now_ms);
+
+/**
+ * @brief Copia in sicurezza uno snapshot completo dello stato corrente dell'arbitro.
+ * @param out_snap Puntatore alla struttura snapshot di destinazione.
+ * @return true se la lettura e riuscita, false altrimenti.
+ */
+bool bridge_tasks_get_arbiter_snapshot(bridge_arbiter_snapshot_t *out_snap);
+
+/**
+ * @brief Richiede il ripristino dell'arbitro da STOP/DEGRADED preservando gli isolamenti.
+ * @param rover_stopped True se il rover e fermo.
+ * @param operator_cmd  True se l'operatore ha comandato la ripresa.
+ * @param now_ms        Timestamp corrente in millisecondi.
+ * @return true se il ripristino e stato accettato, false altrimenti.
+ */
+bool bridge_tasks_arbiter_request_recovery(bool rover_stopped,
+                                           bool operator_cmd,
+                                           uint32_t now_ms);
 
 /**
  * @brief Notifica immediatamente task_estop con la causa specificata.

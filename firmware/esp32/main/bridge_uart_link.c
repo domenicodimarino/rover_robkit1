@@ -84,6 +84,7 @@ static void bridge_uart_clear_stats(bridge_uart_stats_t *stats)
         stats->rx_err_msg_crc = 0U;
         stats->rx_err_seq_dup = 0U;
         stats->rx_err_seq_old = 0U;
+        stats->rx_seq_resyncs = 0U;
         stats->rx_queue_dropped = 0U;
         stats->last_rx_ok_ms = 0U;
         stats->has_rx_ok = false;
@@ -100,6 +101,7 @@ void bridge_uart_link_init(bridge_uart_link_t *ctx, bridge_uart_mode_t mode)
 
         for (uint8_t i = 0U; i < BRIDGE_UART_MAX_CHANNELS; i++) {
             rover_seq_rx_init(&ctx->seq_rx[i]);
+            ctx->seq_old_consec[i] = 0U;
         }
 
         bridge_uart_clear_stats(&ctx->stats);
@@ -184,6 +186,33 @@ void bridge_uart_link_record_tx(bridge_uart_link_t *ctx)
     }
 }
 
+/**
+ * @brief Registra l'accettazione di un frame RX valido aggiornando contatori e timestamp.
+ * @param ctx    Puntatore al contesto del link UART.
+ * @param slot   Slot canale gia validato (< BRIDGE_UART_MAX_CHANNELS).
+ * @param now_ms Timestamp corrente in millisecondi.
+ */
+static void bridge_uart_accept_rx_frame(bridge_uart_link_t *ctx,
+                                        uint8_t slot,
+                                        uint32_t now_ms)
+{
+    if ((ctx != NULL) && (slot < BRIDGE_UART_MAX_CHANNELS)) {
+        ctx->seq_old_consec[slot] = 0U;
+        ctx->stats.rx_frames_ok++;
+        ctx->stats.last_rx_ok_ms = now_ms;
+        ctx->stats.has_rx_ok = true;
+        if (slot == BRIDGE_UART_SLOT_G0_WHEEL) {
+            ctx->stats.rx_g0_wheel_ok++;
+        } else if (slot == BRIDGE_UART_SLOT_G0_IMU) {
+            ctx->stats.rx_g0_imu_ok++;
+        } else if (slot == BRIDGE_UART_SLOT_G0_ODO) {
+            ctx->stats.rx_g0_odo_ok++;
+        } else {
+            /* Altri ID validi in modalita loopback. */
+        }
+    }
+}
+
 bridge_uart_rx_status_t bridge_uart_link_feed_byte(bridge_uart_link_t *ctx,
                                                    uint8_t byte,
                                                    uint32_t now_ms,
@@ -213,18 +242,7 @@ bridge_uart_rx_status_t bridge_uart_link_feed_byte(bridge_uart_link_t *ctx,
 
                 switch (msg_status) {
                     case ROVER_MSG_OK:
-                        ctx->stats.rx_frames_ok++;
-                        ctx->stats.last_rx_ok_ms = now_ms;
-                        ctx->stats.has_rx_ok = true;
-                        if (slot == BRIDGE_UART_SLOT_G0_WHEEL) {
-                            ctx->stats.rx_g0_wheel_ok++;
-                        } else if (slot == BRIDGE_UART_SLOT_G0_IMU) {
-                            ctx->stats.rx_g0_imu_ok++;
-                        } else if (slot == BRIDGE_UART_SLOT_G0_ODO) {
-                            ctx->stats.rx_g0_odo_ok++;
-                        } else {
-                            /* Altri ID validi in modalita loopback. */
-                        }
+                        bridge_uart_accept_rx_frame(ctx, slot, now_ms);
                         rx_status = BRIDGE_UART_RX_FRAME_OK;
                         break;
                     case ROVER_MSG_ERR_CRC:
@@ -236,8 +254,23 @@ bridge_uart_rx_status_t bridge_uart_link_feed_byte(bridge_uart_link_t *ctx,
                         rx_status = BRIDGE_UART_RX_ERR_SEQ_DUP;
                         break;
                     case ROVER_MSG_ERR_SEQ_OLD:
-                        ctx->stats.rx_err_seq_old++;
-                        rx_status = BRIDGE_UART_RX_ERR_SEQ_OLD;
+                        ctx->seq_old_consec[slot]++;
+                        if (ctx->seq_old_consec[slot] >= BRIDGE_UART_SEQ_OLD_RESYNC_LIMIT) {
+                            rover_seq_rx_init(&ctx->seq_rx[slot]);
+                            if (rover_msg_rx_validate(out_frame->data,
+                                                      &ctx->seq_rx[slot]) == ROVER_MSG_OK) {
+                                ctx->stats.rx_seq_resyncs++;
+                                bridge_uart_accept_rx_frame(ctx, slot, now_ms);
+                                rx_status = BRIDGE_UART_RX_FRAME_OK;
+                            } else {
+                                ctx->seq_old_consec[slot] = 0U;
+                                ctx->stats.rx_err_seq_old++;
+                                rx_status = BRIDGE_UART_RX_ERR_SEQ_OLD;
+                            }
+                        } else {
+                            ctx->stats.rx_err_seq_old++;
+                            rx_status = BRIDGE_UART_RX_ERR_SEQ_OLD;
+                        }
                         break;
                     default:
                         ctx->stats.rx_err_msg_crc++;
@@ -280,6 +313,7 @@ void bridge_uart_link_reset_rx_seq(bridge_uart_link_t *ctx)
     if (ctx != NULL) {
         for (uint8_t i = 0U; i < BRIDGE_UART_MAX_CHANNELS; i++) {
             rover_seq_rx_init(&ctx->seq_rx[i]);
+            ctx->seq_old_consec[i] = 0U;
         }
     }
 }

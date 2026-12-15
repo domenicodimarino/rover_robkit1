@@ -1,0 +1,89 @@
+// Mini Rover STEVAL-ROBKIT1 - UML Class / Module Diagram (Moduli C STM32G4 - P2)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+digraph G4_Class_Modules {
+    graph [
+        rankdir=TB,
+        splines=polyline,
+        nodesep=0.45,
+        ranksep=0.65,
+        fontname="Helvetica",
+        fontsize=15,
+        label=<<b>UML Class / Module Diagram — Moduli C MISRA-C:2012 &amp; Embedded Coder STM32G4 (P2)</b>>,
+        labelloc="t",
+        pad="0.3",
+        bgcolor="white"
+    ];
+    node [fontname="Helvetica", fontsize=9.2, shape=none, margin=0];
+    edge [fontname="Helvetica", fontsize=8.5, color="#334155", arrowsize=0.8];
+
+    // Row 1: Protocollo comune
+    c_rover_msg [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#475569" BGCOLOR="#f8fafc">
+        <TR><TD BGCOLOR="#e2e8f0"><FONT POINT-SIZE="8">&laquo;common&raquo;</FONT><BR/><B>rover_msg.h + rover_params.h</B></TD></TR>
+        <TR><TD ALIGN="LEFT">+ rover_seq_rx_t (rover_msg.h)<BR ALIGN="LEFT"/>+ ROVER_WHEEL_BASE_MM = 135 / _M = 0.135F (rover_params.h)<BR ALIGN="LEFT"/>+ ROVER_V_MAX_MMS = 250 / _MS = 0.25F (rover_params.h)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ rover_msg_tx_finalize(data, seq)<BR ALIGN="LEFT"/>+ rover_msg_rx_validate(data, rx_ctx)<BR ALIGN="LEFT"/>+ rover_uart_encode(frame, out14)<BR ALIGN="LEFT"/>+ rover_uart_parser_feed(parser, byte, out)<BR ALIGN="LEFT"/></TD></TR>
+        </TABLE>>];
+
+    // Row 2: Moduli P2 driver & logica pura
+    c_sonar [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#0284c7" BGCOLOR="#f0f9ff">
+        <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;module&raquo;</FONT><BR/><B>g4_sonar_sched (T33)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">- slot_idx: uint8_t (F-L-F-R)<BR ALIGN="LEFT"/>- dist_mm[3]: uint16_t<BR ALIGN="LEFT"/>- timeout_cnt[3]: uint8_t<BR ALIGN="LEFT"/>- sudden_flag: bool<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_sonar_sched_init(s)<BR ALIGN="LEFT"/>+ g4_sonar_sched_next_slot(s)<BR ALIGN="LEFT"/>+ g4_sonar_sched_on_echo(s, slot, us, rot)<BR ALIGN="LEFT"/>+ g4_sonar_sched_health_mask(s): uint8_t<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#e0f2fe"><FONT POINT-SIZE="8.5">MISRA: 0 viol. | ARM -Os: 367 B Flash, 0 B RAM</FONT></TD></TR>
+        </TABLE>>];
+
+    c_env [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#0284c7" BGCOLOR="#f0f9ff">
+        <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;module&raquo;</FONT><BR/><B>g4_env_monitor (T33)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">- temp_deci_c: int16_t<BR ALIGN="LEFT"/>- batt_mv: uint16_t<BR ALIGN="LEFT"/>- temp_warn/crit_cnt: uint16_t<BR ALIGN="LEFT"/>- batt_warn/crit_cnt: uint16_t<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_env_monitor_init(m)<BR ALIGN="LEFT"/>+ g4_env_monitor_step(m, adc[4], dt_ms)<BR ALIGN="LEFT"/>+ g4_env_monitor_requires_degraded(m)<BR ALIGN="LEFT"/>+ g4_env_monitor_requires_stop(m)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#e0f2fe"><FONT POINT-SIZE="8.5">MISRA: 0 viol. | ARM -Os: 464 B Flash, 0 B RAM</FONT></TD></TR>
+        </TABLE>>];
+
+    c_uart [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#0f766e" BGCOLOR="#f0fdfa">
+        <TR><TD BGCOLOR="#99f6e4"><FONT POINT-SIZE="8">&laquo;module&raquo;</FONT><BR/><B>g4_uart_backup + g4_uart_link (T31)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">- rx_ring[128]: uint8_t<BR ALIGN="LEFT"/>- tx_buf[14]: uint8_t (IT async)<BR ALIGN="LEFT"/>- s_tx_busy: volatile bool<BR ALIGN="LEFT"/>- stats: g4_uart_backup_stats_t<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_uart_backup_init(mode)<BR ALIGN="LEFT"/>+ g4_uart_backup_send_frame(f)<BR ALIGN="LEFT"/>+ g4_uart_backup_poll_rx(now, out, max)<BR ALIGN="LEFT"/>+ g4_uart_backup_on_rx/tx_cplt() / on_error()<BR ALIGN="LEFT"/>+ g4_uart_link_select_source(can, uart)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#ccfbf1"><FONT POINT-SIZE="8.5">MISRA: 0 viol. | ARM -Os: 1204 B Flash, 271 B RAM</FONT></TD></TR>
+        </TABLE>>];
+
+    c_mode [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#ca8a04" BGCOLOR="#fefce8">
+        <TR><TD BGCOLOR="#fef08a"><FONT POINT-SIZE="8">&laquo;module&raquo;</FONT><BR/><B>g4_mode + g4_timing (T10)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">- mode: rover_op_mode_t<BR ALIGN="LEFT"/>- h7_isolated: bool<BR ALIGN="LEFT"/>- dwt_hi: uint64_t<BR ALIGN="LEFT"/>- task_stats[7]: g4_task_stats_t<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_mode_request_degraded(ctx)<BR ALIGN="LEFT"/>+ g4_mode_request_stop(ctx, reason)<BR ALIGN="LEFT"/>+ g4_mode_request_recovery(ctx, stopped)<BR ALIGN="LEFT"/>+ g4_timing_record(id, rel, st, fin, D)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#fef9c3"><FONT POINT-SIZE="8.5">MISRA: 0 viol. | 1684 run / 0 miss su NUCLEO-G4</FONT></TD></TR>
+        </TABLE>>];
+
+    // Row 3: Embedded Coder Supervisor
+    c_sup [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#7c3aed" BGCOLOR="#f5f3ff">
+        <TR><TD BGCOLOR="#ddd6fe"><FONT POINT-SIZE="8">&laquo;Embedded Coder&raquo;</FONT><BR/><B>g4_supervisor (T32)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_supervisor_U: ExtU_g4_supervisor_T (24 in interi)<BR ALIGN="LEFT"/>+ g4_supervisor_Y: ExtY_g4_supervisor_T (11 out interi)<BR ALIGN="LEFT"/>+ g4_supervisor_DW: DW_g4_supervisor_T (stato statico)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_supervisor_initialize(void)<BR ALIGN="LEFT"/>+ g4_supervisor_step(void)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#ede9fe"><FONT POINT-SIZE="8.5">Intero puro (0 float/double) | SIL: 260/260 bit-exact<BR/>MISRA: 0 viol. | ARM -Os: 2664 B Flash, 112 B RAM</FONT></TD></TR>
+        </TABLE>>];
+
+    // Row 4: CAN driver (PR #20)
+    c_can [label=<
+        <TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#db2777" BGCOLOR="#fdf2f8">
+        <TR><TD BGCOLOR="#fbcfe8"><FONT POINT-SIZE="8">&laquo;driver&raquo;</FONT><BR/><B>g4_can (PR #20)</B></TD></TR>
+        <TR><TD ALIGN="LEFT">+ g4_can_init()<BR ALIGN="LEFT"/>+ g4_can_send_frame(frame)<BR ALIGN="LEFT"/>+ g4_can_send_payload(id, data, dlc)<BR ALIGN="LEFT"/>+ g4_can_poll_rx(frame)<BR ALIGN="LEFT"/></TD></TR>
+        <TR><TD BGCOLOR="#fce7f3"><FONT POINT-SIZE="8.5">FDCAN1 500 kbit/s (testato G4 &lt;-&gt; ESP32)</FONT></TD></TR>
+        </TABLE>>];
+
+    // Dipendenze UML
+    c_uart -> c_rover_msg [style=dashed, label="«use» framing/CRC"];
+    c_can  -> c_rover_msg [style=dashed, label="«use» pack/validate"];
+    c_mode -> c_rover_msg [style=dashed, label="«use» rover_op_mode_t"];
+
+    c_sonar -> c_sup [label="dist_mm, valid_mask"];
+    c_env   -> c_sup [label="temp_deci_c, batt_pct"];
+    c_uart  -> c_sup [label="fallback H7 RX"];
+    c_can   -> c_sup [label="H7/ESP32 CAN RX"];
+    c_sup   -> c_mode [label="op_mode, estop_req"];
+    c_sup   -> c_can  [label="0x21 CMD_G4, 0x11 ESTOP"];
+}
