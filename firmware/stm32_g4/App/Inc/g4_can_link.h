@@ -4,7 +4,8 @@
  * @brief   Logica pura di filtro ID, pacing TX 4 ms, validazione seq/CRC e heartbeat CAN per STM32G4.
  *
  * Modulo privo di dipendenze HAL/FreeRTOS per consentire unit test su host PC e verifica
- * statica MISRA-C:2012. Allineato a firmware/common/rover.dbc e rover_params.h.
+ * statica MISRA-C:2012. Gli identificativi CAN provengono direttamente dagli header
+ * generati da cantools (firmware/common/cantools/rover.h, Spec. Sez. 4.7).
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -22,31 +23,11 @@ extern "C" {
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "rover.h"
 #include "rover_msg.h"
 #include "rover_params.h"
 
-/* Identificativi CAN standard a 11 bit allineati a firmware/common/rover.dbc */
-#define G4_CAN_ID_ESTOP_H7              (0x10U) /**< Stop emergenza emesso da H7. */
-#define G4_CAN_ID_ESTOP_G4              (0x11U) /**< Stop emergenza emesso da G4. */
-#define G4_CAN_ID_ESTOP_ESP32           (0x12U) /**< Stop emergenza emesso da ESP32. */
-#define G4_CAN_ID_ISOLATE_H7            (0x18U) /**< Richiesta isolamento emessa da H7. */
-#define G4_CAN_ID_ISOLATE_G4            (0x19U) /**< Richiesta isolamento emessa da G4. */
-#define G4_CAN_ID_CMD_H7                (0x20U) /**< Comando guida da H7. */
-#define G4_CAN_ID_CMD_G4                (0x21U) /**< Comando guida da G4. */
-#define G4_CAN_ID_H7_TOF_DIST           (0x30U) /**< Distanze ToF 3 zone da H7. */
-#define G4_CAN_ID_H7_ATTITUDE_TOF       (0x31U) /**< Assetto IMU e flag ToF da H7. */
-#define G4_CAN_ID_H7_HEADING_IMU        (0x32U) /**< Heading e gyro da H7. */
-#define G4_CAN_ID_H7_HEALTH             (0x33U) /**< Batteria e diagnostica da H7. */
-#define G4_CAN_ID_G4_SONAR_DIST         (0x38U) /**< Distanze 3 sonar da G4. */
-#define G4_CAN_ID_G4_SONAR_TEMP         (0x39U) /**< Stato ostacoli e temperatura da G4. */
-#define G4_CAN_ID_JOYSTICK              (0x3AU) /**< Comandi joystick/gamepad (0x3A). */
-#define G4_CAN_ID_G4_HEALTH             (0x3BU) /**< Batteria e diagnostica da G4. */
-#define G4_CAN_ID_G0_WHEEL_STATE        (0x40U) /**< Velocita ruote e stato G0. */
-#define G4_CAN_ID_G0_IMU_DIAG           (0x41U) /**< Diagnostica IMU/rail 6V G0. */
-#define G4_CAN_ID_G0_ODOMETRY           (0x50U) /**< Odometria Midpoint G0. */
-#define G4_CAN_ID_ESP32_STATUS          (0x58U) /**< Stato arbitro ESP32. */
-
-/** @brief Numero massimo di ID CAN gestiti dal link STM32G4. */
+/** @brief Numero massimo di ID CAN gestiti dal link STM32G4 (tutti i 19 ID di rover.dbc). */
 #define G4_CAN_MAX_CHANNELS             (19U)
 
 /** @brief Intervallo minimo di pacing TX sul bus CAN per proteggere RXB0/RXB1 di H7 [ms]. */

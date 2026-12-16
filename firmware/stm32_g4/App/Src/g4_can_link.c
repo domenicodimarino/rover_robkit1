@@ -24,25 +24,25 @@
 static uint8_t g4_can_find_channel_idx(uint16_t frame_id)
 {
     static const uint16_t s_channel_ids[G4_CAN_MAX_CHANNELS] = {
-        G4_CAN_ID_ESTOP_H7,
-        G4_CAN_ID_ESTOP_G4,
-        G4_CAN_ID_ESTOP_ESP32,
-        G4_CAN_ID_ISOLATE_H7,
-        G4_CAN_ID_ISOLATE_G4,
-        G4_CAN_ID_CMD_H7,
-        G4_CAN_ID_CMD_G4,
-        G4_CAN_ID_H7_TOF_DIST,
-        G4_CAN_ID_H7_ATTITUDE_TOF,
-        G4_CAN_ID_H7_HEADING_IMU,
-        G4_CAN_ID_H7_HEALTH,
-        G4_CAN_ID_G4_SONAR_DIST,
-        G4_CAN_ID_G4_SONAR_TEMP,
-        G4_CAN_ID_JOYSTICK,
-        G4_CAN_ID_G4_HEALTH,
-        G4_CAN_ID_G0_WHEEL_STATE,
-        G4_CAN_ID_G0_IMU_DIAG,
-        G4_CAN_ID_G0_ODOMETRY,
-        G4_CAN_ID_ESP32_STATUS
+        (uint16_t)ROVER_ESTOP_H7_FRAME_ID,
+        (uint16_t)ROVER_ESTOP_G4_FRAME_ID,
+        (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_H7_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_G4_FRAME_ID,
+        (uint16_t)ROVER_CMD_H7_FRAME_ID,
+        (uint16_t)ROVER_CMD_G4_FRAME_ID,
+        (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID,
+        (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID,
+        (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID,
+        (uint16_t)ROVER_H7_HEALTH_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID,
+        (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID,
+        (uint16_t)ROVER_G4_HEALTH_FRAME_ID,
+        (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID,
+        (uint16_t)ROVER_G0_IMU_DIAG_FRAME_ID,
+        (uint16_t)ROVER_G0_ODOMETRY_FRAME_ID,
+        (uint16_t)ROVER_ESP32_STATUS_FRAME_ID
     };
     uint8_t found = G4_CAN_INVALID_CHANNEL_IDX;
     uint8_t i = 0U;
@@ -93,22 +93,22 @@ static rover_board_id_t g4_can_source_board_for_id(uint16_t frame_id)
     rover_board_id_t board = ROVER_BOARD_NONE;
 
     switch (frame_id) {
-        case G4_CAN_ID_ESTOP_H7:
-        case G4_CAN_ID_ISOLATE_H7:
-        case G4_CAN_ID_CMD_H7:
-        case G4_CAN_ID_H7_TOF_DIST:
-        case G4_CAN_ID_H7_ATTITUDE_TOF:
-        case G4_CAN_ID_H7_HEADING_IMU:
-        case G4_CAN_ID_H7_HEALTH:
+        case ROVER_ESTOP_H7_FRAME_ID:
+        case ROVER_ISOLATE_H7_FRAME_ID:
+        case ROVER_CMD_H7_FRAME_ID:
+        case ROVER_H7_TOF_DIST_FRAME_ID:
+        case ROVER_H7_ATTITUDE_TOF_FRAME_ID:
+        case ROVER_H7_HEADING_IMU_FRAME_ID:
+        case ROVER_H7_HEALTH_FRAME_ID:
             board = ROVER_BOARD_H7;
             break;
 
-        case G4_CAN_ID_ESTOP_ESP32:
-        case G4_CAN_ID_JOYSTICK:
-        case G4_CAN_ID_G0_WHEEL_STATE:
-        case G4_CAN_ID_G0_IMU_DIAG:
-        case G4_CAN_ID_G0_ODOMETRY:
-        case G4_CAN_ID_ESP32_STATUS:
+        case ROVER_ESTOP_ESP32_FRAME_ID:
+        case ROVER_ESP32_JOYSTICK_FRAME_ID:
+        case ROVER_G0_WHEEL_STATE_FRAME_ID:
+        case ROVER_G0_IMU_DIAG_FRAME_ID:
+        case ROVER_G0_ODOMETRY_FRAME_ID:
+        case ROVER_ESP32_STATUS_FRAME_ID:
             board = ROVER_BOARD_ESP32;
             break;
 
@@ -144,13 +144,12 @@ bool g4_can_link_is_tx_allowed(g4_can_mode_t mode, uint16_t frame_id)
         allowed = (g4_can_find_channel_idx(frame_id) != G4_CAN_INVALID_CHANNEL_IDX);
     } else {
         switch (frame_id) {
-            case G4_CAN_ID_ESTOP_G4:
-            case G4_CAN_ID_ISOLATE_G4:
-            case G4_CAN_ID_CMD_G4:
-            case G4_CAN_ID_G4_SONAR_DIST:
-            case G4_CAN_ID_G4_SONAR_TEMP:
-            case G4_CAN_ID_JOYSTICK:
-            case G4_CAN_ID_G4_HEALTH:
+            case ROVER_ESTOP_G4_FRAME_ID:
+            case ROVER_ISOLATE_G4_FRAME_ID:
+            case ROVER_CMD_G4_FRAME_ID:
+            case ROVER_G4_SONAR_DIST_FRAME_ID:
+            case ROVER_G4_SONAR_TEMP_FRAME_ID:
+            case ROVER_G4_HEALTH_FRAME_ID:
                 allowed = true;
                 break;
 
@@ -171,19 +170,19 @@ bool g4_can_link_is_rx_allowed(g4_can_mode_t mode, uint16_t frame_id)
         allowed = (g4_can_find_channel_idx(frame_id) != G4_CAN_INVALID_CHANNEL_IDX);
     } else {
         switch (frame_id) {
-            case G4_CAN_ID_ESTOP_H7:
-            case G4_CAN_ID_ESTOP_ESP32:
-            case G4_CAN_ID_ISOLATE_H7:
-            case G4_CAN_ID_CMD_H7:
-            case G4_CAN_ID_H7_TOF_DIST:
-            case G4_CAN_ID_H7_ATTITUDE_TOF:
-            case G4_CAN_ID_H7_HEADING_IMU:
-            case G4_CAN_ID_H7_HEALTH:
-            case G4_CAN_ID_JOYSTICK:
-            case G4_CAN_ID_G0_WHEEL_STATE:
-            case G4_CAN_ID_G0_IMU_DIAG:
-            case G4_CAN_ID_G0_ODOMETRY:
-            case G4_CAN_ID_ESP32_STATUS:
+            case ROVER_ESTOP_H7_FRAME_ID:
+            case ROVER_ESTOP_ESP32_FRAME_ID:
+            case ROVER_ISOLATE_H7_FRAME_ID:
+            case ROVER_CMD_H7_FRAME_ID:
+            case ROVER_H7_TOF_DIST_FRAME_ID:
+            case ROVER_H7_ATTITUDE_TOF_FRAME_ID:
+            case ROVER_H7_HEADING_IMU_FRAME_ID:
+            case ROVER_H7_HEALTH_FRAME_ID:
+            case ROVER_ESP32_JOYSTICK_FRAME_ID:
+            case ROVER_G0_WHEEL_STATE_FRAME_ID:
+            case ROVER_G0_IMU_DIAG_FRAME_ID:
+            case ROVER_G0_ODOMETRY_FRAME_ID:
+            case ROVER_ESP32_STATUS_FRAME_ID:
                 allowed = true;
                 break;
 
@@ -203,7 +202,7 @@ bool g4_can_link_is_priority_bypass(g4_can_mode_t mode, uint16_t frame_id)
     if (mode == G4_CAN_MODE_LOOPBACK) {
         bypass = g4_can_link_is_estop_id(frame_id);
     } else {
-        bypass = (frame_id == G4_CAN_ID_ESTOP_G4);
+        bypass = (frame_id == (uint16_t)ROVER_ESTOP_G4_FRAME_ID);
     }
 
     return bypass;
@@ -213,9 +212,9 @@ bool g4_can_link_is_estop_id(uint16_t frame_id)
 {
     bool is_estop = false;
 
-    if ((frame_id == G4_CAN_ID_ESTOP_H7) ||
-        (frame_id == G4_CAN_ID_ESTOP_G4) ||
-        (frame_id == G4_CAN_ID_ESTOP_ESP32)) {
+    if ((frame_id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID) ||
+        (frame_id == (uint16_t)ROVER_ESTOP_G4_FRAME_ID) ||
+        (frame_id == (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID)) {
         is_estop = true;
     }
 

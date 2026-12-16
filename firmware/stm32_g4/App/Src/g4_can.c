@@ -19,6 +19,9 @@
 /** @brief Maschera a 11 bit per identificativi CAN standard. */
 #define G4_CAN_STD_ID_MASK              (0x7FFU)
 
+/** @brief Capienza massima payload FDCAN copiabile da HAL_FDCAN_GetRxMessage() (DLC 9..15). */
+#define G4_CAN_HAL_RX_BUF_SIZE          (64U)
+
 /** @brief Maschera notifiche interrupt abilitate su FDCAN1. */
 #define G4_CAN_ACTIVE_ITS               (FDCAN_IT_RX_FIFO0_NEW_MESSAGE | \
                                          FDCAN_IT_RX_FIFO0_MESSAGE_LOST | \
@@ -93,29 +96,29 @@ static bool g4_can_configure_filters(FDCAN_HandleTypeDef *hfdcan, g4_can_mode_t 
 
     if (mode == G4_CAN_MODE_LOOPBACK) {
         ok = g4_can_add_std_filter(hfdcan, 0U, FDCAN_FILTER_RANGE,
-                                   G4_CAN_ID_ESTOP_H7, G4_CAN_ID_ESP32_STATUS);
+                                   ROVER_ESTOP_H7_FRAME_ID, ROVER_ESP32_STATUS_FRAME_ID);
     } else {
         ok = g4_can_add_std_filter(hfdcan, 0U, FDCAN_FILTER_DUAL,
-                                   G4_CAN_ID_ESTOP_H7, G4_CAN_ID_ESTOP_ESP32);
+                                   ROVER_ESTOP_H7_FRAME_ID, ROVER_ESTOP_ESP32_FRAME_ID);
         if (ok) {
             ok = g4_can_add_std_filter(hfdcan, 1U, FDCAN_FILTER_DUAL,
-                                       G4_CAN_ID_ISOLATE_H7, G4_CAN_ID_CMD_H7);
+                                       ROVER_ISOLATE_H7_FRAME_ID, ROVER_CMD_H7_FRAME_ID);
         }
         if (ok) {
             ok = g4_can_add_std_filter(hfdcan, 2U, FDCAN_FILTER_RANGE,
-                                       G4_CAN_ID_H7_TOF_DIST, G4_CAN_ID_H7_HEALTH);
+                                       ROVER_H7_TOF_DIST_FRAME_ID, ROVER_H7_HEALTH_FRAME_ID);
         }
         if (ok) {
             ok = g4_can_add_std_filter(hfdcan, 3U, FDCAN_FILTER_DUAL,
-                                       G4_CAN_ID_JOYSTICK, G4_CAN_ID_G0_WHEEL_STATE);
+                                       ROVER_ESP32_JOYSTICK_FRAME_ID, ROVER_G0_WHEEL_STATE_FRAME_ID);
         }
         if (ok) {
             ok = g4_can_add_std_filter(hfdcan, 4U, FDCAN_FILTER_DUAL,
-                                       G4_CAN_ID_G0_IMU_DIAG, G4_CAN_ID_G0_ODOMETRY);
+                                       ROVER_G0_IMU_DIAG_FRAME_ID, ROVER_G0_ODOMETRY_FRAME_ID);
         }
         if (ok) {
             ok = g4_can_add_std_filter(hfdcan, 5U, FDCAN_FILTER_DUAL,
-                                       G4_CAN_ID_ESP32_STATUS, G4_CAN_ID_ESP32_STATUS);
+                                       ROVER_ESP32_STATUS_FRAME_ID, ROVER_ESP32_STATUS_FRAME_ID);
         }
     }
 
@@ -383,22 +386,17 @@ void g4_can_reset_stats(void)
     }
 }
 
-/**
- * @brief Callback HAL su eventi RX FIFO 0 di FDCAN1 (eseguita in contesto ISR).
- * @param hfdcan     Handle FDCAN1 sorgente.
- * @param RxFifo0ITs Maschera dei flag interrupt attivi su RX FIFO 0.
- */
-void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
+void g4_can_on_rx_fifo0_callback(FDCAN_HandleTypeDef *hfdcan, uint32_t rx_fifo0_its)
 {
     if ((hfdcan != NULL) && (hfdcan == s_hfdcan)) {
-        if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_MESSAGE_LOST) != 0U) {
+        if ((rx_fifo0_its & FDCAN_IT_RX_FIFO0_MESSAGE_LOST) != 0U) {
             s_isr_rx_dropped++;
         }
 
-        if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != 0U) {
+        if ((rx_fifo0_its & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) != 0U) {
             while (HAL_FDCAN_GetRxFifoFillLevel(hfdcan, FDCAN_RX_FIFO0) > 0U) {
                 FDCAN_RxHeaderTypeDef rx_hdr = {0};
-                uint8_t rx_data[ROVER_CAN_DLC] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+                uint8_t rx_data[G4_CAN_HAL_RX_BUF_SIZE] = {0U};
 
                 if (HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &rx_hdr, rx_data) != HAL_OK) {
                     break;
@@ -430,15 +428,10 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
     }
 }
 
-/**
- * @brief Callback HAL su eventi stato errori FDCAN1 (eseguita in contesto ISR).
- * @param hfdcan        Handle FDCAN1 sorgente.
- * @param ErrorStatusITs Maschera dei flag di stato errore attivi.
- */
-void HAL_FDCAN_ErrorStatusCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t ErrorStatusITs)
+void g4_can_on_error_status_callback(FDCAN_HandleTypeDef *hfdcan, uint32_t error_status_its)
 {
     if ((hfdcan != NULL) && (hfdcan == s_hfdcan)) {
-        if ((ErrorStatusITs & FDCAN_IT_BUS_OFF) != 0U) {
+        if ((error_status_its & FDCAN_IT_BUS_OFF) != 0U) {
             FDCAN_ProtocolStatusTypeDef proto = {0};
             if (HAL_FDCAN_GetProtocolStatus(hfdcan, &proto) == HAL_OK) {
                 if (proto.BusOff != 0U) {

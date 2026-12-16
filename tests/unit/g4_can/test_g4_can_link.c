@@ -48,49 +48,65 @@ static rover_can_frame_t make_signed_frame(uint16_t id, uint8_t b0, uint8_t *tx_
 static void test_tx_rx_id_filters_normal_and_loopback(void)
 {
     const uint16_t normal_tx_ids[] = {
-        G4_CAN_ID_ESTOP_G4,
-        G4_CAN_ID_ISOLATE_G4,
-        G4_CAN_ID_CMD_G4,
-        G4_CAN_ID_G4_SONAR_DIST,
-        G4_CAN_ID_G4_SONAR_TEMP,
-        G4_CAN_ID_JOYSTICK,
-        G4_CAN_ID_G4_HEALTH
+        (uint16_t)ROVER_ESTOP_G4_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_G4_FRAME_ID,
+        (uint16_t)ROVER_CMD_G4_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID,
+        (uint16_t)ROVER_G4_HEALTH_FRAME_ID
     };
     const uint16_t normal_rx_ids[] = {
-        G4_CAN_ID_ESTOP_H7,
-        G4_CAN_ID_ESTOP_ESP32,
-        G4_CAN_ID_ISOLATE_H7,
-        G4_CAN_ID_CMD_H7,
-        G4_CAN_ID_H7_TOF_DIST,
-        G4_CAN_ID_H7_ATTITUDE_TOF,
-        G4_CAN_ID_H7_HEADING_IMU,
-        G4_CAN_ID_H7_HEALTH,
-        G4_CAN_ID_JOYSTICK,
-        G4_CAN_ID_G0_WHEEL_STATE,
-        G4_CAN_ID_G0_IMU_DIAG,
-        G4_CAN_ID_G0_ODOMETRY,
-        G4_CAN_ID_ESP32_STATUS
+        (uint16_t)ROVER_ESTOP_H7_FRAME_ID,
+        (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_H7_FRAME_ID,
+        (uint16_t)ROVER_CMD_H7_FRAME_ID,
+        (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID,
+        (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID,
+        (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID,
+        (uint16_t)ROVER_H7_HEALTH_FRAME_ID,
+        (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID,
+        (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID,
+        (uint16_t)ROVER_G0_IMU_DIAG_FRAME_ID,
+        (uint16_t)ROVER_G0_ODOMETRY_FRAME_ID,
+        (uint16_t)ROVER_ESP32_STATUS_FRAME_ID
     };
     const uint16_t all_ids[] = {
-        0x10U, 0x11U, 0x12U, 0x18U, 0x19U, 0x20U, 0x21U,
-        0x30U, 0x31U, 0x32U, 0x33U,
-        0x38U, 0x39U, 0x3AU, 0x3BU,
-        0x40U, 0x41U, 0x50U, 0x58U
+        (uint16_t)ROVER_ESTOP_H7_FRAME_ID,
+        (uint16_t)ROVER_ESTOP_G4_FRAME_ID,
+        (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_H7_FRAME_ID,
+        (uint16_t)ROVER_ISOLATE_G4_FRAME_ID,
+        (uint16_t)ROVER_CMD_H7_FRAME_ID,
+        (uint16_t)ROVER_CMD_G4_FRAME_ID,
+        (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID,
+        (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID,
+        (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID,
+        (uint16_t)ROVER_H7_HEALTH_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID,
+        (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID,
+        (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID,
+        (uint16_t)ROVER_G4_HEALTH_FRAME_ID,
+        (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID,
+        (uint16_t)ROVER_G0_IMU_DIAG_FRAME_ID,
+        (uint16_t)ROVER_G0_ODOMETRY_FRAME_ID,
+        (uint16_t)ROVER_ESP32_STATUS_FRAME_ID
     };
     size_t i = 0U;
 
     for (i = 0U; i < (sizeof(normal_tx_ids) / sizeof(normal_tx_ids[0])); i++) {
         TEST_ASSERT(g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, normal_tx_ids[i]));
     }
-    TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, G4_CAN_ID_CMD_H7));
-    TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, G4_CAN_ID_ESP32_STATUS));
+    /* Post-PR #13: 0x3A e ESP32_JOYSTICK (trasmesso solo da ESP32, ricevuto da G4) */
+    TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID));
+    TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, (uint16_t)ROVER_CMD_H7_FRAME_ID));
+    TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, (uint16_t)ROVER_ESP32_STATUS_FRAME_ID));
     TEST_ASSERT(!g4_can_link_is_tx_allowed(G4_CAN_MODE_NORMAL, 0x123U));
 
     for (i = 0U; i < (sizeof(normal_rx_ids) / sizeof(normal_rx_ids[0])); i++) {
         TEST_ASSERT(g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, normal_rx_ids[i]));
     }
-    TEST_ASSERT(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, G4_CAN_ID_CMD_G4));
-    TEST_ASSERT(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, G4_CAN_ID_G4_SONAR_DIST));
+    TEST_ASSERT(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, (uint16_t)ROVER_CMD_G4_FRAME_ID));
+    TEST_ASSERT(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID));
     TEST_ASSERT(!g4_can_link_is_rx_allowed(G4_CAN_MODE_NORMAL, 0x7FFU));
 
     for (i = 0U; i < (sizeof(all_ids) / sizeof(all_ids[0])); i++) {
@@ -110,17 +126,20 @@ static void test_pacing_estop_bypass_and_stamp(void)
 
     g4_can_link_init(&link, G4_CAN_MODE_NORMAL);
     memset(&frame, 0, sizeof(frame));
-    frame.id = G4_CAN_ID_CMD_G4;
+    frame.id = (uint16_t)ROVER_CMD_G4_FRAME_ID;
     frame.dlc = 7U;
 
     TEST_ASSERT(g4_can_link_prepare_tx(&link, NULL, 0U) == G4_CAN_TX_ERR_NULL);
     TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 0U) == G4_CAN_TX_ERR_LEN);
 
     frame.dlc = (uint8_t)ROVER_CAN_DLC;
-    frame.id = G4_CAN_ID_CMD_H7;
+    frame.id = (uint16_t)ROVER_CMD_H7_FRAME_ID;
     TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 0U) == G4_CAN_TX_ERR_ID);
 
-    frame.id = G4_CAN_ID_CMD_G4;
+    frame.id = (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID;
+    TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 0U) == G4_CAN_TX_ERR_ID);
+
+    frame.id = (uint16_t)ROVER_CMD_G4_FRAME_ID;
     TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 100U) == G4_CAN_TX_OK);
     TEST_ASSERT(g4_can_link_stamp_tx(&link, &frame));
     g4_can_link_record_tx(&link, 100U);
@@ -143,17 +162,17 @@ static void test_pacing_estop_bypass_and_stamp(void)
     TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 2U) == G4_CAN_TX_OK);
 
     /* E-Stop G4 (0x11) salta il pacing anche a delta 0 ms */
-    frame.id = G4_CAN_ID_ESTOP_G4;
-    TEST_ASSERT(g4_can_link_is_estop_id(G4_CAN_ID_ESTOP_H7));
-    TEST_ASSERT(g4_can_link_is_estop_id(G4_CAN_ID_ESTOP_G4));
-    TEST_ASSERT(g4_can_link_is_estop_id(G4_CAN_ID_ESTOP_ESP32));
-    TEST_ASSERT(!g4_can_link_is_estop_id(G4_CAN_ID_CMD_G4));
+    frame.id = (uint16_t)ROVER_ESTOP_G4_FRAME_ID;
+    TEST_ASSERT(g4_can_link_is_estop_id((uint16_t)ROVER_ESTOP_H7_FRAME_ID));
+    TEST_ASSERT(g4_can_link_is_estop_id((uint16_t)ROVER_ESTOP_G4_FRAME_ID));
+    TEST_ASSERT(g4_can_link_is_estop_id((uint16_t)ROVER_ESTOP_ESP32_FRAME_ID));
+    TEST_ASSERT(!g4_can_link_is_estop_id((uint16_t)ROVER_CMD_G4_FRAME_ID));
     TEST_ASSERT(g4_can_link_prepare_tx(&link, &frame, 2U) == G4_CAN_TX_OK);
 
     g4_can_link_get_stats(&link, &stats);
     TEST_ASSERT(stats.tx_frames == 3U);
     TEST_ASSERT(stats.tx_pacing_deferred == 3U);
-    TEST_ASSERT(stats.tx_err_invalid == 2U);
+    TEST_ASSERT(stats.tx_err_invalid == 3U);
 }
 
 static void test_rx_validation_and_per_id_sequence(void)
@@ -170,11 +189,11 @@ static void test_rx_validation_and_per_id_sequence(void)
 
     TEST_ASSERT(g4_can_link_process_rx(&link, NULL, 10U) == G4_CAN_RX_ERR_NULL);
 
-    f_cmd = make_signed_frame(G4_CAN_ID_CMD_H7, 1U, &seq_h7_cmd);
+    f_cmd = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 1U, &seq_h7_cmd);
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_cmd, 10U) == G4_CAN_RX_OK);
 
     /* Canale diverso (0x40 G0_WHEEL_STATE) riparte da seq=0 senza collisioni */
-    f_wheel = make_signed_frame(G4_CAN_ID_G0_WHEEL_STATE, 2U, &seq_g0_wheel);
+    f_wheel = make_signed_frame((uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID, 2U, &seq_g0_wheel);
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_wheel, 12U) == G4_CAN_RX_OK);
 
     /* Duplicato */
@@ -187,28 +206,28 @@ static void test_rx_validation_and_per_id_sequence(void)
 
     /* ID non ammesso in RX */
     f_bad = f_cmd;
-    f_bad.id = G4_CAN_ID_G4_SONAR_DIST;
+    f_bad.id = (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID;
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_bad, 16U) == G4_CAN_RX_ERR_ID);
 
     /* CRC corrotto */
-    f_bad = make_signed_frame(G4_CAN_ID_CMD_H7, 3U, &seq_h7_cmd);
+    f_bad = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 3U, &seq_h7_cmd);
     f_bad.data[ROVER_MSG_CRC_INDEX] ^= 0xFFU;
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_bad, 18U) == G4_CAN_RX_ERR_CRC);
 
     /* Avanziamo seq su CMD_H7 fino a 255 -> 0 (wrap uint8_t) */
     while (seq_h7_cmd != 255U) {
-        f_cmd = make_signed_frame(G4_CAN_ID_CMD_H7, 4U, &seq_h7_cmd);
+        f_cmd = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 4U, &seq_h7_cmd);
         TEST_ASSERT(g4_can_link_process_rx(&link, &f_cmd, 20U) == G4_CAN_RX_OK);
     }
-    f_cmd = make_signed_frame(G4_CAN_ID_CMD_H7, 5U, &seq_h7_cmd); /* seq = 255 */
+    f_cmd = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 5U, &seq_h7_cmd); /* seq = 255 */
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_cmd, 21U) == G4_CAN_RX_OK);
-    f_cmd = make_signed_frame(G4_CAN_ID_CMD_H7, 6U, &seq_h7_cmd); /* seq = 0 */
+    f_cmd = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 6U, &seq_h7_cmd); /* seq = 0 */
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_cmd, 22U) == G4_CAN_RX_OK);
 
     /* Vecchio frame rispetto a seq=0 */
     {
         uint8_t old_seq = 250U;
-        f_bad = make_signed_frame(G4_CAN_ID_CMD_H7, 7U, &old_seq);
+        f_bad = make_signed_frame((uint16_t)ROVER_CMD_H7_FRAME_ID, 7U, &old_seq);
         TEST_ASSERT(g4_can_link_process_rx(&link, &f_bad, 23U) == G4_CAN_RX_ERR_SEQ_OLD);
     }
 
@@ -234,8 +253,8 @@ static void test_heartbeat_liveness_and_reset(void)
     TEST_ASSERT(!g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 100U, 100U));
     TEST_ASSERT(!g4_can_link_is_board_alive(&link, ROVER_BOARD_ESP32, 100U, 100U));
 
-    f_h7 = make_signed_frame(G4_CAN_ID_H7_TOF_DIST, 10U, &seq_h7);
-    f_esp = make_signed_frame(G4_CAN_ID_ESP32_STATUS, 20U, &seq_esp);
+    f_h7 = make_signed_frame((uint16_t)ROVER_H7_TOF_DIST_FRAME_ID, 10U, &seq_h7);
+    f_esp = make_signed_frame((uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID, 20U, &seq_esp);
 
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_h7, 1000U) == G4_CAN_RX_OK);
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_esp, 1020U) == G4_CAN_RX_OK);
@@ -248,7 +267,7 @@ static void test_heartbeat_liveness_and_reset(void)
     TEST_ASSERT(!g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 1000U, 0U));
 
     /* Wrap-around tick uint32_t */
-    f_h7 = make_signed_frame(G4_CAN_ID_H7_TOF_DIST, 11U, &seq_h7);
+    f_h7 = make_signed_frame((uint16_t)ROVER_H7_TOF_DIST_FRAME_ID, 11U, &seq_h7);
     TEST_ASSERT(g4_can_link_process_rx(&link, &f_h7, 0xFFFFFFF0U) == G4_CAN_RX_OK);
     TEST_ASSERT(g4_can_link_is_board_alive(&link, ROVER_BOARD_H7, 0x00000010U, ROVER_TIMEOUT_BOARD_MS));
 

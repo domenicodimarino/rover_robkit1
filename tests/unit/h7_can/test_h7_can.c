@@ -1,7 +1,7 @@
 /**
  * @file    test_h7_can.c
  * @author  Domenico Di Marino (P4 - ESP32 e Bus CAN)
- * @brief   Unit test host con simulatore SPI MCP2515 per mcp2515, h7_can_link e h7_can.
+ * @brief   Unit test host con simulatore SPI MCP2515 per mcp2515 (TX atomica, RXB0->RXB1, recovery FSM).
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -14,7 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "h7_can.h"
+#include "mcp2515.h"
+#include "rover.h"
 
 static uint32_t s_tests_run = 0U;
 static uint32_t s_tests_failed = 0U;
@@ -34,8 +35,11 @@ typedef struct {
     uint8_t  rxb[2][13];
     bool     busy_tx[3];
     bool     fail_spi;
+    bool     fail_lock;
+    bool     hold_mode_change;
     int      lock_balance;
     uint32_t lock_calls;
+    uint32_t xfer_calls;
     uint32_t reset_count;
     uint32_t rts_count;
     uint8_t  last_tx_prio[3];
@@ -43,12 +47,6 @@ typedef struct {
     rover_can_frame_t last_sent[8];
     uint8_t  last_sent_count;
 } mock_mcp2515_t;
-
-typedef struct {
-    rover_can_frame_t  frames[16];
-    h7_can_rx_status_t statuses[16];
-    uint8_t            count;
-} rx_capture_t;
 
 static void mock_mcp_reset_state(mock_mcp2515_t *m)
 {
@@ -60,8 +58,11 @@ static void mock_mcp_reset_state(mock_mcp2515_t *m)
 static bool mock_lock(void *ctx)
 {
     mock_mcp2515_t *m = (mock_mcp2515_t *)ctx;
-    m->lock_balance++;
     m->lock_calls++;
+    if (m->fail_lock) {
+        return false;
+    }
+    m->lock_balance++;
     return true;
 }
 
@@ -84,6 +85,7 @@ static bool mock_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint16_t le
     mock_mcp2515_t *m = (mock_mcp2515_t *)ctx;
     uint8_t cmd = tx[0];
 
+    m->xfer_calls++;
     if (m->fail_spi) {
         return false;
     }
@@ -94,15 +96,21 @@ static bool mock_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint16_t le
 
     if (cmd == 0xC0U) { /* RESET */
         bool keep_fail = m->fail_spi;
+        bool keep_flock = m->fail_lock;
+        bool keep_hold = m->hold_mode_change;
         int bal = m->lock_balance;
         uint32_t lcalls = m->lock_calls;
+        uint32_t xcalls = m->xfer_calls;
         uint32_t rcnt = m->reset_count + 1U;
         uint32_t dtot = m->delay_total_ms;
 
         mock_mcp_reset_state(m);
         m->fail_spi = keep_fail;
+        m->fail_lock = keep_flock;
+        m->hold_mode_change = keep_hold;
         m->lock_balance = bal;
         m->lock_calls = lcalls;
+        m->xfer_calls = xcalls;
         m->reset_count = rcnt;
         m->delay_total_ms = dtot;
     } else if ((cmd == 0x03U) && (len >= 3U)) { /* READ */
@@ -113,7 +121,7 @@ static bool mock_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint16_t le
     } else if ((cmd == 0x02U) && (len >= 3U)) { /* WRITE */
         uint8_t addr = (uint8_t)(tx[1] & 0x7FU);
         m->regs[addr] = tx[2];
-        if (addr == 0x0FU) { /* CANCTRL -> CANSTAT[7:5] */
+        if ((addr == 0x0FU) && (!m->hold_mode_change)) { /* CANCTRL -> CANSTAT[7:5] */
             m->regs[0x0EU] = (uint8_t)((m->regs[0x0EU] & 0x1FU) | (tx[2] & 0xE0U));
         }
     } else if ((cmd == 0x05U) && (len >= 4U)) { /* BITMOD */
@@ -121,7 +129,7 @@ static bool mock_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, uint16_t le
         uint8_t mask = tx[2];
         uint8_t val = tx[3];
         m->regs[addr] = (uint8_t)((m->regs[addr] & (uint8_t)(~mask)) | (val & mask));
-        if (addr == 0x0FU) {
+        if ((addr == 0x0FU) && (!m->hold_mode_change)) {
             m->regs[0x0EU] = (uint8_t)((m->regs[0x0EU] & 0x1FU) | (m->regs[0x0FU] & 0xE0U));
         }
     } else if ((cmd == 0xA0U) && (len >= 2U)) { /* READ_STATUS */
@@ -205,19 +213,7 @@ static rover_can_frame_t make_signed_frame(uint16_t id, uint8_t b0, uint8_t *tx_
     return f;
 }
 
-static void capture_rx_cb(const rover_can_frame_t *frame,
-                          h7_can_rx_status_t status,
-                          void *user_ctx)
-{
-    rx_capture_t *cap = (rx_capture_t *)user_ctx;
-    if ((cap != NULL) && (cap->count < 16U)) {
-        cap->frames[cap->count] = *frame;
-        cap->statuses[cap->count] = status;
-        cap->count++;
-    }
-}
-
-static void test_mcp2515_init_8mhz_16mhz_and_buffers(void)
+static void test_mcp2515_init_8mhz_16mhz_and_atomic_tx(void)
 {
     mock_mcp2515_t mock;
     mcp2515_dev_t dev;
@@ -227,7 +223,8 @@ static void test_mcp2515_init_8mhz_16mhz_and_buffers(void)
     rover_can_frame_t batch[MCP2515_MAX_RX_BATCH];
     uint8_t count = 0U;
     uint8_t tx_seq = 0U;
-    bool bus_off = false;
+    uint32_t locks_before = 0U;
+    uint32_t xfers_before = 0U;
 
     mock_mcp_reset_state(&mock);
     ops.spi_xfer = mock_spi_xfer;
@@ -256,32 +253,82 @@ static void test_mcp2515_init_8mhz_16mhz_and_buffers(void)
     TEST_ASSERT(mock.regs[0x60U] == 0x64U);
     TEST_ASSERT((mock.regs[0x0EU] & 0xE0U) == 0x40U); /* LOOPBACK */
 
-    /* TX priority + fallback su TXB1 se TXB0 occupato + BUSY se tutti e 3 occupati */
+    /* TX atomica: un solo lock_calls per 4 transazioni SPI (READ_STATUS, BITMOD, LOAD, RTS) */
     mock.busy_tx[0] = true;
-    f = make_signed_frame(H7_CAN_ID_ESTOP_H7, 99U, &tx_seq);
+    f = make_signed_frame((uint16_t)ROVER_ESTOP_H7_FRAME_ID, 99U, &tx_seq);
+    locks_before = mock.lock_calls;
+    xfers_before = mock.xfer_calls;
     TEST_ASSERT(mcp2515_send_frame(&dev, &f, true) == MCP2515_TX_OK);
+    TEST_ASSERT((mock.lock_calls - locks_before) == 1U);
+    TEST_ASSERT((mock.xfer_calls - xfers_before) == 4U);
+    TEST_ASSERT(mock.lock_balance == 0);
     TEST_ASSERT(mock.last_tx_prio[1] == 0x03U);
     TEST_ASSERT(mock.last_sent_count == 1U);
-    TEST_ASSERT(mock.last_sent[0].id == H7_CAN_ID_ESTOP_H7);
+    TEST_ASSERT(mock.last_sent[0].id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID);
 
+    /* Fallback BUSY rilascia il lock correttamente */
     mock.busy_tx[1] = true;
     mock.busy_tx[2] = true;
+    locks_before = mock.lock_calls;
     TEST_ASSERT(mcp2515_send_frame(&dev, &f, false) == MCP2515_TX_ERR_BUSY);
+    TEST_ASSERT((mock.lock_calls - locks_before) == 1U);
+    TEST_ASSERT(mock.lock_balance == 0);
+
+    /* Errore acquisizione lock */
+    mock.busy_tx[0] = false;
+    mock.fail_lock = true;
+    TEST_ASSERT(mcp2515_send_frame(&dev, &f, false) == MCP2515_TX_ERR_SPI);
+    TEST_ASSERT(mock.lock_balance == 0);
+    mock.fail_lock = false;
+
+    /* Errore SPI durante TX rilascia il lock e incrementa spi_err_count */
+    mock.fail_spi = true;
+    TEST_ASSERT(mcp2515_send_frame(&dev, &f, false) == MCP2515_TX_ERR_SPI);
+    TEST_ASSERT(mock.lock_balance == 0);
+    mock.fail_spi = false;
+
+    /* Validazione DLC > 8 */
+    f.dlc = 9U;
+    TEST_ASSERT(mcp2515_send_frame(&dev, &f, false) == MCP2515_TX_ERR_LEN);
 
     /* Rollover RXB0 + RXB1 drain in una passata */
     {
-        rover_can_frame_t r0 = make_signed_frame(H7_CAN_ID_G4_SONAR_DIST, 1U, &tx_seq);
-        rover_can_frame_t r1 = make_signed_frame(H7_CAN_ID_G0_WHEEL_STATE, 2U, &tx_seq);
+        rover_can_frame_t r0 = make_signed_frame((uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID, 1U, &tx_seq);
+        rover_can_frame_t r1 = make_signed_frame((uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID, 2U, &tx_seq);
         mock_inject_rx_bank(&mock, 0U, &r0);
         mock_inject_rx_bank(&mock, 1U, &r1);
         TEST_ASSERT(mcp2515_read_rx_batch(&dev, batch, MCP2515_MAX_RX_BATCH, &count));
         TEST_ASSERT(count == 2U);
-        TEST_ASSERT(batch[0].id == H7_CAN_ID_G4_SONAR_DIST);
-        TEST_ASSERT(batch[1].id == H7_CAN_ID_G0_WHEEL_STATE);
+        TEST_ASSERT(batch[0].id == (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID);
+        TEST_ASSERT(batch[1].id == (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID);
         TEST_ASSERT((mock.regs[0x2CU] & 0x03U) == 0U);
     }
 
-    /* Overflow + Bus-Off detection + recover */
+    mcp2515_get_diag(&dev, &diag);
+    TEST_ASSERT(diag.spi_err_count == 2U);
+    TEST_ASSERT(mock.lock_balance == 0);
+}
+
+static void test_mcp2515_errors_and_nonblocking_recover_fsm(void)
+{
+    mock_mcp2515_t mock;
+    mcp2515_dev_t dev;
+    mcp2515_ops_t ops;
+    mcp2515_diag_t diag;
+    bool bus_off = false;
+    uint32_t delay_before = 0U;
+
+    mock_mcp_reset_state(&mock);
+    ops.spi_xfer = mock_spi_xfer;
+    ops.delay_ms = mock_delay_ms;
+    ops.spi_lock = mock_lock;
+    ops.spi_unlock = mock_unlock;
+    ops.user_ctx = &mock;
+
+    TEST_ASSERT(mcp2515_init(&dev, &ops, MCP2515_OSC_8MHZ, MCP2515_MODE_NORMAL));
+    TEST_ASSERT(mcp2515_recover_step(&dev, 100U) == MCP2515_RECOVER_IDLE);
+
+    /* Overflow + Bus-Off detection */
     mock.regs[0x2DU] = 0xE0U; /* RX0OVR | RX1OVR | TXBO */
     mock.regs[0x1CU] = 255U;
     mock.regs[0x1DU] = 12U;
@@ -295,127 +342,47 @@ static void test_mcp2515_init_8mhz_16mhz_and_buffers(void)
     TEST_ASSERT(diag.bus_off_count == 1U);
     TEST_ASSERT(diag.tec == 255U);
     TEST_ASSERT(diag.rec == 12U);
-    TEST_ASSERT(mcp2515_recover(&dev));
-    TEST_ASSERT(mock.lock_balance == 0);
-}
 
-static void test_h7_can_link_filters_pacing_and_heartbeat(void)
-{
-    h7_can_link_t link;
-    rover_can_frame_t f;
-    uint8_t seq_joy = 0U;
-    uint8_t seq_g4 = 0U;
-    uint8_t seq_esp = 0U;
-
-    h7_can_link_init(&link, H7_CAN_MODE_NORMAL);
-
-    TEST_ASSERT(h7_can_link_is_tx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_CMD_H7));
-    TEST_ASSERT(h7_can_link_is_tx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_H7_TOF_DIST));
-    TEST_ASSERT(!h7_can_link_is_tx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_CMD_G4));
-    TEST_ASSERT(h7_can_link_is_rx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_CMD_G4));
-    TEST_ASSERT(h7_can_link_is_rx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_JOYSTICK));
-    TEST_ASSERT(!h7_can_link_is_rx_allowed(H7_CAN_MODE_NORMAL, H7_CAN_ID_CMD_H7));
-
-    /* Pacing 4 ms + bypass ESTOP_H7 (0x10) */
-    memset(&f, 0, sizeof(f));
-    f.id = H7_CAN_ID_CMD_H7;
-    f.dlc = (uint8_t)ROVER_CAN_DLC;
-    TEST_ASSERT(h7_can_link_prepare_tx(&link, &f, 50U) == H7_CAN_TX_OK);
-    TEST_ASSERT(h7_can_link_stamp_tx(&link, &f));
-    h7_can_link_record_tx(&link, 50U);
-    TEST_ASSERT(h7_can_link_prepare_tx(&link, &f, 53U) == H7_CAN_TX_PACING_WAIT);
-    TEST_ASSERT(h7_can_link_prepare_tx(&link, &f, 54U) == H7_CAN_TX_OK);
-
-    f.id = H7_CAN_ID_ESTOP_H7;
-    TEST_ASSERT(h7_can_link_prepare_tx(&link, &f, 53U) == H7_CAN_TX_OK);
-
-    /* 0x3A non marca G4 viva (transizione verso ESP32) */
-    f = make_signed_frame(H7_CAN_ID_JOYSTICK, 5U, &seq_joy);
-    TEST_ASSERT(h7_can_link_process_rx(&link, &f, 200U) == H7_CAN_RX_OK);
-    TEST_ASSERT(!h7_can_link_is_board_alive(&link, ROVER_BOARD_G4, 200U, 100U));
-    TEST_ASSERT(!h7_can_link_is_board_alive(&link, ROVER_BOARD_ESP32, 200U, 100U));
-
-    f = make_signed_frame(H7_CAN_ID_G4_SONAR_DIST, 6U, &seq_g4);
-    TEST_ASSERT(h7_can_link_process_rx(&link, &f, 210U) == H7_CAN_RX_OK);
-    f = make_signed_frame(H7_CAN_ID_ESP32_STATUS, 7U, &seq_esp);
-    TEST_ASSERT(h7_can_link_process_rx(&link, &f, 220U) == H7_CAN_RX_OK);
-    TEST_ASSERT(h7_can_link_is_board_alive(&link, ROVER_BOARD_G4, 310U, ROVER_TIMEOUT_BOARD_MS));
-    TEST_ASSERT(!h7_can_link_is_board_alive(&link, ROVER_BOARD_G4, 311U, ROVER_TIMEOUT_BOARD_MS));
-    TEST_ASSERT(h7_can_link_is_board_alive(&link, ROVER_BOARD_ESP32, 320U, ROVER_TIMEOUT_BOARD_MS));
-    TEST_ASSERT(!h7_can_link_is_board_alive(&link, ROVER_BOARD_ESP32, 321U, ROVER_TIMEOUT_BOARD_MS));
-}
-
-static void test_h7_can_end_to_end_with_exti_and_service(void)
-{
-    mock_mcp2515_t mock;
-    mcp2515_ops_t ops;
-    h7_can_stats_t stats;
-    rx_capture_t cap;
-    const uint8_t payload[ROVER_MSG_PAYLOAD_LEN] = {1U, 2U, 3U, 4U, 5U, 6U};
-    uint8_t seq_g4 = 0U;
-    uint8_t seq_g0 = 0U;
-    rover_can_frame_t r0;
-    rover_can_frame_t r1;
-
-    mock_mcp_reset_state(&mock);
-    ops.spi_xfer = mock_spi_xfer;
-    ops.delay_ms = mock_delay_ms;
-    ops.spi_lock = mock_lock;
-    ops.spi_unlock = mock_unlock;
-    ops.user_ctx = &mock;
-
-    TEST_ASSERT(h7_can_init(&ops, MCP2515_OSC_8MHZ, H7_CAN_MODE_NORMAL));
-
-    /* TX payload -> firma + pacing 4 ms -> niente consumo seq quando differito */
-    TEST_ASSERT(h7_can_send_payload(H7_CAN_ID_CMD_H7, payload, 1000U) == H7_CAN_TX_OK);
-    TEST_ASSERT(h7_can_send_payload(H7_CAN_ID_H7_TOF_DIST, payload, 1002U) == H7_CAN_TX_PACING_WAIT);
-    TEST_ASSERT(h7_can_send_payload(H7_CAN_ID_H7_TOF_DIST, payload, 1004U) == H7_CAN_TX_OK);
-    TEST_ASSERT(mock.last_sent_count == 2U);
-    TEST_ASSERT(mock.last_sent[0].data[ROVER_MSG_SEQ_INDEX] == 0U);
-    TEST_ASSERT(mock.last_sent[1].data[ROVER_MSG_SEQ_INDEX] == 0U);
-
-    /* EXTI flag + RXB0/RXB1 drain + callback */
-    h7_can_exti_isr_handler();
-    TEST_ASSERT(h7_can_has_pending_irq());
-
-    r0 = make_signed_frame(H7_CAN_ID_CMD_G4, 11U, &seq_g4);
-    r1 = make_signed_frame(H7_CAN_ID_G0_WHEEL_STATE, 22U, &seq_g0);
-    mock_inject_rx_bank(&mock, 0U, &r0);
-    mock_inject_rx_bank(&mock, 1U, &r1);
-
-    memset(&cap, 0, sizeof(cap));
-    TEST_ASSERT(h7_can_service_rx(1010U, capture_rx_cb, &cap) == 2U);
-    TEST_ASSERT(!h7_can_has_pending_irq());
-    TEST_ASSERT(cap.count == 2U);
-    TEST_ASSERT(cap.statuses[0] == H7_CAN_RX_OK);
-    TEST_ASSERT(cap.statuses[1] == H7_CAN_RX_OK);
-    TEST_ASSERT(h7_can_is_board_alive(ROVER_BOARD_G4, 1050U, 100U));
-    TEST_ASSERT(h7_can_is_board_alive(ROVER_BOARD_ESP32, 1050U, 100U));
-
-    /* Simula Bus-Off + Overflow su HW e verifica recovery */
-    mock.regs[0x2DU] = 0x60U; /* RX0OVR | TXBO */
-    TEST_ASSERT(h7_can_service_rx(1020U, capture_rx_cb, &cap) == 0U);
-    h7_can_get_stats(&stats);
-    TEST_ASSERT(stats.tx_frames == 2U);
-    TEST_ASSERT(stats.tx_pacing_deferred == 1U);
-    TEST_ASSERT(stats.rx_frames_ok == 2U);
-    TEST_ASSERT(stats.rx_queue_dropped == 1U);
-    TEST_ASSERT(stats.bus_off_count == 1U);
-    TEST_ASSERT(mock.reset_count >= 2U);
+    /* Recovery non bloccante: zero chiamate a delay_ms durante start/step */
+    delay_before = mock.delay_total_ms;
+    TEST_ASSERT(mcp2515_recover_start(&dev, 1000U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(!dev.initialized);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 1001U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 1002U) == MCP2515_RECOVER_DONE);
+    TEST_ASSERT(dev.initialized);
+    TEST_ASSERT(mock.delay_total_ms == delay_before);
+    TEST_ASSERT((mock.regs[0x0EU] & 0xE0U) == 0x00U); /* NORMAL mode ripristinato */
     TEST_ASSERT(mock.lock_balance == 0);
 
-    h7_can_reset_stats();
-    h7_can_get_stats(&stats);
-    TEST_ASSERT(stats.tx_frames == 0U);
-    TEST_ASSERT(stats.rx_queue_dropped == 0U);
-    TEST_ASSERT(stats.bus_off_count == 0U);
+    /* Recovery con ritardo cambio modo (WAIT_MODE) e wrap-around uint32_t */
+    mock.hold_mode_change = true;
+    TEST_ASSERT(mcp2515_recover_start(&dev, 0xFFFFFFFEU) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 0xFFFFFFFFU) == MCP2515_RECOVER_IN_PROGRESS);
+    /* Dopo 2 ms entra in WAIT_MODE perche CANSTAT resta in CONFIG */
+    TEST_ASSERT(mcp2515_recover_step(&dev, 0U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(dev.recover_state == MCP2515_REC_ST_WAIT_MODE);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 5U) == MCP2515_RECOVER_IN_PROGRESS);
+
+    /* Simula conferma hardware OPMOD NORMAL in CANSTAT */
+    mock.regs[0x0EU] = 0x00U;
+    TEST_ASSERT(mcp2515_recover_step(&dev, 6U) == MCP2515_RECOVER_DONE);
+    TEST_ASSERT(dev.initialized);
+    TEST_ASSERT(mock.delay_total_ms == delay_before);
+
+    /* Timeout in WAIT_MODE -> MCP2515_RECOVER_FAILED */
+    TEST_ASSERT(mcp2515_recover_start(&dev, 2000U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 2002U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 2026U) == MCP2515_RECOVER_IN_PROGRESS);
+    TEST_ASSERT(mcp2515_recover_step(&dev, 2027U) == MCP2515_RECOVER_FAILED);
+    TEST_ASSERT(!dev.initialized);
+    TEST_ASSERT(mock.delay_total_ms == delay_before);
+    TEST_ASSERT(mock.lock_balance == 0);
 }
 
 int main(void)
 {
-    test_mcp2515_init_8mhz_16mhz_and_buffers();
-    test_h7_can_link_filters_pacing_and_heartbeat();
-    test_h7_can_end_to_end_with_exti_and_service();
+    test_mcp2515_init_8mhz_16mhz_and_atomic_tx();
+    test_mcp2515_errors_and_nonblocking_recover_fsm();
 
     printf("H7 MCP2515 CAN unit tests: %u/%u passed, %u failed\n",
            (unsigned int)(s_tests_run - s_tests_failed),

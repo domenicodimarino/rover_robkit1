@@ -3,6 +3,11 @@
  * @author  Domenico Di Marino (P4 - ESP32 e Bus CAN)
  * @brief   Driver HAL FDCAN1 (500 kbit/s) per STM32G474RE sopra MX_FDCAN1_Init.
  *
+ * Architettura priva di callback HAL globali proprietarie (allineata a g4_uart_backup.h):
+ * il dispatcher HAL centrale del progetto STM32G4 smista HAL_FDCAN_RxFifo0Callback() e
+ * HAL_FDCAN_ErrorStatusCallback() verso g4_can_on_rx_fifo0_callback() e
+ * g4_can_on_error_status_callback().
+ *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
  *
@@ -99,6 +104,20 @@ void g4_can_get_stats(g4_can_stats_t *out_stats);
  * @brief Azzera contatori statistici, pacing e flag di errore Bus-Off/overflow.
  */
 void g4_can_reset_stats(void);
+
+/**
+ * @brief Handler eventi RX FIFO 0 di FDCAN1 (chiamato dal dispatcher HAL_FDCAN_RxFifo0Callback).
+ * @param hfdcan       Handle FDCAN1 sorgente.
+ * @param rx_fifo0_its Maschera dei flag interrupt attivi su RX FIFO 0.
+ */
+void g4_can_on_rx_fifo0_callback(FDCAN_HandleTypeDef *hfdcan, uint32_t rx_fifo0_its);
+
+/**
+ * @brief Handler stato errori FDCAN1 (chiamato dal dispatcher HAL_FDCAN_ErrorStatusCallback).
+ * @param hfdcan           Handle FDCAN1 sorgente.
+ * @param error_status_its Maschera dei flag di stato errore attivi.
+ */
+void g4_can_on_error_status_callback(FDCAN_HandleTypeDef *hfdcan, uint32_t error_status_its);
 
 #ifdef __cplusplus
 }

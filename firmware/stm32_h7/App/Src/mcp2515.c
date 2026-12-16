@@ -1,7 +1,7 @@
 /**
  * @file    mcp2515.c
  * @author  Domenico Di Marino (P4 - ESP32 e Bus CAN)
- * @brief   Implementazione driver puro C MCP2515 (8/16 MHz @ 500 kbit/s, RXB0->RXB1, lock SPI).
+ * @brief   Implementazione driver puro C MCP2515 (8/16 MHz @ 500 kbit/s, TX atomica, recovery FSM).
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -91,9 +91,67 @@
 #define MCP_ROVER_STD_MASK              (0x780U) /**< Accetta ID standard 0x000..0x07F. */
 #define MCP_STD_ID_MASK                 (0x7FFU) /**< Maschera CAN standard 11 bit. */
 #define MCP_FRAME_BUF_LEN               (14U)    /**< 1 byte cmd + 5 byte header + 8 byte payload. */
-#define MCP_RESET_WAIT_MS               (10U)    /**< Attesa post-reset MCP2515 [ms]. */
-#define MCP_MODE_POLL_ATTEMPTS          (25U)    /**< Tentativi verifica cambio modo. */
-#define MCP_MODE_POLL_STEP_MS           (1U)     /**< Attesa per singolo tentativo modo [ms]. */
+#define MCP_MODE_POLL_ATTEMPTS          (MCP2515_MODE_TIMEOUT_MS) /**< Tentativi cambio modo al boot. */
+#define MCP_MODE_POLL_STEP_MS           (1U)     /**< Attesa per singolo tentativo modo al boot [ms]. */
+
+/**
+ * @brief Acquisisce opzionalmente il lock del bus SPI condiviso.
+ * @param dev Descrittore MCP2515.
+ * @return true se il lock e acquisito (o non configurato), false su errore lock.
+ */
+static bool mcp_bus_lock(mcp2515_dev_t *dev)
+{
+    bool locked = false;
+
+    if (dev != NULL) {
+        if (dev->ops.spi_lock != NULL) {
+            locked = dev->ops.spi_lock(dev->ops.user_ctx);
+            if (!locked) {
+                dev->diag.spi_err_count++;
+            }
+        } else {
+            locked = true;
+        }
+    }
+
+    return locked;
+}
+
+/**
+ * @brief Rilascia opzionalmente il lock del bus SPI condiviso.
+ * @param dev Descrittore MCP2515.
+ */
+static void mcp_bus_unlock(mcp2515_dev_t *dev)
+{
+    if ((dev != NULL) && (dev->ops.spi_unlock != NULL)) {
+        dev->ops.spi_unlock(dev->ops.user_ctx);
+    }
+}
+
+/**
+ * @brief Esegue una transazione SPI assumendo che il chiamante detenga gia il lock SPI.
+ * @param dev Descrittore MCP2515.
+ * @param tx  Buffer byte da trasmettere.
+ * @param rx  Buffer byte ricevuti (puo essere NULL).
+ * @param len Lunghezza della transazione in byte.
+ * @return true se la transazione e riuscita, false altrimenti.
+ */
+static bool mcp_xfer_unlocked(mcp2515_dev_t *dev,
+                              const uint8_t *tx,
+                              uint8_t *rx,
+                              uint16_t len)
+{
+    bool ok = false;
+
+    if ((dev != NULL) && (dev->ops.spi_xfer != NULL) && (tx != NULL) && (len > 0U)) {
+        ok = dev->ops.spi_xfer(dev->ops.user_ctx, tx, rx, len);
+        if (!ok) {
+            dev->diag.spi_err_count++;
+        }
+    }
+
+    return ok;
+}
 
 /**
  * @brief Esegue una transazione SPI atomica proteggendola con spi_lock/spi_unlock se presenti.
@@ -111,21 +169,45 @@ static bool mcp_locked_xfer(mcp2515_dev_t *dev,
     bool ok = false;
 
     if ((dev != NULL) && (dev->ops.spi_xfer != NULL) && (tx != NULL) && (len > 0U)) {
-        bool locked = true;
-        if (dev->ops.spi_lock != NULL) {
-            locked = dev->ops.spi_lock(dev->ops.user_ctx);
+        if (mcp_bus_lock(dev)) {
+            ok = mcp_xfer_unlocked(dev, tx, rx, len);
+            mcp_bus_unlock(dev);
         }
+    }
 
-        if (locked) {
-            ok = dev->ops.spi_xfer(dev->ops.user_ctx, tx, rx, len);
-            if (dev->ops.spi_unlock != NULL) {
-                dev->ops.spi_unlock(dev->ops.user_ctx);
-            }
-            if (!ok) {
-                dev->diag.spi_err_count++;
-            }
-        } else {
-            dev->diag.spi_err_count++;
+    return ok;
+}
+
+/**
+ * @brief Modifica selettivamente un sottoinsieme di bit assumendo lock SPI gia acquisito.
+ * @param dev  Descrittore MCP2515.
+ * @param addr Indirizzo registro.
+ * @param mask Maschera bit modificabili.
+ * @param val  Nuovi valori dei bit abilitati da mask.
+ * @return true se la transazione SPI e riuscita, false altrimenti.
+ */
+static bool mcp_bit_modify_unlocked(mcp2515_dev_t *dev, uint8_t addr, uint8_t mask, uint8_t val)
+{
+    const uint8_t tx[4] = {MCP_CMD_BITMOD, addr, mask, val};
+    return mcp_xfer_unlocked(dev, tx, NULL, 4U);
+}
+
+/**
+ * @brief Esegue READ_STATUS (0xA0) assumendo lock SPI gia acquisito.
+ * @param dev        Descrittore MCP2515.
+ * @param out_status Byte di stato restituito dal controller.
+ * @return true se la lettura SPI e riuscita, false altrimenti.
+ */
+static bool mcp_read_status_unlocked(mcp2515_dev_t *dev, uint8_t *out_status)
+{
+    const uint8_t tx[2] = {MCP_CMD_READ_STATUS, 0x00U};
+    uint8_t rx[2] = {0U, 0U};
+    bool ok = false;
+
+    if (out_status != NULL) {
+        ok = mcp_xfer_unlocked(dev, tx, rx, 2U);
+        if (ok) {
+            *out_status = rx[1];
         }
     }
 
@@ -191,28 +273,6 @@ static bool mcp_bit_modify(mcp2515_dev_t *dev, uint8_t addr, uint8_t mask, uint8
 {
     const uint8_t tx[4] = {MCP_CMD_BITMOD, addr, mask, val};
     return mcp_locked_xfer(dev, tx, NULL, 4U);
-}
-
-/**
- * @brief Esegue l'istruzione rapida READ_STATUS (0xA0) per conoscere i flag TX/RX.
- * @param dev        Descrittore MCP2515.
- * @param out_status Byte di stato restituito dal controller.
- * @return true se la lettura SPI e riuscita, false altrimenti.
- */
-static bool mcp_read_status(mcp2515_dev_t *dev, uint8_t *out_status)
-{
-    const uint8_t tx[2] = {MCP_CMD_READ_STATUS, 0x00U};
-    uint8_t rx[2] = {0U, 0U};
-    bool ok = false;
-
-    if (out_status != NULL) {
-        ok = mcp_locked_xfer(dev, tx, rx, 2U);
-        if (ok) {
-            *out_status = rx[1];
-        }
-    }
-
-    return ok;
 }
 
 /**
@@ -290,30 +350,86 @@ static bool mcp_configure_filters(mcp2515_dev_t *dev, mcp2515_mode_t mode)
 }
 
 /**
- * @brief Richiede il cambio di modo OPMOD in CANCTRL e attende la conferma in CANSTAT.
- * @param dev   Descrittore MCP2515.
- * @param opmod Valore OPMOD desiderato (MCP_MODE_NORMAL, MCP_MODE_LOOPBACK, MCP_MODE_CONFIG).
- * @return true se CANSTAT conferma la modalita richiesta, false altrimenti.
+ * @brief Restituisce il valore OPMOD in CANCTRL/CANSTAT corrispondente a dev->mode.
+ * @param mode Modalita operativa del driver.
+ * @return MCP_MODE_LOOPBACK oppure MCP_MODE_NORMAL.
  */
-static bool mcp_set_mode(mcp2515_dev_t *dev, uint8_t opmod)
+static uint8_t mcp_target_opmod(mcp2515_mode_t mode)
+{
+    return (mode == MCP2515_MODE_LOOPBACK) ? MCP_MODE_LOOPBACK : MCP_MODE_NORMAL;
+}
+
+/**
+ * @brief Programma bit timing, filtri, interrupt e richiede il passaggio al modo target (senza delay).
+ * @param dev Descrittore MCP2515 gia in Configuration Mode.
+ * @return true se tutte le scritture e verifiche in Configuration Mode sono riuscite, false altrimenti.
+ */
+static bool mcp_program_registers_and_request_mode(mcp2515_dev_t *dev)
 {
     bool ok = false;
+    uint8_t canstat = 0U;
+    uint8_t cnf1 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF1_16MHZ_500K : MCP_CNF1_8MHZ_500K;
+    uint8_t cnf2 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF2_16MHZ_500K : MCP_CNF2_8MHZ_500K;
+    uint8_t cnf3 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF3_16MHZ_500K : MCP_CNF3_8MHZ_500K;
 
-    if (mcp_bit_modify(dev, MCP_REG_CANCTRL, MCP_MODE_MASK, opmod)) {
-        uint8_t attempt = 0U;
-        bool spi_ok = true;
+    if (mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat) &&
+        ((canstat & MCP_MODE_MASK) == MCP_MODE_CONFIG)) {
+        bool reg_ok = mcp_write_reg(dev, MCP_REG_CNF1, cnf1) &&
+                      mcp_write_reg(dev, MCP_REG_CNF2, cnf2) &&
+                      mcp_write_reg(dev, MCP_REG_CNF3, cnf3);
 
-        while ((attempt < MCP_MODE_POLL_ATTEMPTS) && spi_ok && (!ok)) {
-            uint8_t canstat = 0U;
-            if (!mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat)) {
-                spi_ok = false;
-            } else if ((canstat & MCP_MODE_MASK) == (opmod & MCP_MODE_MASK)) {
-                ok = true;
-            } else {
-                dev->ops.delay_ms(dev->ops.user_ctx, MCP_MODE_POLL_STEP_MS);
-            }
-            attempt++;
+        if (reg_ok) {
+            uint8_t r_cnf1 = 0U;
+            uint8_t r_cnf2 = 0U;
+            uint8_t r_cnf3 = 0U;
+
+            reg_ok = mcp_read_reg(dev, MCP_REG_CNF1, &r_cnf1) &&
+                     mcp_read_reg(dev, MCP_REG_CNF2, &r_cnf2) &&
+                     mcp_read_reg(dev, MCP_REG_CNF3, &r_cnf3) &&
+                     (r_cnf1 == cnf1) && (r_cnf2 == cnf2) && (r_cnf3 == cnf3);
         }
+
+        if (reg_ok) {
+            reg_ok = mcp_configure_filters(dev, dev->mode);
+        }
+
+        if (reg_ok) {
+            reg_ok = mcp_write_reg(dev, MCP_REG_CANINTE, MCP_CANINTE_RX_ERR) &&
+                     mcp_write_reg(dev, MCP_REG_CANINTF, 0x00U) &&
+                     mcp_write_reg(dev, MCP_REG_EFLG, 0x00U);
+        }
+
+        if (reg_ok) {
+            uint8_t opmod = mcp_target_opmod(dev->mode);
+            ok = mcp_bit_modify(dev, MCP_REG_CANCTRL, MCP_MODE_MASK, opmod);
+        }
+    }
+
+    return ok;
+}
+
+/**
+ * @brief Attende la conferma di OPMOD in CANSTAT durante l'inizializzazione di boot.
+ * @param dev   Descrittore MCP2515.
+ * @param opmod Valore OPMOD atteso.
+ * @return true se CANSTAT conferma la modalita richiesta entro MCP_MODE_POLL_ATTEMPTS.
+ */
+static bool mcp_wait_mode_boot(mcp2515_dev_t *dev, uint8_t opmod)
+{
+    bool ok = false;
+    uint32_t attempt = 0U;
+    bool spi_ok = true;
+
+    while ((attempt < (uint32_t)MCP_MODE_POLL_ATTEMPTS) && spi_ok && (!ok)) {
+        uint8_t canstat = 0U;
+        if (!mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat)) {
+            spi_ok = false;
+        } else if ((canstat & MCP_MODE_MASK) == (opmod & MCP_MODE_MASK)) {
+            ok = true;
+        } else {
+            dev->ops.delay_ms(dev->ops.user_ctx, MCP_MODE_POLL_STEP_MS);
+        }
+        attempt++;
     }
 
     return ok;
@@ -359,60 +475,6 @@ static bool mcp_read_rx_buffer(mcp2515_dev_t *dev,
     return ok;
 }
 
-/**
- * @brief Esegue la sequenza hardware di reset, bit timing 500 kbit/s, filtri e avvio modo.
- * @param dev Descrittore MCP2515 con ops, osc e mode gia valorizzati.
- * @return true se tutta la sequenza hardware e riuscita, false altrimenti.
- */
-static bool mcp_configure_chip(mcp2515_dev_t *dev)
-{
-    bool ok = false;
-    uint8_t canstat = 0U;
-    uint8_t cnf1 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF1_16MHZ_500K : MCP_CNF1_8MHZ_500K;
-    uint8_t cnf2 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF2_16MHZ_500K : MCP_CNF2_8MHZ_500K;
-    uint8_t cnf3 = (dev->osc == MCP2515_OSC_16MHZ) ? MCP_CNF3_16MHZ_500K : MCP_CNF3_8MHZ_500K;
-
-    if (mcp_reset_chip(dev)) {
-        dev->ops.delay_ms(dev->ops.user_ctx, MCP_RESET_WAIT_MS);
-        if (mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat) &&
-            ((canstat & MCP_MODE_MASK) == MCP_MODE_CONFIG)) {
-            bool reg_ok = mcp_write_reg(dev, MCP_REG_CNF1, cnf1) &&
-                          mcp_write_reg(dev, MCP_REG_CNF2, cnf2) &&
-                          mcp_write_reg(dev, MCP_REG_CNF3, cnf3);
-
-            if (reg_ok) {
-                uint8_t r_cnf1 = 0U;
-                uint8_t r_cnf2 = 0U;
-                uint8_t r_cnf3 = 0U;
-
-                reg_ok = mcp_read_reg(dev, MCP_REG_CNF1, &r_cnf1) &&
-                         mcp_read_reg(dev, MCP_REG_CNF2, &r_cnf2) &&
-                         mcp_read_reg(dev, MCP_REG_CNF3, &r_cnf3) &&
-                         (r_cnf1 == cnf1) && (r_cnf2 == cnf2) && (r_cnf3 == cnf3);
-            }
-
-            if (reg_ok) {
-                reg_ok = mcp_configure_filters(dev, dev->mode);
-            }
-
-            if (reg_ok) {
-                reg_ok = mcp_write_reg(dev, MCP_REG_CANINTE, MCP_CANINTE_RX_ERR) &&
-                         mcp_write_reg(dev, MCP_REG_CANINTF, 0x00U) &&
-                         mcp_write_reg(dev, MCP_REG_EFLG, 0x00U);
-            }
-
-            if (reg_ok) {
-                uint8_t target_opmod = (dev->mode == MCP2515_MODE_LOOPBACK)
-                                           ? MCP_MODE_LOOPBACK
-                                           : MCP_MODE_NORMAL;
-                ok = mcp_set_mode(dev, target_opmod);
-            }
-        }
-    }
-
-    return ok;
-}
-
 bool mcp2515_init(mcp2515_dev_t *dev,
                   const mcp2515_ops_t *ops,
                   mcp2515_osc_t osc,
@@ -426,6 +488,8 @@ bool mcp2515_init(mcp2515_dev_t *dev,
         dev->osc = osc;
         dev->mode = mode;
         dev->initialized = false;
+        dev->recover_state = MCP2515_REC_ST_IDLE;
+        dev->recover_start_ms = 0U;
         dev->diag.tec = 0U;
         dev->diag.rec = 0U;
         dev->diag.eflg = 0U;
@@ -433,9 +497,13 @@ bool mcp2515_init(mcp2515_dev_t *dev,
         dev->diag.bus_off_count = 0U;
         dev->diag.spi_err_count = 0U;
 
-        if (mcp_configure_chip(dev)) {
-            dev->initialized = true;
-            ok = true;
+        if (mcp_reset_chip(dev)) {
+            dev->ops.delay_ms(dev->ops.user_ctx, MCP2515_RESET_SETTLE_MS);
+            if (mcp_program_registers_and_request_mode(dev) &&
+                mcp_wait_mode_boot(dev, mcp_target_opmod(mode))) {
+                dev->initialized = true;
+                ok = true;
+            }
         }
     }
 
@@ -451,9 +519,12 @@ mcp2515_tx_status_t mcp2515_send_frame(mcp2515_dev_t *dev,
     if ((dev != NULL) && dev->initialized && (frame != NULL)) {
         if (frame->dlc > (uint8_t)ROVER_CAN_DLC) {
             status = MCP2515_TX_ERR_LEN;
+        } else if (!mcp_bus_lock(dev)) {
+            status = MCP2515_TX_ERR_SPI;
         } else {
             uint8_t hw_status = 0U;
-            if (!mcp_read_status(dev, &hw_status)) {
+
+            if (!mcp_read_status_unlocked(dev, &hw_status)) {
                 status = MCP2515_TX_ERR_SPI;
             } else {
                 uint8_t ctrl_reg = 0U;
@@ -497,15 +568,17 @@ mcp2515_tx_status_t mcp2515_send_frame(mcp2515_dev_t *dev,
                         tx_buf[6U + i] = frame->data[i];
                     }
 
-                    if (mcp_bit_modify(dev, ctrl_reg, MCP_TXB_PRIO_MASK, tx_prio) &&
-                        mcp_locked_xfer(dev, tx_buf, NULL, MCP_FRAME_BUF_LEN) &&
-                        mcp_locked_xfer(dev, rts_buf, NULL, 1U)) {
+                    if (mcp_bit_modify_unlocked(dev, ctrl_reg, MCP_TXB_PRIO_MASK, tx_prio) &&
+                        mcp_xfer_unlocked(dev, tx_buf, NULL, MCP_FRAME_BUF_LEN) &&
+                        mcp_xfer_unlocked(dev, rts_buf, NULL, 1U)) {
                         status = MCP2515_TX_OK;
                     } else {
                         status = MCP2515_TX_ERR_SPI;
                     }
                 }
             }
+
+            mcp_bus_unlock(dev);
         }
     }
 
@@ -601,19 +674,87 @@ bool mcp2515_poll_errors(mcp2515_dev_t *dev, bool *out_bus_off)
     return ok;
 }
 
-bool mcp2515_recover(mcp2515_dev_t *dev)
+mcp2515_recover_status_t mcp2515_recover_start(mcp2515_dev_t *dev, uint32_t now_ms)
 {
-    bool ok = false;
+    mcp2515_recover_status_t st = MCP2515_RECOVER_FAILED;
 
-    if ((dev != NULL) && (dev->ops.spi_xfer != NULL) && (dev->ops.delay_ms != NULL)) {
+    if ((dev != NULL) && (dev->ops.spi_xfer != NULL)) {
         dev->initialized = false;
-        if (mcp_configure_chip(dev)) {
-            dev->initialized = true;
-            ok = true;
+        dev->recover_state = MCP2515_REC_ST_IDLE;
+        if (mcp_reset_chip(dev)) {
+            dev->recover_start_ms = now_ms;
+            dev->recover_state = MCP2515_REC_ST_WAIT_RESET;
+            st = MCP2515_RECOVER_IN_PROGRESS;
         }
     }
 
-    return ok;
+    return st;
+}
+
+mcp2515_recover_status_t mcp2515_recover_step(mcp2515_dev_t *dev, uint32_t now_ms)
+{
+    mcp2515_recover_status_t st = MCP2515_RECOVER_FAILED;
+
+    if ((dev != NULL) && (dev->ops.spi_xfer != NULL)) {
+        switch (dev->recover_state) {
+            case MCP2515_REC_ST_IDLE:
+                st = MCP2515_RECOVER_IDLE;
+                break;
+
+            case MCP2515_REC_ST_WAIT_RESET: {
+                uint32_t elapsed_ms = (uint32_t)(now_ms - dev->recover_start_ms);
+                if (elapsed_ms < (uint32_t)MCP2515_RESET_SETTLE_MS) {
+                    st = MCP2515_RECOVER_IN_PROGRESS;
+                } else if (!mcp_program_registers_and_request_mode(dev)) {
+                    dev->recover_state = MCP2515_REC_ST_IDLE;
+                    st = MCP2515_RECOVER_FAILED;
+                } else {
+                    uint8_t canstat = 0U;
+                    uint8_t target = mcp_target_opmod(dev->mode);
+
+                    if (mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat) &&
+                        ((canstat & MCP_MODE_MASK) == (target & MCP_MODE_MASK))) {
+                        dev->initialized = true;
+                        dev->recover_state = MCP2515_REC_ST_IDLE;
+                        st = MCP2515_RECOVER_DONE;
+                    } else {
+                        dev->recover_start_ms = now_ms;
+                        dev->recover_state = MCP2515_REC_ST_WAIT_MODE;
+                        st = MCP2515_RECOVER_IN_PROGRESS;
+                    }
+                }
+                break;
+            }
+
+            case MCP2515_REC_ST_WAIT_MODE: {
+                uint8_t canstat = 0U;
+                uint8_t target = mcp_target_opmod(dev->mode);
+                uint32_t elapsed_ms = (uint32_t)(now_ms - dev->recover_start_ms);
+
+                if (!mcp_read_reg(dev, MCP_REG_CANSTAT, &canstat)) {
+                    dev->recover_state = MCP2515_REC_ST_IDLE;
+                    st = MCP2515_RECOVER_FAILED;
+                } else if ((canstat & MCP_MODE_MASK) == (target & MCP_MODE_MASK)) {
+                    dev->initialized = true;
+                    dev->recover_state = MCP2515_REC_ST_IDLE;
+                    st = MCP2515_RECOVER_DONE;
+                } else if (elapsed_ms >= (uint32_t)MCP2515_MODE_TIMEOUT_MS) {
+                    dev->recover_state = MCP2515_REC_ST_IDLE;
+                    st = MCP2515_RECOVER_FAILED;
+                } else {
+                    st = MCP2515_RECOVER_IN_PROGRESS;
+                }
+                break;
+            }
+
+            default:
+                dev->recover_state = MCP2515_REC_ST_IDLE;
+                st = MCP2515_RECOVER_FAILED;
+                break;
+        }
+    }
+
+    return st;
 }
 
 void mcp2515_get_diag(const mcp2515_dev_t *dev, mcp2515_diag_t *out_diag)
