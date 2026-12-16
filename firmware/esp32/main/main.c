@@ -12,6 +12,7 @@
 
 #include "board_io.h"
 #include "board_pins.h"
+#include "bridge_ble_gamepad.h"
 #include "bridge_can.h"
 #include "bridge_mode.h"
 #include "bridge_scenarios.h"
@@ -81,8 +82,9 @@ void app_main(void)
     if ((!bridge_can_init(BRIDGE_CAN_MODE_NORMAL)) ||
         (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
         (!bridge_tasks_start()) ||
-        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms()))) {
-        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bridge arbitro ESP32.");
+        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
+        (!bridge_ble_gamepad_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bridge arbitro ESP32 o Bluepad32.");
         board_io_led_set_rgb(true, false, false);
     }
 #endif
