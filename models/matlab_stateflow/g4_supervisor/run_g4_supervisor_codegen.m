@@ -84,7 +84,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (260 campioni su 4 episodi)
+    % 2. Generazione vettori SIL multi-episodio (470 campioni su 4 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -92,7 +92,7 @@ function run_g4_supervisor_codegen()
     [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso
     [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Movimento + 180 + REV_COMBO + AUTO/ToF/Cliff
     [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + DEGRADED_L1 H7 iso
-    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% FAULT_STOP immediato
+    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
         {in_e1, in_e2, in_e3, in_e4}, {out_e1, out_e2, out_e3, out_e4});
@@ -264,14 +264,17 @@ function [inp, out] = build_sil_episode_3(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_4(model_name, ts)
-    N = 40;
+    N = 250;
     inp = base_inp(N, ts);
     inp.joy_y(:)           = int16(1000);
     inp.h7_cmd_v_mms(:)    = int16(250);
     % Ostacolo a 900 mm: G4 frena (v=0), H7 comanda 250 -> disaccordo solo loggato (NO FAULT_STOP)
     inp.sonar_front_mm(12:22) = uint16(900);
-    % Poi batteria <= 10% (8%) -> FAULT_STOP immediato e terminale (Spec. Sez. 4.10)
-    inp.batt_pct(30:35)       = uint8(8);
+    % Calo batteria <= 10% (8%) per 1.98 s (99 cicli: k=25..123) -> NON ferma il rover
+    inp.batt_pct(25:123)      = uint8(8);
+    % Ritorno a 85% (k=124..135) -> reset contatore batt_crit_cnt
+    % Secondo calo <= 10% (8%) per 2.00 s (100 cicli: k=136..235) -> FAULT_STOP esatto al 100o ciclo (k=235)
+    inp.batt_pct(136:235)     = uint8(8);
     out = sim_episode(model_name, inp);
 end
 

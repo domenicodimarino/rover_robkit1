@@ -238,7 +238,7 @@ function results = run_g4_supervisor_simulations()
     fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 isolata permanente) + DEGRADED_L2 (encoder 100 mm/s + recupero 1 s)\n');
 
     % -------------------------------------------------------------------------
-    % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10% immediato, E-Stop HW) + Consenso diagnostico H7<->G4
+    % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10%/2 s, E-Stop HW) + Consenso diagnostico H7<->G4
     % -------------------------------------------------------------------------
     % 8a: Temperatura 56.0 C (560) -> DEGRADED a 3 s (150), FAULT_STOP a 5 s (250)
     N8a = 320; % 6.4 s
@@ -252,14 +252,23 @@ function results = run_g4_supervisor_simulations()
     assert(out8a.fsm_state(275) == 3 && out8a.estop_req(275) == 1 && out8a.fault_code(275) == 4, 'S8a: temp >= 55 C per 5 s -> FAULT_STOP');
     assert(out8a.fsm_state(315) == 3 && out8a.estop_req(315) == 1, 'S8a: FAULT_STOP e terminale');
 
-    % 8b: Batteria 8% (<= 10%) -> FAULT_STOP immediato senza ritardo (Spec. Sez. 4.10) e terminale
-    N8b = 60;
+    % 8b: Batteria <= 10% (Spec. Sez. 4.6/4.10, allineata a H7):
+    %     - calo a 8% per 1.98 s (99 cicli: k=10..108) -> NON deve fermare il rover (contatore resettato al ritorno a 85%)
+    %     - calo a 8% per 2.00 s (100 cicli: k=121..220) -> FAULT_STOP esatto al 100o ciclo (k=220) e terminale
+    N8b = 240; % 4.8 s
     in8b = make_default_inputs(N8b, ts);
-    in8b.batt_pct(15:30) = uint8(8);
+    in8b.batt_pct(10:108)  = uint8(8); % 99 cicli = 1.98 s (< 2.00 s)
+    in8b.batt_pct(121:220) = uint8(8); % 100 cicli = 2.00 s
     out8b = run_one_sim(model_name, in8b, ts);
-    assert(out8b.fsm_state(15) == 3 && out8b.estop_req(15) == 1 && out8b.fault_code(15) == 3, ...
-        'S8b: batt <= 10%% -> FAULT_STOP immediato');
-    assert(out8b.fsm_state(50) == 3 && out8b.estop_req(50) == 1, 'S8b: FAULT_STOP terminale anche se batt risale');
+    assert(out8b.fsm_state(108) ~= 3 && out8b.estop_req(108) == 0, ...
+        'S8b: batt <= 10%% per 1.98 s (99 cicli) NON deve fermare il rover');
+    assert(out8b.fsm_state(115) == 1 && out8b.estop_req(115) == 0, ...
+        'S8b: al rientro sopra 10%% il contatore critico si azzera');
+    assert(out8b.fsm_state(219) ~= 3 && out8b.estop_req(219) == 0, ...
+        'S8b: al 99o ciclo del secondo calo (1.98 s) non deve ancora scattare FAULT_STOP');
+    assert(out8b.fsm_state(220) == 3 && out8b.estop_req(220) == 1 && out8b.fault_code(220) == 3, ...
+        'S8b: batt <= 10%% per 2.00 s (100 cicli) -> FAULT_STOP esatto al 100o ciclo');
+    assert(out8b.fsm_state(235) == 3 && out8b.estop_req(235) == 1, 'S8b: FAULT_STOP terminale anche se batt risale');
 
     % 8c: Consenso H7 <-> G4 (Spec. Sez. 4.5): finche H7 e vivo vince H7;
     %     disaccordo su velocita o su h7_mode (~= fsm_state) SOLO contato/loggato, NO FAULT_STOP, NO isolamento H7

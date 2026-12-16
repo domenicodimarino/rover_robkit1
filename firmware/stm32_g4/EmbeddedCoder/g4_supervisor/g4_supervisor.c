@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 15 16:16:14 2026
+ * C/C++ source code generated on : Wed Dec 16 21:22:27 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -218,6 +218,14 @@ void g4_supervisor_step(void)
     }
   }
 
+  if (g4_supervisor_U.batt_pct <= 10) {
+    if (g4_supervisor_DW.batt_crit_cnt < 100) {
+      g4_supervisor_DW.batt_crit_cnt++;
+    }
+  } else {
+    g4_supervisor_DW.batt_crit_cnt = 0U;
+  }
+
   if (g4_supervisor_DW.h7_mon_state == 2) {
     g4_supervisor_DW.h7_iso_latch = 1U;
   }
@@ -238,7 +246,7 @@ void g4_supervisor_step(void)
   } else if (g4_supervisor_DW.esp_mon_state == 2) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 2U;
-  } else if (g4_supervisor_U.batt_pct <= 10) {
+  } else if (g4_supervisor_DW.batt_crit_cnt >= 100) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 3U;
   } else if (g4_supervisor_DW.temp_crit_cnt >= 250) {

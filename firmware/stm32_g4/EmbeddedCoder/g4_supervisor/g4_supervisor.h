@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 15 16:16:14 2026
+ * C/C++ source code generated on : Wed Dec 16 21:22:27 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -48,6 +48,7 @@ typedef struct {
   uint16_t temp_crit_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t batt_warn_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t batt_clr_cnt;               /* '<Root>/g4_fault_classifier' */
+  uint16_t batt_crit_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t h7_mon_cnt;                 /* '<Root>/g4_fault_classifier' */
   uint16_t esp_mon_cnt;                /* '<Root>/g4_fault_classifier' */
   uint16_t deg_clear_cnt;              /* '<Root>/g4_fault_classifier' */
