@@ -1,0 +1,52 @@
+menu "Mini Rover ESP32 Bridge"
+
+    config BRIDGE_CAN_LOOPBACK_TEST
+        bool "Esegui test hardware CAN TWAI loopback (500 kbit/s)"
+        default n
+        help
+            Abilita su Core 0 il test hardware di self-test loopback interno
+            del controller TWAI a 500 kbit/s (non richiede transceiver fisico).
+
+    config BRIDGE_UART_LOOPBACK_TEST
+        bool "Esegui test hardware UART loopback (GPIO 6 <-> GPIO 7)"
+        depends on !BRIDGE_CAN_LOOPBACK_TEST
+        default n
+        help
+            Abilita su Core 0 il test hardware di loopback fisico della UART1
+            verso STM32G0 a 460800 baud (richiede ponticello tra GPIO 6 e GPIO 7
+            su ESP32-S3, oppure GPIO 17 e GPIO 16 su ESP32 classico).
+
+    config BRIDGE_RTSA_SCENARIOS_TEST
+        bool "Esegui suite scenari RTSA con stub di carico (T10/T14)"
+        depends on !BRIDGE_CAN_LOOPBACK_TEST && !BRIDGE_UART_LOOPBACK_TEST
+        default n
+        help
+            Abilita la suite RTSA su Core 0 con stub temporizzati su Core 1
+            al posto del forwarding reale dell'arbitro.
+
+    config BRIDGE_ARBITER_BENCH_TEST
+        bool "Esegui bench hardware arbitro T32-esp (TWAI loopback + UART TX)"
+        depends on !BRIDGE_CAN_LOOPBACK_TEST && !BRIDGE_UART_LOOPBACK_TEST && !BRIDGE_RTSA_SCENARIOS_TEST
+        default n
+        help
+            Abilita su Core 0 il bench di verifica hardware dell'arbitro reale
+            (failover 150 ms, isolamento permanente, dual timeout 200 ms,
+            ripetizione ESTOP e WCRT sotto carico reale).
+
+    config BRIDGE_FAULT_INJECTION
+        bool "Abilita hook di fault injection T36 su CAN e UART"
+        default n
+        help
+            Abilita il modulo T36 (bridge_fault_inj + bridge_fault_runtime) per
+            iniettare drop e corruzioni CRC/seq su CAN RX/TX e UART TX/RX.
+            Quando disabilitato non introduce alcun overhead sui task RT.
+
+    config BRIDGE_FAULT_INJ_BENCH_TEST
+        bool "Esegui bench hardware fault injection T36 (TWAI loopback + UART TX)"
+        depends on BRIDGE_FAULT_INJECTION && !BRIDGE_CAN_LOOPBACK_TEST && !BRIDGE_UART_LOOPBACK_TEST && !BRIDGE_RTSA_SCENARIOS_TEST && !BRIDGE_ARBITER_BENCH_TEST
+        default n
+        help
+            Abilita su Core 0 il bench di verifica hardware degli hook T36
+            (corruzione CRC/seq, failover H7->G4, drop UART TX e dual timeout).
+
+endmenu

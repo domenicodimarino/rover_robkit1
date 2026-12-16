@@ -1,0 +1,95 @@
+// Mini Rover STEVAL-ROBKIT1 - UML Activity & Sequence Flow (Ciclo 20 ms & Failover P2)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+digraph G4_Sequence_Failover {
+    graph [
+        rankdir=TB,
+        splines=true,
+        nodesep=0.50,
+        ranksep=0.72,
+        fontname="Helvetica",
+        fontsize=15,
+        label=<<b>UML Activity / Sequence Flow — Ciclo 20 ms G4, Consenso H7&lt;-&gt;G4 e Fallback CAN-&gt;UART</b>>,
+        labelloc="t",
+        pad="0.3",
+        bgcolor="white"
+    ];
+    node [fontname="Helvetica", fontsize=9.5, shape=box, style="filled,rounded", margin="0.14,0.08"];
+    edge [fontname="Helvetica", fontsize=8.5, color="#334155", arrowsize=0.8];
+
+    // Fase 1: Acquisizione & Sorgente Dati
+    subgraph cluster_acq {
+        label=<<b>1. Acquisizione Sensori &amp; Selezione Sorgente H7 (T33 + T31 + PR #20)</b>>;
+        style="filled,rounded";
+        color="#0284c7";
+        fillcolor="#f0f9ff";
+
+        a_snr [label="task_sonar (40 ms)\nSlot F-L-F-R + TIM1 IC\n-> dist F/L/R, sudden, health", fillcolor="white", color="#0284c7"];
+        a_env [label="task_joy_temp (10 ms)\nADC1 DMA + g4_env_monitor\n-> temp_deci_c, batt_pct", fillcolor="white", color="#0284c7"];
+        a_rx  [label="RX CAN (FDCAN1) + RX Backup (USART3)\ng4_uart_link_select_source(can_ok, uart_ok)\n-> H7 (0x20, 0x30..33) + ESP32 (0x3A, 0x40)", fillcolor="#e0f2fe", color="#0284c7"];
+    }
+
+    // Fase 2: Classificazione Guasti & Stateflow
+    subgraph cluster_sup {
+        label=<<b>2. Ciclo Supervisore STM32G4 (T = 20 ms — g4_supervisor_step())</b>>;
+        style="filled,rounded";
+        color="#7c3aed";
+        fillcolor="#f5f3ff";
+
+        s_fc [label="g4_fault_classifier (intero puro)\nTimer boot 2 s, HB H7/ESP32 (100 ms),\nisteresi temp (45/40 C) e batt (25/30%),\nrover_blind (post-INIT), latch fault_code", fillcolor="white", color="#7c3aed"];
+        s_sf [label="g4_mode_chart (Stateflow Grafico)\nINIT -> OPERATIONAL / DEGRADED {L1,L2} / FAULT_STOP", fillcolor="#ede9fe", color="#7c3aed"];
+        s_mc [label="g4_motion_controller (intero puro)\nMANUAL/AUTO, ostacoli, ToF/cliff/pitch,\nPI direzione encoder (v_R - v_L, L = 135 mm)", fillcolor="white", color="#7c3aed"];
+    }
+
+    // Fase 3: Consenso & Decisione
+    d_cons [shape=diamond, style="filled", fillcolor="#fef9c3", color="#ca8a04",
+            label="Consenso H7 <-> G4\n|dv|<=30 mm/s, |dw|<=250 mrad/s,\nop_mode == h7_mode?"];
+
+    // Ramo A: Accordo (NORMAL)
+    subgraph cluster_ok {
+        label=<<b>3A. Caso Nominale (Accordo H7 &lt;-&gt; G4)</b>>;
+        style="filled,rounded";
+        color="#16a34a";
+        fillcolor="#f0fdf4";
+
+        ok_tx [label="xTaskNotifyGive(task_tx) [prec_viol=0]\nTX FDCAN1: 0x21 CMD_G4, 0x38 SONAR,\n0x39 TEMP, 0x3B HEALTH\nTX USART3 IT: copia backup (1.22 ms, 0 ms blocco)", fillcolor="white", color="#16a34a"];
+        ok_esp [label="ESP32-S3 Arbitro (P4)\nIn NORMAL inoltra 0x20 (H7) su UART 460800 -> G0\ne monitora 0x21 (G4) in standby caldo (seq+CRC)", fillcolor="#dcfce7", color="#16a34a"];
+    }
+
+    // Ramo B: H7 silente -> DEGRADED_L1
+    subgraph cluster_deg {
+        label=<<b>3B. Failover H7 Silente (&ge; 100 ms)</b>>;
+        style="filled,rounded";
+        color="#d97706";
+        fillcolor="#fffbeb";
+
+        deg_iso [label="h7_isolated = 1 (permanente fino a power-off)\nEventGroup -> task_degraded (DEGRADED_L1)\nMax 120 mm/s, no retro, emergenza <= 1000 mm", fillcolor="white", color="#d97706"];
+        deg_esp [label="ESP32-S3 Failover (150 ms)\nCommuta sorgente da 0x20 (H7) a 0x21 (G4)\nCatena 3 end-to-end: 140.52 ms <= 250 ms", fillcolor="#fef3c7", color="#d97706"];
+    }
+
+    // Ramo C: Disaccordo 3 cicli o Guasto Grave -> FAULT_STOP
+    subgraph cluster_stop {
+        label=<<b>3C. Disaccordo 3x (60 ms) o Guasto Grave / 3x Miss</b>>;
+        style="filled,rounded";
+        color="#dc2626";
+        fillcolor="#fef2f2";
+
+        st_trip [label="dis_cnt == 3 -> Unit Delay -> FAULT_STOP\n(o task_stop prio 40 su EXTI / 3x Miss)\nh7_isolated = 1, estop_req = 1, v_cmd = 0", fillcolor="white", color="#dc2626"];
+        st_estop [label="TX immediata 0x11 ESTOP_G4 (CAN)\nESP32 -> 0x12 ESTOP_ESP32 -> UART -> G0 Safety\nCatena 6 E-Stop end-to-end: 2.06 ms", fillcolor="#fee2e2", color="#dc2626"];
+    }
+
+    // Collegamenti principali
+    a_snr -> s_fc;
+    a_env -> s_fc;
+    a_rx  -> s_fc;
+    s_fc  -> s_sf -> s_mc -> d_cons;
+
+    d_cons -> ok_tx   [label=" SI (OPERATIONAL) ", color="#16a34a", penwidth=1.4];
+    ok_tx  -> ok_esp;
+
+    s_sf   -> deg_iso [label=" H7 persa >=100 ms ", color="#d97706", penwidth=1.3];
+    deg_iso -> deg_esp;
+
+    d_cons -> st_trip [label=" NO per 3 cicli\n(anche in frenata ostacolo/ToF!) ", color="#dc2626", penwidth=1.5];
+    st_trip -> st_estop;
+}

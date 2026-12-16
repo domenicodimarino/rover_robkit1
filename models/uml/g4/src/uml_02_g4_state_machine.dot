@@ -1,0 +1,80 @@
+// Mini Rover STEVAL-ROBKIT1 - UML State Machine Diagram (Supervisore STM32G4 - T32)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+digraph G4_State_Machine {
+    graph [
+        rankdir=TB,
+        compound=true,
+        splines=true,
+        nodesep=0.70,
+        ranksep=0.85,
+        fontname="Helvetica",
+        fontsize=15,
+        label=<<b>UML State Machine Diagram — Supervisore STM32G4 (T32 / Diversita Livello 2)</b>>,
+        labelloc="t",
+        pad="0.3",
+        bgcolor="white"
+    ];
+    node [fontname="Helvetica", fontsize=9.5, shape=none, margin=0];
+    edge [fontname="Helvetica", fontsize=9, color="#334155", arrowsize=0.85];
+
+    start_node [shape=circle, width=0.26, fixedsize=true, label="", style=filled, fillcolor="#0f172a", color="#0f172a"];
+
+    s_init [label=<
+        <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#0284c7" BGCOLOR="#e0f2fe" STYLE="ROUNDED">
+        <TR><TD BGCOLOR="#bae6fd"><B>INIT</B> (fsm_state = 0, op_mode = 0)</TD></TR>
+        <TR><TD ALIGN="LEFT">entry / estop_req = 0; v_cmd = 0; w_cmd = 0<BR ALIGN="LEFT"/>do / attende selftest_ok, H7, ESP32 (max 2.0 s -&gt; init_done)<BR ALIGN="LEFT"/>Nota: rover_blind disabilitato finche init_done == 0</TD></TR>
+        </TABLE>>];
+
+    s_oper [label=<
+        <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#16a34a" BGCOLOR="#dcfce7" STYLE="ROUNDED">
+        <TR><TD BGCOLOR="#bbf7d0"><B>OPERATIONAL</B> (fsm_state = 1, op_mode = 1 NORMAL)</TD></TR>
+        <TR><TD ALIGN="LEFT">entry / estop_req = 0; v_lim = 250 mm/s<BR ALIGN="LEFT"/>do / MANUAL &lt;-&gt; AUTONOMOUS (CLICK_AUTO o joy_health != 1)<BR ALIGN="LEFT"/>do / Ostacoli: &le;1000 mm SMOOTH, &le;750 mm EMERG, &lt;700 mm svolta lato libero<BR ALIGN="LEFT"/>do / Ostacolo mobile 1.5..3 m: sterza verso primo sonar senza stop<BR ALIGN="LEFT"/>do / Controllo direzione PI encoder (L = 135 mm, deadband &plusmn;40 mrad/s)<BR ALIGN="LEFT"/>do / Consenso H7 &lt;-&gt; G4 sempre attivo (anche in frenata; escluso solo 180&deg;)</TD></TR>
+        </TABLE>>];
+
+    subgraph cluster_degraded {
+        label=<<b>DEGRADED (fsm_state = 2, estop_req = 0) — Superstato Gerarchico</b>>;
+        style="filled,rounded";
+        color="#d97706";
+        fillcolor="#fef3c7";
+        fontsize=10.5;
+
+        deg_start [shape=circle, width=0.22, fixedsize=true, label="", style=filled, fillcolor="#b45309", color="#b45309"];
+
+        s_deg1 [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#d97706" BGCOLOR="#fffbeb" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#fde68a"><B>DEGRADED_L1</B> (op_mode = 2)</TD></TR>
+            <TR><TD ALIGN="LEFT">entry / v_lim = 120 mm/s<BR ALIGN="LEFT"/>do / No retro, no evitamento, stop &le;1000 mm<BR ALIGN="LEFT"/>Cause: H7 isolata, 1 sensore, batt &le;25% (2 s),<BR ALIGN="LEFT"/>temp &ge;45 &deg;C (3 s), init_timeout (2 s)</TD></TR>
+            </TABLE>>];
+
+        s_deg2 [label=<
+            <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#ea580c" BGCOLOR="#ffedd5" STYLE="ROUNDED">
+            <TR><TD BGCOLOR="#fed7aa"><B>DEGRADED_L2</B> (op_mode = 3)</TD></TR>
+            <TR><TD ALIGN="LEFT">entry / v_lim = 100 mm/s<BR ALIGN="LEFT"/>do / PI encoder disattivato, stop &le;1000 mm<BR ALIGN="LEFT"/>Cause: &ge;2 sensori guasti oppure<BR ALIGN="LEFT"/>1 encoder guasto</TD></TR>
+            </TABLE>>];
+
+        deg_start -> s_deg1 [label="[deg_level < 2]"];
+        deg_start -> s_deg2 [label="[deg_level >= 2]"];
+        s_deg1 -> s_deg2 [label="[deg_level >= 2]"];
+        s_deg2 -> s_deg1 [label="[deg_level < 2]"];
+    }
+
+    s_fault [label=<
+        <TABLE BORDER="2" CELLBORDER="0" CELLSPACING="0" CELLPADDING="6" COLOR="#dc2626" BGCOLOR="#fee2e2" STYLE="ROUNDED">
+        <TR><TD BGCOLOR="#fecaca"><B>FAULT_STOP</B> (fsm_state = 3, op_mode = 4 STOP — Terminale)</TD></TR>
+        <TR><TD ALIGN="LEFT">entry / estop_req = 1; v_cmd = 0; w_cmd = 0; brake = EMERGENCY<BR ALIGN="LEFT"/>do / tx_inhibited = 1; latch causa radice fault_code (1..8)<BR ALIGN="LEFT"/>Cause gravi: 1=estop_hw, 2=ESP32 persa (&ge;100 ms), 3=batt &le;10% (2 s),<BR ALIGN="LEFT"/>4=temp &ge;55 &deg;C (5 s), 5=G0 fault (0xB3), 6=rover cieco (post-INIT),<BR ALIGN="LEFT"/>7=&ge;3 sensori guasti, 8=disaccordo H7 3 cicli, 3x deadline miss<BR ALIGN="LEFT"/>Uscita: solo ciclo di alimentazione (power-off)</TD></TR>
+        </TABLE>>];
+
+    // Transizioni top-level
+    start_node -> s_init;
+
+    s_init -> s_oper  [label=" [2] init_done && !minor_fault ", color="#16a34a", penwidth=1.4];
+    s_init -> s_deg1  [lhead=cluster_degraded, label=" [3] init_timeout ||\n(init_done && minor_fault) ", color="#d97706", penwidth=1.3];
+    s_init -> s_fault [label=" [1] grave_fault ", color="#dc2626", penwidth=1.6];
+
+    s_oper -> s_deg1  [lhead=cluster_degraded, label=" [2] minor_fault\n(H7 persa >=100 ms,\ntemp >=45 C/3 s, batt <=25%/2 s) ", color="#d97706", penwidth=1.4];
+    s_deg1 -> s_oper  [ltail=cluster_degraded, label=" [2] deg_clear_ready (1 s) &&\n!h7_isolated && !minor_fault\n(isteresi: batt >=30%/2 s, temp <=40 C/3 s) ", color="#16a34a", style=dashed, penwidth=1.3];
+
+    s_oper -> s_fault [label=" [1] grave_fault\n(incl. disaccordo H7 3x) ", color="#dc2626", penwidth=1.6];
+    s_deg2 -> s_fault [ltail=cluster_degraded, label=" [1] grave_fault\n(da L1 o L2, incl. rover cieco) ", color="#dc2626", penwidth=1.6];
+}

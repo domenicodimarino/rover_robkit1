@@ -18,9 +18,10 @@
 #define BRIDGE_EVT_ALL_MASK (BRIDGE_EVT_NORMAL_BIT | BRIDGE_EVT_DEGRADED_BIT | \
                              BRIDGE_EVT_NON_STOP_BIT | BRIDGE_EVT_STOP_BIT)
 
-static SemaphoreHandle_t s_mode_mutex = NULL;
-static EventGroupHandle_t s_mode_evt = NULL;
+static SemaphoreHandle_t s_mode_mutex = NULL; /**< Mutex a protezione dello stato condiviso. */
+static EventGroupHandle_t s_mode_evt = NULL;  /**< EventGroup FreeRTOS per sincronizzazione modi. */
 
+/** @brief Stato interno corrente della macchina a stati bridge_mode. */
 static bridge_mode_snapshot_t s_state = {
     .mode = BRIDGE_MODE_INIT,
     .stop_reason = BRIDGE_STOP_NONE,
@@ -173,6 +174,26 @@ bool bridge_mode_request_normal(bool rover_stopped, bool operator_cmd, uint32_t 
     }
 
     return accepted;
+}
+
+void bridge_mode_sync_arbiter(bridge_mode_t mode,
+                              bridge_stop_reason_t stop_reason,
+                              bool h7_isolated,
+                              bool g4_isolated)
+{
+    if (s_mode_mutex != NULL) {
+        if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(BRIDGE_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
+            if (s_state.mode != mode) {
+                s_state.mode_transitions += 1U;
+            }
+            s_state.mode = mode;
+            s_state.stop_reason = stop_reason;
+            s_state.h7_isolated = h7_isolated;
+            s_state.g4_isolated = g4_isolated;
+            bridge_mode_apply_event_bits(mode);
+            (void)xSemaphoreGive(s_mode_mutex);
+        }
+    }
 }
 
 void bridge_mode_update_heartbeat(bool is_h7, uint32_t now_ms)
