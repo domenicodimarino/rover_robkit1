@@ -20,8 +20,8 @@
 /** @brief Soglia di deadline miss consecutivi su task critico (allineata a rover_params.h). */
 #define BRIDGE_MAX_DEADLINE_MISS          (3U)
 
-/** @brief Budget stub nominale task_estop [us]. */
-#define BRIDGE_BUDGET_ESTOP_US            (200U)
+/** @brief Budget stub nominale task_estop [us] (adeguato T14 su WCET reale T32-esp 303 us). */
+#define BRIDGE_BUDGET_ESTOP_US            (350U)
 /** @brief Budget stub nominale task_can_rx_fwd [us]. */
 #define BRIDGE_BUDGET_CAN_RX_FWD_US       (400U)
 /** @brief Budget stub nominale task_timeout [us]. */

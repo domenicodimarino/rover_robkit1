@@ -310,7 +310,7 @@
       { "can_id": "0x033", "name": "H7_HEALTH",       "sender": "H7",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x038", "name": "G4_SONAR_DIST",   "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x039", "name": "G4_SONAR_TEMP",   "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
-      { "can_id": "0x03A", "name": "G4_JOYSTICK",     "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
+      { "can_id": "0x03A", "name": "ESP32_JOYSTICK",  "sender": "ESP32", "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x03B", "name": "G4_HEALTH",       "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x040", "name": "G0_WHEEL_STATE",  "sender": "ESP32", "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x041", "name": "G0_IMU_DIAG",     "sender": "ESP32", "period_ms": 50.0,  "deadline_ms": 50.0,  "jitter_ms": 0.2, "periodic": true  },

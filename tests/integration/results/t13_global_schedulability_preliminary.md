@@ -121,7 +121,7 @@
 | `0x033` | `H7_HEALTH` | `H7` | Periodico | 20.0 | 20.0 | 3.440 | PASS |
 | `0x038` | `G4_SONAR_DIST` | `G4` | Periodico | 20.0 | 20.0 | 3.710 | PASS |
 | `0x039` | `G4_SONAR_TEMP` | `G4` | Periodico | 20.0 | 20.0 | 3.980 | PASS |
-| `0x03A` | `G4_JOYSTICK` | `G4` | Periodico | 20.0 | 20.0 | 4.250 | PASS |
+| `0x03A` | `ESP32_JOYSTICK` | `ESP32` | Periodico | 20.0 | 20.0 | 4.250 | PASS |
 | `0x03B` | `G4_HEALTH` | `G4` | Periodico | 20.0 | 20.0 | 4.520 | PASS |
 | `0x040` | `G0_WHEEL_STATE` | `ESP32` | Periodico | 20.0 | 20.0 | 4.790 | PASS |
 | `0x041` | `G0_IMU_DIAG` | `ESP32` | Periodico | 50.0 | 50.0 | 5.060 | PASS |
