@@ -21,13 +21,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#ifdef CONFIG_BRIDGE_ARBITER_BENCH_TEST
+#if defined(CONFIG_BRIDGE_ARBITER_BENCH_TEST) || defined(CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST)
 #include "bridge_arbiter.h"
 #include "bridge_can.h"
 #include "bridge_uart.h"
 #include "rover.h"
 #include "rover_msg.h"
 #include "rover_params.h"
+#endif
+
+#ifdef CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST
+#include "bridge_fault_runtime.h"
 #endif
 
 /** @brief Durata scenario 1 (funzionamento nominale) [ms]. */
@@ -178,7 +182,7 @@ bool bridge_scenarios_start(void)
     return (handle_monitor != NULL);
 }
 
-#ifdef CONFIG_BRIDGE_ARBITER_BENCH_TEST
+#if defined(CONFIG_BRIDGE_ARBITER_BENCH_TEST) || defined(CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST)
 /**
  * @brief Invia un frame su TWAI loopback ritentando se in finestra pacing 4 ms.
  * @param frame Frame CAN sorgente gia finalizzato.
@@ -379,5 +383,202 @@ bool bridge_arbiter_bench_start(void)
         BRIDGE_PRIO_MONITOR, s_stack_bench, &s_tcb_bench, BRIDGE_CORE_MONITOR);
 
     return (handle_bench != NULL);
+}
+#endif
+
+#ifdef CONFIG_BRIDGE_FAULT_INJ_BENCH_TEST
+/**
+ * @brief Task bench su Core 0 per validare gli hook di fault injection T36 su ESP32-S3.
+ * @param arg Parametro FreeRTOS inutilizzato.
+ */
+static void task_fault_inj_bench_fn(void *arg)
+{
+    static const char *const TAG = "FI_BENCH";
+    uint8_t seq_h7 = 0U;
+    uint8_t seq_g4 = 0U;
+    bridge_arbiter_snapshot_t snap = {0};
+    bridge_can_stats_t can_st = {0};
+    bridge_uart_stats_t uart_st = {0};
+    bridge_fi_stats_t fi_st = {0};
+    bool all_ok = true;
+
+    (void)arg;
+
+    ESP_LOGI(TAG, "Avvio bench fault injection T36 (TWAI loopback reale + UART TX)");
+
+    /* Fase 1: traffico normale + corruzioni CAN RX (CRC, SEQ_DUP, SEQ_OLD) */
+    for (uint32_t i = 0U; i < 10U; i++) {
+        rover_can_frame_t fh7 = {0};
+        rover_can_frame_t fg4 = {0};
+        bench_pack_cmd(true, (int16_t)150, &seq_h7, &fh7);
+        bench_pack_cmd(false, (int16_t)100, &seq_g4, &fg4);
+        (void)bench_send_can_wait(&fh7);
+        vTaskDelay(pdMS_TO_TICKS(5U));
+        (void)bench_send_can_wait(&fg4);
+        vTaskDelay(pdMS_TO_TICKS(15U));
+    }
+
+    bridge_fi_rule_t rule = {0};
+    rule.point = BRIDGE_FI_POINT_CAN_RX;
+    rule.target = BRIDGE_FI_TARGET_SINGLE_ID;
+    rule.match_id = (uint16_t)ROVER_CMD_H7_FRAME_ID;
+    rule.remaining_count = 1U;
+
+    const bridge_fi_action_t actions[3] = {
+        BRIDGE_FI_ACT_CORRUPT_CAN_CRC,
+        BRIDGE_FI_ACT_CORRUPT_SEQ_DUP,
+        BRIDGE_FI_ACT_CORRUPT_SEQ_OLD
+    };
+    for (uint32_t k = 0U; k < 3U; k++) {
+        rule.action = actions[k];
+        (void)bridge_fault_runtime_add_rule(&rule, NULL);
+        for (uint32_t c = 0U; c < 3U; c++) {
+            rover_can_frame_t fh7 = {0};
+            rover_can_frame_t fg4 = {0};
+            bench_pack_cmd(true, (int16_t)150, &seq_h7, &fh7);
+            bench_pack_cmd(false, (int16_t)100, &seq_g4, &fg4);
+            (void)bench_send_can_wait(&fh7);
+            vTaskDelay(pdMS_TO_TICKS(5U));
+            (void)bench_send_can_wait(&fg4);
+            vTaskDelay(pdMS_TO_TICKS(15U));
+        }
+    }
+
+    (void)bridge_can_get_stats(&can_st);
+    (void)bridge_fault_runtime_get_stats(&fi_st);
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    if ((can_st.rx_err_crc < 1U) ||
+        (can_st.rx_err_seq_dup < 1U) ||
+        (can_st.rx_err_seq_old < 1U) ||
+        (fi_st.can_rx_corrupted != 3U) ||
+        (snap.mode != BRIDGE_ARB_MODE_NORMAL) ||
+        (snap.active_master != ROVER_MASTER_H7)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[1/4] CAN_RX CORRUPT: crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32 " fi_corr=%" PRIu32,
+             can_st.rx_err_crc, can_st.rx_err_seq_dup, can_st.rx_err_seq_old, fi_st.can_rx_corrupted);
+
+    /* Fase 2: Timeout H7 via hook (duration 220 ms) -> failover G4 + isolamento permanente */
+    uint32_t t_h7_stop = snap.h7_last_hb_ms;
+    uint32_t failover_ms = 0U;
+    bool failover_seen = false;
+    (void)bridge_fault_runtime_inject_h7_timeout(bridge_timing_now_ms(), 220U, NULL);
+
+    for (uint32_t i = 0U; i < 20U; i++) {
+        rover_can_frame_t fh7 = {0};
+        rover_can_frame_t fg4 = {0};
+        bench_pack_cmd(true, (int16_t)150, &seq_h7, &fh7);
+        bench_pack_cmd(false, (int16_t)110, &seq_g4, &fg4);
+        (void)bench_send_can_wait(&fh7);
+        vTaskDelay(pdMS_TO_TICKS(5U));
+        (void)bench_send_can_wait(&fg4);
+        for (uint32_t s = 0U; s < 7U; s++) {
+            vTaskDelay(pdMS_TO_TICKS(2U));
+            if (!failover_seen) {
+                (void)bridge_tasks_get_arbiter_snapshot(&snap);
+                if (snap.mode == BRIDGE_ARB_MODE_DEGRADED) {
+                    failover_ms = bridge_timing_now_ms() - t_h7_stop;
+                    failover_seen = true;
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(1U));
+    }
+
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    if ((!failover_seen) ||
+        (failover_ms < 140U) ||
+        (failover_ms > 165U) ||
+        (snap.active_master != ROVER_MASTER_G4) ||
+        ((snap.isolated_mask & ROVER_ISOLATED_H7_BIT) == 0U) ||
+        (snap.stats.rx_ignored_isolated == 0U)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[2/4] H7 TIMEOUT HOOK: lat=%" PRIu32 " ms master=%d ign_iso=%" PRIu32,
+             failover_ms, (int)snap.active_master, snap.stats.rx_ignored_isolated);
+
+    /* Fase 3: Drop 3 cornici UART TX verso G0 */
+    (void)bridge_uart_get_stats(&uart_st);
+    uint32_t uart_tx_before = uart_st.tx_frames;
+    uint32_t fwd_g4_before = snap.stats.fwd_g4_cmds;
+
+    bridge_fi_rule_t uart_rule = {0};
+    uart_rule.point = BRIDGE_FI_POINT_UART_TX;
+    uart_rule.target = BRIDGE_FI_TARGET_ANY;
+    uart_rule.action = BRIDGE_FI_ACT_DROP;
+    uart_rule.remaining_count = 3U;
+    (void)bridge_fault_runtime_add_rule(&uart_rule, NULL);
+
+    for (uint32_t i = 0U; i < 5U; i++) {
+        rover_can_frame_t fg4 = {0};
+        bench_pack_cmd(false, (int16_t)110, &seq_g4, &fg4);
+        (void)bench_send_can_wait(&fg4);
+        vTaskDelay(pdMS_TO_TICKS(20U));
+    }
+
+    (void)bridge_uart_get_stats(&uart_st);
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    (void)bridge_fault_runtime_get_stats(&fi_st);
+    uint32_t delta_uart_tx = uart_st.tx_frames - uart_tx_before;
+    uint32_t delta_fwd_g4 = snap.stats.fwd_g4_cmds - fwd_g4_before;
+    if ((fi_st.uart_tx_dropped != 3U) || (delta_uart_tx != (delta_fwd_g4 - 3U))) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[3/4] UART_TX DROP: fi_drop=%" PRIu32 " uart_delta=%" PRIu32 " fwd_delta=%" PRIu32,
+             fi_st.uart_tx_dropped, delta_uart_tx, delta_fwd_g4);
+
+    /* Fase 4: Dual timeout via hook -> STOP entro 200 ms + ripetizione ESTOP_ESP32 */
+    uint32_t t_dual_stop = snap.g4_last_hb_ms;
+    uint32_t dual_ms = 0U;
+    bool stop_seen = false;
+    (void)bridge_fault_runtime_inject_dual_timeout(bridge_timing_now_ms(), 0U, NULL);
+
+    for (uint32_t i = 0U; (i < 15U) && (!stop_seen); i++) {
+        rover_can_frame_t fg4 = {0};
+        bench_pack_cmd(false, (int16_t)110, &seq_g4, &fg4);
+        (void)bench_send_can_wait(&fg4);
+        for (uint32_t s = 0U; s < 10U; s++) {
+            vTaskDelay(pdMS_TO_TICKS(2U));
+            (void)bridge_tasks_get_arbiter_snapshot(&snap);
+            if (snap.mode == BRIDGE_ARB_MODE_STOP) {
+                dual_ms = bridge_timing_now_ms() - t_dual_stop;
+                stop_seen = true;
+                break;
+            }
+        }
+    }
+
+    (void)bridge_uart_get_stats(&uart_st);
+    uint32_t uart_before_repeat = uart_st.tx_frames;
+    vTaskDelay(pdMS_TO_TICKS(300U));
+    (void)bridge_uart_get_stats(&uart_st);
+    uint32_t uart_repeat_delta = uart_st.tx_frames - uart_before_repeat;
+
+    (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    if ((!stop_seen) ||
+        (dual_ms < 190U) ||
+        (dual_ms > 220U) ||
+        (snap.stop_reason != BRIDGE_ARB_STOP_DUAL_TIMEOUT) ||
+        (uart_repeat_delta < 4U)) {
+        all_ok = false;
+    }
+    ESP_LOGI(TAG, "[4/4] DUAL TIMEOUT HOOK: lat=%" PRIu32 " ms repeat_uart=%" PRIu32 " | FI_BENCH=%s",
+             dual_ms, uart_repeat_delta, all_ok ? "PASS" : "FAIL");
+    bridge_timing_print_report("BENCH FAULT INJECTION T36");
+
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(BRIDGE_MONITOR_IDLE_MS));
+    }
+}
+
+bool bridge_fault_inj_bench_start(void)
+{
+    static StackType_t s_stack_fi_bench[BRIDGE_STACK_MONITOR_BYTES];
+    static StaticTask_t s_tcb_fi_bench;
+    TaskHandle_t handle_fi = xTaskCreateStaticPinnedToCore(
+        task_fault_inj_bench_fn, "fi_bench", BRIDGE_STACK_MONITOR_BYTES, NULL,
+        BRIDGE_PRIO_MONITOR, s_stack_fi_bench, &s_tcb_fi_bench, BRIDGE_CORE_MONITOR);
+
+    return (handle_fi != NULL);
 }
 #endif
