@@ -13,6 +13,8 @@ set(BRIDGE_SRCS
     "bridge_can.c"
     "bridge_uart_link.c"
     "bridge_uart.c"
+    "bridge_gamepad.c"
+    "bridge_ble_gamepad.c"
     "../../common/src/rover_msg.c"
     "../../common/cantools/rover.c"
 )
