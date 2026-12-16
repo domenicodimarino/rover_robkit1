@@ -1,7 +1,7 @@
 # Evidenze Validazione Cinematica Uniciclo, Odometria Midpoint e SIL (STM32G0)
 
-**Data prova:** 10 dicembre 2026  
-**Branch:** `models/unicycle-odometry`  
+**Data prova:** 16 dicembre 2026  
+**Branch:** `common/encoder-1092-ticks` (aggiornamento di `models/unicycle-odometry` post-conferma kit G0)  
 **Strumenti:** MATLAB R2025b + Simulink + Embedded Coder (`ert.tlc`, `ARM Cortex-M`, `C99`, `single`) · `gcc` C99 (`-Wall -Wextra -Werror`) · `cppcheck --addon=misra` · `doxygen`
 
 ---
@@ -13,23 +13,23 @@
   - Cinematica diretta: `(omega_R_meas, omega_L_meas) -> (v_meas, omega_meas)`.
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_unicycle/` (solo `float`, zero `double`, zero divisioni a runtime).
 - **`models/matlab_stateflow/kinematics/rover_odometry.slx`** (`Ts = 0.02 s`, `20 ms` per task odometria G0):
-  - Integrazione Midpoint da tick encoder `int32` (`540 tick/giro` da dispensa `2v2` Sez. 1.4 — valore provvisorio da confermare sul kit fisico rispetto a `PULSES_PER_REVOLUTION = 1060` in `Robkit_MotorCtrl/encoder.h`; $K_{\text{enc}} = 0.00037815\text{ m/tick}$ allineato tra modello e `ROVER_ENCODER_M_PER_TICK` in `rover_params.h`, con parametri `r_R`, `r_L` separati per calibrazione UMBmark).
+  - Integrazione Midpoint da tick encoder `int32` (`1092 tick/giro` = `3 impulsi/giro motore x 4 fronti x riduttore 1:91`, confermato empiricamente su kit G0 in `g0_encoder_impulsi_giro.md`; $K_{\text{enc}} = 0.00018700\text{ m/tick}$ allineato tra modello e `ROVER_ENCODER_M_PER_TICK` in `rover_params.h`, con parametri `r_R`, `r_L` separati per calibrazione UMBmark).
   - Normalizzazione angolo `normalize_angle` in $[-\pi, \pi)$ a complessita costante **O(1)** (zero loop, WCET deterministico) + `reset_pose` (comportamento intenzionale: quando `reset_pose == true`, la posa in uscita viene forzata a `(0, 0, 0)` scartando gli eventuali tick encoder di quel singolo ciclo di reset).
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_odometry/` (`cosf`/`sinf`, solo `float`).
 
 ---
 
-## 2. Validazione Simulazione 2WD (4 Casi Limite + Reset, Encoder Quantizzati 540 tick/giro)
+## 2. Validazione Simulazione 2WD (4 Casi Limite + Reset, Encoder Quantizzati 1092 tick/giro)
 
 | Scenario | $v$ [m/s] | $\omega$ [rad/s] | $\omega_R$ [rad/s] | $\omega_L$ [rad/s] | Err. pos. max [mm] | Err. $\theta$ max [deg] | Esito |
 |---|---:|---:|---:|---:|---:|---:|---|
-| 1. Rettilineo ($R_{ICR} \to \infty$) | 0.25 | 0.00 | 7.69 | 7.69 | 0.18 | 0.000 | PASS |
-| 2. Rotazione sul posto ($R_{ICR} = 0$, wrap $\pm\pi$) | 0.00 | 2.00 | 4.15 | -4.15 | 0.00 | 0.160 | PASS |
-| 3. Arco di cerchio ($R_{ICR} = 0.50\text{ m}$) | 0.20 | 0.40 | 6.98 | 5.32 | 0.26 | 0.157 | PASS |
-| 4. Ruota SX bloccata ($R_{ICR} = b/2 = 67.5\text{ mm}$) | 0.135 | 2.00 | 8.31 | 0.00 | 0.10 | 0.080 | PASS |
-| 5. Impulso `reset_pose` a $t = 2.0\text{ s}$ | 0.20 | 0.40 | 6.98 | 5.32 | 0.33 | 0.154 | PASS |
+| 1. Rettilineo ($R_{ICR} \to \infty$) | 0.25 | 0.00 | 7.69 | 7.69 | 0.09 | 0.000 | PASS |
+| 2. Rotazione sul posto ($R_{ICR} = 0$, wrap $\pm\pi$) | 0.00 | 2.00 | 4.15 | -4.15 | 0.00 | 0.079 | PASS |
+| 3. Arco di cerchio ($R_{ICR} = 0.50\text{ m}$) | 0.20 | 0.40 | 6.98 | 5.32 | 0.13 | 0.077 | PASS |
+| 4. Ruota SX bloccata ($R_{ICR} = b/2 = 67.5\text{ mm}$) | 0.135 | 2.00 | 8.31 | 0.00 | 0.05 | 0.040 | PASS |
+| 5. Impulso `reset_pose` a $t = 2.0\text{ s}$ | 0.20 | 0.40 | 6.98 | 5.32 | 0.21 | 0.106 | PASS |
 
-*(L'errore residuo sub-millimetrico corrisponde alla sola quantizzazione fisica dell'encoder di quadratura: `1 tick = 0.378 mm`.)*
+*(L'errore residuo sub-millimetrico corrisponde alla sola quantizzazione fisica dell'encoder di quadratura: `1 tick = 0.187 mm`.)*
 
 ---
 
