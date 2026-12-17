@@ -14,7 +14,7 @@
 - Logica del driver nel modello g0_motor_driver (Stateflow e MATLAB Function, codice generato con Embedded Coder), chiamato da tMotor ogni 10 ms:
   - stati Spento → Avvio (un periodo, STBY e REF alti, PWM a zero) → Attivo; senza abilitazione (fail-silent) torna in Spento;
   - duty con segno per ruota (positivo = avanti), saturato a ±0,9, sotto 0,01 motore libero;
-  - comandi scaduti (contatore dei comandi fermo per 1 s): duty a zero; prima del primo comando i motori restano fermi;
+  - comandi scaduti (contatore dei comandi fermo per 1 s; 250 ms dal 17/12, sez. 8): duty a zero; prima del primo comando i motori restano fermi;
   - encoder: conteggi del periodo con avanti positivo e velocità in conteggi/s su una finestra variabile di 1–10 periodi (almeno 20 conteggi).
 - Ruota sinistra (motore B, canale B): PWM su TIM16 a 1,28 kHz, PHASE_B basso = avanti.
 - Ruota destra (motore A, canale A): sulla nostra scheda motori il canale A non avvia la ruota con PWM sotto il 100% (prove dell'11/12: il difetto segue il canale, non il motore; sulla scheda di un altro gruppo il canale A funziona). Si usa il PHASE modulato: PWM_A fisso a 49957 su 49960 e PHASE_A commutato a 10 kHz dall'interrupt di TIM17, con duty di PHASE = (1 + d)/2 tra 5% e 95%. Tensione media sul motore = (2 · duty di PHASE − 1) · VBAT. A comando zero PWM_A a 0, TIM17 fermo e PHASE_A basso.
@@ -170,9 +170,44 @@ Conteggi per giro, ruote girate a mano con il G0 acceso e i motori senza tension
 - sinistra: 22 978 conteggi in 21 giri, 1094,2 per giro;
 - entrambe entro lo 0,2% da 1092 (scarto dovuto al riposizionamento a mano del segno sulla ruota).
 
-## 8. Da fare
+## 8. Correzioni della revisione della PR #24 (17 dicembre 2026)
 
-- Identificazione dei motori con prove a gradino (G0-7), compensazione della zona morta nel PID (G0-8).
-- Comandi dall'ESP32 al posto delle variabili di prova, con scadenza a 250 ms.
-- Velocità a duty 0,9 con il rover a terra, in rettilineo.
-- Rampa sul duty del canale A nel driver, indipendente da chi comanda.
+Modifiche al modello g0_motor_driver (codice rigenerato con Embedded Coder) e al firmware:
+- scadenza dei comandi a 250 ms (25 periodi da 10 ms) invece di 1 s; il valore viene da ROVER_TIMEOUT_G0_WATCHDOG_MS in rover_params.h, letto dallo script del modello;
+- canale A modulato disattivabile: nuovo ingresso a_modulato del modello, impostato dal firmware con G0_CANALE_A_MODULATO (1 sulla nostra scheda, 0 su una scheda sana: PWM su TIM1 e PHASE_A per il verso, come il canale B); nuova uscita ph_a. Il PWM normale sul canale A è verificato solo in SIL (periodi 100..159 e terzo caso della prova del limite): sulla nostra scheda il canale A non funziona sotto il 100%, va provato su una scheda sana;
+- limite sul canale A modulato: il duty applicato resta entro 0,4 da quello che corrisponde alla velocità misurata della ruota (1570 conteggi/s per duty 1), in salita e in discesa. Da ferma la ruota parte al massimo a 0,4 e il limite segue la velocità; limita la corrente in partenza, in inversione e in frenata, e passano interi solo i gradini entro 0,4 dalla velocità attuale (anche quelli verso il basso sono limitati); un comando sotto 0,01 lascia la ruota libera come prima. Il limite si basa sull'encoder destro: con l'encoder guasto (velocità sempre zero) la ruota destra non supera 0,4;
+- carichi simulati dei task spenti (G0_CARICO_SIMULATO = 0): i tempi del riepilogo sono quelli del lavoro vero (tMotor 75 us, tImuOdo 646 us).
+
+Verifiche al computer: build Debug 0 errori e 0 warning; SIL g0_motor_driver 300/300, duty NaN 2/2, nuova prova del limite del canale A 3/3; SIL g0_imu 150/150, g0_deadline_check 40/40, g0_filtro_test 201/201; nessuna violazione MISRA. Nella sequenza SIL i duty sono ora limitati a ±0,6 nel tratto finale, così la scadenza dei comandi si vede da sola (periodo 195, 25 periodi dopo l'ultimo comando) invece di coincidere con il caso di duty non valido.
+
+Scelta del salto massimo da ferma. Con un primo valore di 0,5, la partenza della ruota destra da ferma a 0,6 è stata limitata a 0,5 come previsto, ma la ruota non è partita in 3 s ed EN/FAULT era bassa in 12 campioni su 25. Partenze da ferma della ruota destra, 5 per duty, 1,5 s ciascuna (velocità media in conteggi/s / campioni con EN/FAULT bassa):
+
+| Duty | 1 | 2 | 3 | 4 | 5 |
+|---:|---:|---:|---:|---:|---:|
+| 0,30 | 354 / 0 | 371 / 0 | 377 / 0 | 362 / 0 | 368 / 0 |
+| 0,35 | 444 / 0 | 444 / 0 | 447 / 0 | 443 / 0 | 449 / 0 |
+| 0,40 | 531 / 0 | 531 / 0 | 531 / 0 | 534 / 0 | 533 / 0 |
+| 0,45 | 599 / 0 | 607 / 0 | 601 / 0 | 604 / 0 | 603 / 0 |
+| 0,50 | 680 / 1 | 681 / 1 | 676 / 0 | 680 / 1 | 696 / 0 |
+
+Fino a 0,45 la protezione non interviene mai, a 0,5 in 3 partenze su 5: il salto massimo è stato portato a 0,4.
+
+Prove sul kit con il limite a 0,4, stesso banco (ruote sollevate, VBAT 6,0 V, limite 1 A); il duty applicato al canale A è ricavato dal registro CCR1 di TIM17 (duty = 2 · CCR1 / 6400 − 1), letto insieme agli encoder circa ogni 0,13 s:
+
+| Prova | Atteso | Misurato | Esito |
+|---|---|---|---|
+| Destra da ferma a 0,6 | partenza limitata, nessun intervento della protezione | duty applicato 0,40 al primo campione, 0,60 dal secondo (0,14 s); 874 conteggi/s; EN/FAULT mai bassa | PASS |
+| Destra da ferma a 0,9 | come sopra | 0,41, poi 0,90 dal secondo campione; 1384–1395 conteggi/s; EN/FAULT mai bassa | PASS |
+| Sinistra da ferma a 0,6 (canale B, riferimento) | nessun intervento | 822–832 conteggi/s; EN/FAULT mai bassa | PASS |
+| Destra da 0,4 in moto a 0,8 | limitato a circa 0,76 (558/1570 + 0,4) per qualche periodo, poi 0,8 | 558 conteggi/s a 0,4; duty applicato 0,80 alla prima lettura dopo il gradino (circa 0,1 s dopo: con una lettura ogni 0,13 s la limitazione dei primi periodi non si vede); 1234 conteggi/s; EN/FAULT mai bassa | PASS |
+| Scadenza dei comandi | PWM a zero circa 250 ms dopo l'ultimo comando | PWM ancora attivi a 0,195 s, CCR di TIM16 a zero e TIM17 fermo a 0,282 s | PASS |
+
+Durante tutte le prove: nessuna deadline mancata, fail_silent = 0, reset_iwdg = 0.
+
+## 9. Da fare
+
+- Identificazione dei motori con prove a gradino (G0-7), compensazione della zona morta nel PID (G0-8). Sul canale A i gradini vanno fatti da una base con la ruota in moto e restare entro 0,4 dal duty che corrisponde alla velocità (per esempio 0,5 → 0,8 e ritorno), anche quelli verso il basso; altrimenti la risposta misurata include il limite.
+- Comandi dall'ESP32 al posto delle variabili di prova.
+- Velocità a duty 0,9 e partenze da ferma con il rover a terra, in rettilineo (a terra lo spunto può essere diverso).
+- Controllo di plausibilità dell'encoder (G0-12): duty oltre la zona morta e velocità zero per più periodi = guasto dell'encoder. Serve anche al limite del canale A, che con l'encoder destro guasto tiene la ruota entro 0,4 senza segnalare niente.
+- Costante della scadenza: ROVER_TIMEOUT_G0_WATCHDOG_MS è usata anche dall'ESP32 come tempo di vitalità del G0; da separare in due costanti con P4.

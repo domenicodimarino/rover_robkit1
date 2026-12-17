@@ -80,7 +80,14 @@ Ricontrollo sul kit il 17 dicembre 2026 con l'ultimo firmware di g0/driver (comm
 
 L'accelerazione su y (circa −1,6 m/s^2) viene dal rover sollevato e inclinato sul banco. Il ripristino dopo un errore I2C sul kit non è stato provato.
 
-## 6. Da fare
+## 6. Correzioni della revisione della PR #24 (17 dicembre 2026)
+
+- l'inizializzazione si ferma al primo accesso I2C fallito: con il bus che si blocca durante la configurazione costa un solo timeout (2–3 ms con il tick da 1 ms) invece di fino a otto (16–24 ms), sotto il periodo di 20 ms di tImuOdo;
+- prima di reinizializzare I2C2 dopo un errore, il bus viene sbloccato: SCL e SDA come uscite open-drain, impulsi su SCL a 100 kHz finché SDA torna alto (al massimo 9), poi una condizione di STOP.
+
+Verifiche: build 0 errori e 0 warning, SIL g0_imu 150/150. Sul kit, con il firmware nuovo e durante le prove dei motori della sezione 8 di g0_driver_motori_encoder.md: IMU nuove = 4445 a t = 88,9 s (circa 50 al secondo), senza = 1, i2c = 0, G = 0; tImuOdo 646 us di esecuzione, nessuna deadline mancata. Lo sblocco del bus non è stato provato sul kit: un bus bloccato non si riesce a provocare a comando.
+
+## 7. Da fare
 - Filtro passa-basso LPF2 dell'accelerometro prima di usare i dati per l'odometria (vibrazioni dei motori, lettura ogni 20 ms).
 - Taratura di zero e guadagno se servirà all'odometria o alla sicurezza (G0-12).
 - Gestione del guasto dell'IMU nel modello di sicurezza del G0 (G0-12).
