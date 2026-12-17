@@ -52,6 +52,13 @@ typedef enum {
     G4_SONAR_ID_RIGHT = 2  /**< Sonar destro (+45 deg). */
 } g4_sonar_id_t;
 
+/** @brief Esito fisico della lettura di un sonar in uno slot da 40 ms. */
+typedef enum {
+    G4_SONAR_READ_VALID      = 0, /**< Eco valido entro portata [0..4000 mm]. */
+    G4_SONAR_READ_OPEN_SPACE = 1, /**< Strada libera: fronte ECHO visto ma nessun ostacolo <= 4000 mm (sensore sano). */
+    G4_SONAR_READ_HW_FAULT   = 2  /**< Guasto HW: nessun fronte ECHO dopo trigger o pin bloccato (5 consecutivi -> fault). */
+} g4_sonar_read_status_t;
+
 /** @brief Stato completo dello scheduler F-L-F-R e delle misure correnti dei 3 sonar. */
 typedef struct {
     uint8_t  slot_idx;                             /**< Indice slot corrente [0..3] (0=F,1=L,2=F,3=R). */
@@ -78,10 +85,28 @@ void g4_sonar_sched_init(g4_sonar_sched_t *sched);
 g4_sonar_id_t g4_sonar_sched_next_sensor(g4_sonar_sched_t *sched);
 
 /**
- * @brief Registra il risultato della lettura completata di un sonar (eco valido o timeout).
+ * @brief Registra il risultato di uno slot sonar distinguendo ostacolo, spazio aperto e guasto HW.
  * @param sched       Puntatore allo stato dello scheduler.
  * @param id          Sonar letto (FRONT, LEFT o RIGHT).
- * @param echo_valid  True se l'eco e arrivato entro il timeout hardware, false su timeout.
+ * @param status      Esito fisico dello slot (VALID, OPEN_SPACE o HW_FAULT).
+ * @param dist_mm     Distanza misurata in mm (usata solo se status == G4_SONAR_READ_VALID).
+ * @param is_rotating True se il rover sta ruotando sul posto (sospende sudden_obs, Spec. Sez. 4.3).
+ * @param now_ms      Timestamp corrente in millisecondi.
+ */
+void g4_sonar_sched_record_status(g4_sonar_sched_t *sched,
+                                  g4_sonar_id_t id,
+                                  g4_sonar_read_status_t status,
+                                  uint16_t dist_mm,
+                                  bool is_rotating,
+                                  uint32_t now_ms);
+
+/**
+ * @brief Wrapper compatibile: registra eco valido (true) o guasto HW / assenza risposta ECHO (false).
+ * @note  Per spazio aperto (> 4 m con fronte ECHO visto ma senza ostacolo) usare
+ *        g4_sonar_sched_record_status(..., G4_SONAR_READ_OPEN_SPACE, ...).
+ * @param sched       Puntatore allo stato dello scheduler.
+ * @param id          Sonar letto (FRONT, LEFT o RIGHT).
+ * @param echo_valid  True se misura valida, false su mancata risposta HW del sensore.
  * @param dist_mm     Distanza misurata in mm (ignorata se echo_valid == false).
  * @param is_rotating True se il rover sta ruotando sul posto (sospende sudden_obs, Spec. Sez. 4.3).
  * @param now_ms      Timestamp corrente in millisecondi.

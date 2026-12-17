@@ -71,19 +71,20 @@ g4_sonar_id_t g4_sonar_sched_next_sensor(g4_sonar_sched_t *sched)
     return selected;
 }
 
-void g4_sonar_sched_record(g4_sonar_sched_t *sched,
-                           g4_sonar_id_t id,
-                           bool echo_valid,
-                           uint16_t dist_mm,
-                           bool is_rotating,
-                           uint32_t now_ms)
+void g4_sonar_sched_record_status(g4_sonar_sched_t *sched,
+                                  g4_sonar_id_t id,
+                                  g4_sonar_read_status_t status,
+                                  uint16_t dist_mm,
+                                  bool is_rotating,
+                                  uint32_t now_ms)
 {
     if ((sched != NULL) && ((uint8_t)id < G4_SONAR_COUNT)) {
         uint8_t idx = (uint8_t)id;
         uint8_t bit = g4_sonar_bit(id);
         uint8_t inv_bit = (uint8_t)(~bit);
 
-        if ((!echo_valid) || (dist_mm == G4_SONAR_TIMEOUT_MM)) {
+        if ((status == G4_SONAR_READ_HW_FAULT) ||
+            ((status == G4_SONAR_READ_VALID) && (dist_mm == G4_SONAR_TIMEOUT_MM))) {
             if (sched->consec_timeout[idx] < G4_SONAR_FAULT_CONSEC_TO) {
                 sched->consec_timeout[idx]++;
             }
@@ -92,6 +93,15 @@ void g4_sonar_sched_record(g4_sonar_sched_t *sched,
             }
             sched->sudden_obs_flags &= inv_bit;
             sched->dist_mm[idx] = G4_SONAR_TIMEOUT_MM;
+        } else if (status == G4_SONAR_READ_OPEN_SPACE) {
+            /* Spazio aperto (> 4 m): il sensore ha risposto al trigger ed e sano. */
+            sched->consec_timeout[idx] = 0U;
+            sched->sonar_health |= bit;
+            sched->sudden_obs_flags &= inv_bit;
+            sched->prev_dist_mm[idx] = sched->dist_mm[idx];
+            sched->dist_mm[idx] = (uint16_t)G4_SONAR_MAX_VALID_MM;
+            sched->has_valid[idx] = true;
+            sched->last_valid_ms[idx] = now_ms;
         } else {
             uint16_t clamped_mm = (dist_mm > G4_SONAR_MAX_VALID_MM)
                                       ? (uint16_t)G4_SONAR_MAX_VALID_MM
@@ -131,6 +141,21 @@ void g4_sonar_sched_record(g4_sonar_sched_t *sched,
             sched->last_valid_ms[idx] = now_ms;
         }
     }
+}
+
+void g4_sonar_sched_record(g4_sonar_sched_t *sched,
+                           g4_sonar_id_t id,
+                           bool echo_valid,
+                           uint16_t dist_mm,
+                           bool is_rotating,
+                           uint32_t now_ms)
+{
+    g4_sonar_read_status_t st =
+        (echo_valid && (dist_mm != G4_SONAR_TIMEOUT_MM))
+            ? G4_SONAR_READ_VALID
+            : G4_SONAR_READ_HW_FAULT;
+
+    g4_sonar_sched_record_status(sched, id, st, dist_mm, is_rotating, now_ms);
 }
 
 uint8_t g4_sonar_sched_front_age_ms(const g4_sonar_sched_t *sched, uint32_t now_ms)

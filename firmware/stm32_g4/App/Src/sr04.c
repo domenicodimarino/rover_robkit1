@@ -69,10 +69,12 @@ void sr04_init(sr04_t *dev)
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
         HAL_GPIO_WritePin(dev->trig_port, dev->trig_pin, GPIO_PIN_RESET);
-        dev->capture_flag  = 0U;
-        dev->start_counter = 0U;
-        dev->distance      = G4_SONAR_MAX_VALID_MM;
-        dev->last_distance = G4_SONAR_MAX_VALID_MM;
+        dev->capture_flag     = 0U;
+        dev->echo_rising_seen = 0U;
+        dev->echo_complete    = 0U;
+        dev->start_counter    = 0U;
+        dev->distance         = G4_SONAR_MAX_VALID_MM;
+        dev->last_distance    = G4_SONAR_MAX_VALID_MM;
 
         __HAL_TIM_SET_CAPTUREPOLARITY(dev->echo_htim, dev->echo_channel,
                                       TIM_INPUTCHANNELPOLARITY_RISING);
@@ -84,7 +86,9 @@ void sr04_init(sr04_t *dev)
 void sr04_trigger(sr04_t *dev)
 {
     if (dev != NULL) {
-        dev->capture_flag = 0U;
+        dev->capture_flag     = 0U;
+        dev->echo_rising_seen = 0U;
+        dev->echo_complete    = 0U;
         __HAL_TIM_SET_CAPTUREPOLARITY(dev->echo_htim, dev->echo_channel,
                                       TIM_INPUTCHANNELPOLARITY_RISING);
         __HAL_TIM_CLEAR_FLAG(dev->echo_htim, sr04_channel_to_flag(dev->echo_channel));
@@ -101,8 +105,9 @@ void sr04_read_distance(sr04_t *dev)
         uint32_t captured = HAL_TIM_ReadCapturedValue(dev->echo_htim, dev->echo_channel);
 
         if (dev->capture_flag == 0U) {
-            dev->start_counter = captured;
-            dev->capture_flag  = 1U;
+            dev->start_counter    = captured;
+            dev->capture_flag     = 1U;
+            dev->echo_rising_seen = 1U;
             __HAL_TIM_SET_CAPTUREPOLARITY(dev->echo_htim, dev->echo_channel,
                                           TIM_INPUTCHANNELPOLARITY_FALLING);
         } else {
@@ -139,6 +144,29 @@ void sr04_read_distance(sr04_t *dev)
 
             dev->distance      = dist_mm;
             dev->last_distance = dist_mm;
+            dev->echo_complete = 1U;
         }
     }
+}
+
+sr04_status_t sr04_get_slot_status(const sr04_t *dev)
+{
+    sr04_status_t st = SR04_STATUS_HW_FAULT;
+
+    if (dev != NULL) {
+        if (dev->echo_complete != 0U) {
+            if (dev->distance >= G4_SONAR_MAX_VALID_MM) {
+                st = SR04_STATUS_OPEN_SPACE;
+            } else {
+                st = SR04_STATUS_VALID;
+            }
+        } else if (dev->echo_rising_seen != 0U) {
+            /* Il sensore ha risposto al trigger alzando ECHO, ma nessun ostacolo entro lo slot. */
+            st = SR04_STATUS_OPEN_SPACE;
+        } else {
+            st = SR04_STATUS_HW_FAULT;
+        }
+    }
+
+    return st;
 }
