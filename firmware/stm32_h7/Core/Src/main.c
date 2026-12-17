@@ -18,9 +18,12 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "spi.h"
+#include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "h7_can.h"
 
 /* USER CODE END Includes */
 
@@ -49,11 +52,36 @@
 void SystemClock_Config(void);
 static void MPU_Config(void);
 /* USER CODE BEGIN PFP */
+static void show_can_state(const h7_can_inputs_t *in);
 
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* LED accesi a livello basso. Rosso: il modulo CAN non risponde. Giallo: il modulo
+ * risponde ma la G4 tace. Verde: i messaggi della G4 arrivano. */
+static void show_can_state(const h7_can_inputs_t *in)
+{
+  static uint32_t last_g4_ms = 0U;
+  static bool g4_seen = false;
+  h7_can_status_t can;
+  uint32_t now_ms = HAL_GetTick();
+  bool g4_ok;
+
+  if (in->g4_msg_valid)
+  {
+    last_g4_ms = now_ms;
+    g4_seen = true;
+  }
+  g4_ok = g4_seen && ((now_ms - last_g4_ms) < ROVER_TIMEOUT_BOARD_MS);
+  h7_can_get_status(&can);
+
+  HAL_GPIO_WritePin(LED2_GREEN_GPIO_Port, LED2_GREEN_Pin, g4_ok ? GPIO_PIN_RESET : GPIO_PIN_SET);
+  HAL_GPIO_WritePin(LED1_RED_GPIO_Port, LED1_RED_Pin,
+                    ((!g4_ok) && (!can.chip_ok)) ? GPIO_PIN_RESET : GPIO_PIN_SET);
+  HAL_GPIO_WritePin(LED3_YELLOW_GPIO_Port, LED3_YELLOW_Pin,
+                    ((!g4_ok) && can.chip_ok) ? GPIO_PIN_RESET : GPIO_PIN_SET);
+}
 
 /* USER CODE END 0 */
 
@@ -88,7 +116,11 @@ int main(void)
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  MX_SPI5_Init();
   /* USER CODE BEGIN 2 */
+  uint32_t cycle_ms = HAL_GetTick();
+  (void)h7_can_init();
 
   /* USER CODE END 2 */
 
@@ -99,6 +131,18 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    h7_can_poll(HAL_GetTick());
+
+    if ((HAL_GetTick() - cycle_ms) >= ROVER_PERIOD_SUPERVISOR_MS)
+    {
+      h7_can_inputs_t in;
+      h7_can_outputs_t out = {0}; /* Modo INIT, rover fermo: il modello si collega dopo. */
+
+      cycle_ms += ROVER_PERIOD_SUPERVISOR_MS;
+      h7_can_get_inputs(cycle_ms, &in);
+      h7_can_set_outputs(cycle_ms, &out);
+      show_can_state(&in);
+    }
   }
   /* USER CODE END 3 */
 }
