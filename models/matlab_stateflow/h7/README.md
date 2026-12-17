@@ -10,7 +10,7 @@ Per aprirlo, aggiungere questa cartella al path (servono le enum `H7Mode.m` e `D
 | `H7_Rover_Controller.slx` | Modello: classificatore guasti, supervisore, guida manuale/autonoma |
 | `H7Mode.m` | Enum modalità: `INIT`, `OPERATIONAL`, `DEGRADED`, `FAULT_STOP` |
 | `DriveMode.m` | Enum guida: `MANUAL`, `AUTONOMOUS` |
-| `H7_Rover_Controller_Harness_HarnessInputs.mat` | Ingressi dell'harness `H7_Rover_Controller_Harness_Test` |
+| `H7_Rover_Controller_Harness_Test_HarnessInputs.mat` | Ingressi dell'harness `H7_Rover_Controller_Harness_Test` |
 
 ## Struttura
 
@@ -19,23 +19,26 @@ Per aprirlo, aggiungere questa cartella al path (servono le enum `H7Mode.m` e `D
 - **H7Supervisor**: `INIT` -> `OPERATIONAL` / `DEGRADED` / `FAULT_STOP` (terminale).
   - INIT termina con avvio concluso o dopo 2 s.
   - DEGRADED -> OPERATIONAL dopo 1 s senza cause.
-- **LivelloVelocita**: `h7_mode` -> `speed_level`.
-- **Guida**: `MANUAL` <-> `AUTONOMOUS` (doppio click, perdita joypad).
+- **LivelloVelocita**: `h7_mode` -> `speed_level` (0 = 0,25 m/s, 1 = 0,12 m/s, 2 = 0,10 m/s, 3 = fermo in INIT e FAULT_STOP).
+- **Guida**: `MANUAL` <-> `AUTONOMOUS` (fronte di salita del doppio click, perdita joypad).
+  - All'avvio resta in `MANUAL` finché il joypad non si è collegato almeno una volta.
+  - In FAULT_STOP `drive_mode` resta bloccata all'ultimo valore.
 
 ### Cause di DEGRADED (guasto non grave)
 - sensore guasto (ToF, magnetometro, IMU, encoder);
+- sonar guasto segnalato dalla G4 (valutato dopo il suo primo messaggio);
 - batteria <= 25% per 2 s;
 - temperatura >= 45 °C per 3 s;
 - G4 silenziosa;
-- autotest non concluso entro 2 s.
+- autotest non concluso entro 2 s (se finisce più tardi, la causa sparisce).
 
 ### Cause di FAULT_STOP (guasto grave)
-- batteria <= 10%;
+- batteria <= 10% per 2 s;
 - temperatura >= 55 °C per 5 s;
 - ESP32 silenziosa;
 - guasto motore o driver;
-- rover cieco (ToF guasto e sonar G4 non disponibile);
-- 3 o più sensori guasti.
+- rover cieco (ToF guasto e sonar G4 non disponibile, valutato dopo il primo messaggio della G4);
+- 3 o più guasti non gravi insieme (sensori, sonar, batteria bassa, temperatura alta, G4 persa, autotest).
 
 ## Ingressi (in ordine)
 
