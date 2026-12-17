@@ -539,7 +539,7 @@ static void task_can_rx_fwd_fn(void *arg)
 #ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
             (void)bridge_uart_poll_rx(now_ms);
             {
-                bool g0_alive = bridge_uart_is_g0_alive(now_ms, ROVER_TIMEOUT_G0_WATCHDOG_MS);
+                bool g0_alive = bridge_uart_is_g0_alive(now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
                 bridge_arbiter_action_t g0_action = {0};
 
                 if ((s_arb_mutex != NULL) &&
@@ -644,7 +644,7 @@ static void task_timeout_fn(void *arg)
                 bool have_snap = false;
 
 #ifndef CONFIG_BRIDGE_UART_LOOPBACK_TEST
-                g0_alive = bridge_uart_is_g0_alive(now_ms, ROVER_TIMEOUT_G0_WATCHDOG_MS);
+                g0_alive = bridge_uart_is_g0_alive(now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
 #endif
                 if ((s_arb_mutex != NULL) &&
                     (xSemaphoreTake(s_arb_mutex, pdMS_TO_TICKS(BRIDGE_ARBITER_LOCK_TIMEOUT_MS)) == pdTRUE)) {
