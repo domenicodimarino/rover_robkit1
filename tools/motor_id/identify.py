@@ -34,6 +34,7 @@ from .common import (
 REST_PWM_THRESHOLD_PCT: float = 1.0
 MIN_STEP_PWM_PCT: float = 5.0
 MIN_PRE_REST_SAMPLES: int = 2
+MIN_PRE_PLATEAU_MS: int = 200
 MIN_STEP_DURATION_MS: int = 250
 PWM_PLATEAU_TOL_PCT: float = 1.0
 STEADY_STATE_FRACTION: float = 0.25
@@ -67,7 +68,7 @@ VALID_ENC_MODES: tuple[str, str, str] = ("cumulative", "delta", "unknown")
 
 @dataclass(frozen=True)
 class StepSegment:
-    """Intervallo di campioni corrispondente a un singolo gradino di PWM."""
+    """Intervallo di campioni corrispondente a un singolo gradino di PWM (da riposo o tra plateau)."""
 
     side: str
     start_idx: int
@@ -75,6 +76,9 @@ class StepSegment:
     t0_ms: int
     duration_ms: int
     pwm_pct: float
+    pwm_init_pct: float = 0.0
+    pre_start_idx: int | None = None
+    pre_end_idx: int | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,9 @@ class StepIdentification:
     v_batt_mean_mv: float
     stalled: bool
     sign_inverted: bool = False
+    pwm_init_pct: float = 0.0
+    delta_pwm_pct: float = 0.0
+    omega_init_rads: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -242,67 +249,110 @@ def detect_encoder_mode(
     return "unknown", None, None
 
 
-def detect_steps(samples: Sequence[MotorSample], side: str) -> list[StepSegment]:
-    """Rileva automaticamente i gradini di PWM da riposo per il lato ``side``."""
-    segments: list[StepSegment] = []
+@dataclass(frozen=True)
+class _PwmPlateau:
+    """Plateau di PWM costante entro ``PWM_PLATEAU_TOL_PCT``."""
+
+    start_idx: int
+    end_idx: int
+    pwm_pct: float
+    duration_ms: int
+    sample_count: int
+
+
+def _extract_pwm_plateaus(samples: Sequence[MotorSample], side: str) -> list[_PwmPlateau]:
+    """Partiziona la serie PWM del lato ``side`` in plateau consecutivi a livello costante."""
+    plateaus: list[_PwmPlateau] = []
     n_samples = len(samples)
-    rest_count = 0
     idx = 0
 
     while idx < n_samples:
-        pwm = samples[idx].pwm_pct(side)
-        if abs(pwm) <= REST_PWM_THRESHOLD_PCT:
-            rest_count += 1
-            idx += 1
+        u_ref = samples[idx].pwm_pct(side)
+        end_idx = idx
+        while (
+            end_idx + 1 < n_samples
+            and abs(samples[end_idx + 1].pwm_pct(side) - u_ref) <= PWM_PLATEAU_TOL_PCT
+        ):
+            end_idx += 1
+        duration_ms = samples[end_idx].t_ms - samples[idx].t_ms
+        plateaus.append(
+            _PwmPlateau(
+                start_idx=idx,
+                end_idx=end_idx,
+                pwm_pct=u_ref,
+                duration_ms=duration_ms,
+                sample_count=end_idx - idx + 1,
+            )
+        )
+        idx = end_idx + 1
+
+    return plateaus
+
+
+def detect_steps(samples: Sequence[MotorSample], side: str) -> list[StepSegment]:
+    """Rileva gradini di PWM da riposo (0 -> u) e incrementali tra plateau (u0 -> u1)."""
+    plateaus = _extract_pwm_plateaus(samples, side)
+    segments: list[StepSegment] = []
+
+    for p_idx in range(1, len(plateaus)):
+        prev_p = plateaus[p_idx - 1]
+        curr_p = plateaus[p_idx]
+
+        # Ignora plateau di ritorno a riposo (frenata/coasting a 0% non e un gradino di ID)
+        if abs(curr_p.pwm_pct) <= REST_PWM_THRESHOLD_PCT:
+            continue
+        if curr_p.duration_ms < MIN_STEP_DURATION_MS:
             continue
 
-        if rest_count >= MIN_PRE_REST_SAMPLES and abs(pwm) >= MIN_STEP_PWM_PCT:
-            start_idx = idx
-            u0 = pwm
-            end_idx = idx
-            while (
-                end_idx + 1 < n_samples
-                and abs(samples[end_idx + 1].pwm_pct(side) - u0) <= PWM_PLATEAU_TOL_PCT
-            ):
-                end_idx += 1
-            duration_ms = samples[end_idx].t_ms - samples[start_idx].t_ms
-            if duration_ms >= MIN_STEP_DURATION_MS:
-                segments.append(
-                    StepSegment(
-                        side=side,
-                        start_idx=start_idx,
-                        end_idx=end_idx,
-                        t0_ms=samples[start_idx].t_ms,
-                        duration_ms=duration_ms,
-                        pwm_pct=u0,
-                    )
-                )
-            rest_count = 0
-            idx = end_idx + 1
-            continue
+        prev_is_rest = abs(prev_p.pwm_pct) <= REST_PWM_THRESHOLD_PCT
+        if prev_is_rest:
+            if prev_p.sample_count < MIN_PRE_REST_SAMPLES:
+                continue
+            if abs(curr_p.pwm_pct) < MIN_STEP_PWM_PCT:
+                continue
+            pwm_init = 0.0
+        else:
+            if prev_p.duration_ms < MIN_PRE_PLATEAU_MS:
+                continue
+            if abs(curr_p.pwm_pct - prev_p.pwm_pct) < MIN_STEP_PWM_PCT:
+                continue
+            pwm_init = prev_p.pwm_pct
 
-        rest_count = 0
-        idx += 1
+        segments.append(
+            StepSegment(
+                side=side,
+                start_idx=curr_p.start_idx,
+                end_idx=curr_p.end_idx,
+                t0_ms=samples[curr_p.start_idx].t_ms,
+                duration_ms=curr_p.duration_ms,
+                pwm_pct=curr_p.pwm_pct,
+                pwm_init_pct=pwm_init,
+                pre_start_idx=prev_p.start_idx,
+                pre_end_idx=prev_p.end_idx,
+            )
+        )
 
     return segments
 
 
-def _extract_step_omega(
+def _extract_range_omega(
     samples: Sequence[MotorSample],
-    segment: StepSegment,
+    start_idx: int,
+    end_idx: int,
+    t0_ms: int,
+    side: str,
     omega_source: str,
     enc_mode: str,
     wheel_radius_mm: float,
     ticks_per_rev: int,
 ) -> tuple[list[float], list[float]]:
-    """Estrae ``(t_s, omega_rads)`` sul segmento dal segnale velocità o encoder."""
+    """Estrae ``(t_s, omega_rads)`` su un intervallo ``[start_idx..end_idx]``."""
     t_s: list[float] = []
     omega_vals: list[float] = []
-    side = segment.side
 
-    for idx in range(segment.start_idx, segment.end_idx + 1):
+    for idx in range(start_idx, end_idx + 1):
         curr_s = samples[idx]
-        t_s.append((curr_s.t_ms - segment.t0_ms) / MS_PER_SECOND)
+        t_s.append((curr_s.t_ms - t0_ms) / MS_PER_SECOND)
         if omega_source == "vel":
             omega_vals.append(curr_s.omega_rads(side, wheel_radius_mm))
         else:
@@ -327,6 +377,28 @@ def _extract_step_omega(
             omega_vals.append(delta_ticks_to_omega_rads(dticks, dt_s, ticks_per_rev))
 
     return t_s, omega_vals
+
+
+def _extract_step_omega(
+    samples: Sequence[MotorSample],
+    segment: StepSegment,
+    omega_source: str,
+    enc_mode: str,
+    wheel_radius_mm: float,
+    ticks_per_rev: int,
+) -> tuple[list[float], list[float]]:
+    """Estrae ``(t_s, omega_rads)`` sul segmento dal segnale velocità o encoder."""
+    return _extract_range_omega(
+        samples,
+        segment.start_idx,
+        segment.end_idx,
+        segment.t0_ms,
+        segment.side,
+        omega_source,
+        enc_mode,
+        wheel_radius_mm,
+        ticks_per_rev,
+    )
 
 
 def _compute_steady_encoder_omega(
@@ -469,21 +541,43 @@ def identify_step(
     ticks_per_rev: int = ENCODER_TICKS_PER_REV,
     invert_sign: bool = False,
 ) -> StepIdentification:
-    """Identifica K, tau (63.2%% e fit) e FOPDT (L, tau) su un singolo gradino."""
+    """Identifica K, tau (63.2%% e fit) e FOPDT (L, tau) su gradini da riposo o incrementali."""
     t_s, omega_raw = _extract_step_omega(
         samples, segment, omega_source, enc_mode, wheel_radius_mm, ticks_per_rev
     )
     if invert_sign:
         omega_raw = [-val for val in omega_raw]
 
-    sign = 1.0 if segment.pwm_pct >= 0.0 else -1.0
-    y = [sign * val for val in omega_raw]
+    is_incremental = abs(segment.pwm_init_pct) > REST_PWM_THRESHOLD_PCT
+    omega_init = 0.0
+    if is_incremental and segment.pre_start_idx is not None and segment.pre_end_idx is not None:
+        _, pre_omega = _extract_range_omega(
+            samples,
+            segment.pre_start_idx,
+            segment.pre_end_idx,
+            samples[segment.pre_start_idx].t_ms,
+            segment.side,
+            omega_source,
+            enc_mode,
+            wheel_radius_mm,
+            ticks_per_rev,
+        )
+        if invert_sign:
+            pre_omega = [-val for val in pre_omega]
+        n_pre = len(pre_omega)
+        n_pre_ss = min(n_pre, max(MIN_STEADY_SAMPLES, round(n_pre * STEADY_STATE_FRACTION)))
+        omega_init = statistics.fmean(pre_omega[-n_pre_ss:])
+
+    delta_pwm_pct = segment.pwm_pct - segment.pwm_init_pct
+    step_sign = 1.0 if delta_pwm_pct >= 0.0 else -1.0
+    y = [step_sign * (val - omega_init) for val in omega_raw]
 
     n_pts = len(y)
     n_ss = min(n_pts, max(MIN_STEADY_SAMPLES, round(n_pts * STEADY_STATE_FRACTION)))
     ss_slice = y[-n_ss:]
-    omega_ss_mag = statistics.fmean(ss_slice)
+    delta_omega_mag = statistics.fmean(ss_slice)
     omega_ss_std = statistics.stdev(ss_slice) if len(ss_slice) >= 2 else 0.0
+    omega_ss_signed = omega_init + step_sign * delta_omega_mag
 
     ss_start_idx = segment.end_idx - n_ss + 1
     omega_ss_enc = _compute_steady_encoder_omega(
@@ -495,14 +589,14 @@ def identify_step(
         samples[i].v_batt_mv for i in range(segment.start_idx, segment.end_idx + 1)
     )
 
-    if omega_ss_mag <= -MIN_NON_STALLED_OMEGA_RADS:
+    if delta_omega_mag <= -MIN_NON_STALLED_OMEGA_RADS:
         return StepIdentification(
             side=segment.side,
             step_index=step_index,
             t0_ms=segment.t0_ms,
             duration_ms=segment.duration_ms,
             pwm_pct=segment.pwm_pct,
-            omega_ss_rads=sign * omega_ss_mag,
+            omega_ss_rads=omega_ss_signed,
             omega_ss_std_rads=omega_ss_std,
             omega_ss_enc_rads=omega_ss_enc,
             k_rads_per_pct=0.0,
@@ -517,16 +611,19 @@ def identify_step(
             v_batt_mean_mv=v_batt_mean,
             stalled=False,
             sign_inverted=True,
+            pwm_init_pct=segment.pwm_init_pct,
+            delta_pwm_pct=delta_pwm_pct,
+            omega_init_rads=omega_init,
         )
 
-    if omega_ss_mag < MIN_NON_STALLED_OMEGA_RADS:
+    if delta_omega_mag < MIN_NON_STALLED_OMEGA_RADS:
         return StepIdentification(
             side=segment.side,
             step_index=step_index,
             t0_ms=segment.t0_ms,
             duration_ms=segment.duration_ms,
             pwm_pct=segment.pwm_pct,
-            omega_ss_rads=sign * omega_ss_mag,
+            omega_ss_rads=omega_ss_signed,
             omega_ss_std_rads=omega_ss_std,
             omega_ss_enc_rads=omega_ss_enc,
             k_rads_per_pct=0.0,
@@ -541,12 +638,15 @@ def identify_step(
             v_batt_mean_mv=v_batt_mean,
             stalled=True,
             sign_inverted=False,
+            pwm_init_pct=segment.pwm_init_pct,
+            delta_pwm_pct=delta_pwm_pct,
+            omega_init_rads=omega_init,
         )
 
-    k_val = omega_ss_mag / abs(segment.pwm_pct)
-    tau_63 = _estimate_tau_63(t_s, y, omega_ss_mag)
-    tau_fit, rmse, r2 = _fit_exponential_tau(t_s, y, omega_ss_mag, 0.0)
-    delay_l, tau_fopdt, rmse_fopdt, r2_fopdt = _fit_fopdt(t_s, y, omega_ss_mag)
+    k_val = delta_omega_mag / abs(delta_pwm_pct)
+    tau_63 = _estimate_tau_63(t_s, y, delta_omega_mag)
+    tau_fit, rmse, r2 = _fit_exponential_tau(t_s, y, delta_omega_mag, 0.0)
+    delay_l, tau_fopdt, rmse_fopdt, r2_fopdt = _fit_fopdt(t_s, y, delta_omega_mag)
 
     return StepIdentification(
         side=segment.side,
@@ -554,7 +654,7 @@ def identify_step(
         t0_ms=segment.t0_ms,
         duration_ms=segment.duration_ms,
         pwm_pct=segment.pwm_pct,
-        omega_ss_rads=sign * omega_ss_mag,
+        omega_ss_rads=omega_ss_signed,
         omega_ss_std_rads=omega_ss_std,
         omega_ss_enc_rads=omega_ss_enc,
         k_rads_per_pct=k_val,
@@ -569,6 +669,9 @@ def identify_step(
         v_batt_mean_mv=v_batt_mean,
         stalled=False,
         sign_inverted=False,
+        pwm_init_pct=segment.pwm_init_pct,
+        delta_pwm_pct=delta_pwm_pct,
+        omega_init_rads=omega_init,
     )
 
 
@@ -841,8 +944,13 @@ def _format_motor_section(label: str, summary: MotorSummary) -> list[str]:
             status = "STALLO"
         else:
             status = "OK"
+        pwm_cell = (
+            f"{s.pwm_init_pct:.1f} -> {s.pwm_pct:.1f}"
+            if abs(s.pwm_init_pct) > REST_PWM_THRESHOLD_PCT
+            else f"{s.pwm_pct:.1f}"
+        )
         lines.append(
-            f"| {s.step_index} | {s.t0_ms} | {s.duration_ms} | {s.pwm_pct:.1f} | "
+            f"| {s.step_index} | {s.t0_ms} | {s.duration_ms} | {pwm_cell} | "
             f"{s.omega_ss_rads:.3f} | {_fmt_opt(s.omega_ss_enc_rads, '.3f')} | "
             f"{s.k_rads_per_pct:.4f} | {_fmt_opt(s.tau_63_s, '.4f')} | "
             f"{_fmt_opt(s.tau_fit_s, '.4f')} | {_fmt_opt(s.r2, '.4f')} | "

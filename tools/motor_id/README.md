@@ -12,7 +12,7 @@ Allineato a:
 
 - `common.py` — Costanti fisiche del kit (`r = 32.5 mm`, `1092 tick/giro`), validazione domini interi e I/O CSV UTF-8 senza BOM / LF.
 - `acquire.py` — Acquisizione da seriale (`--port`), file grezzo (`--input-file`) o `stdin` (`--stdin`), filtraggio righe di boot/malformate, salvataggio conforme a `log_format.md`.
-- `identify.py` — Rilevamento automatico dei gradini, stima di `K` e `tau` (metodo al `63.2%` + fit esponenziale `L=0` + FOPDT con tempo morto `L`), rilevamento segno invertito (`--invert-left` / `--invert-right`), diagnostica qualità e generazione script MATLAB `.m`.
+- `identify.py` — Rilevamento automatico dei gradini sia da riposo (`0 -> u`) sia incrementali tra plateau (`u0 -> u1` in salita e discesa, es. `50% -> 80% -> 50%` entro `Δduty <= 0,4`), stima di `K = Δω/Δu` e `tau` (metodo al `63.2%` + fit esponenziale `L=0` + FOPDT con tempo morto `L`), rilevamento segno invertito (`--invert-left` / `--invert-right`), diagnostica qualità e generazione script MATLAB `.m`.
 - `sim_g0.py` — Simulatore offline STM32G0 (1° ordine ZOH + ritardo + deadzone comune o per ruota `--deadzone-left-pct` / `--deadzone-right-pct` + quantizzazione a `1092 tick/giro`).
 - `tests/test_motor_id.py` — Suite `unittest` offline.
 

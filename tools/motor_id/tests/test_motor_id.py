@@ -484,6 +484,167 @@ class TestIdentify(unittest.TestCase):
         enc_mode, _, _ = detect_encoder_mode(low_vel_inv)
         self.assertEqual(enc_mode, "cumulative")
 
+    def test_incremental_up_and_down_steps_after_ramp(self) -> None:
+        """Verifica gradini incrementali 50% -> 80% -> 50% (es. limite Δduty <= 0.4 su G0)."""
+        ts_ms = 10
+        ts_s = ts_ms / 1000.0
+        k_l, tau_l, dz_l = 0.20, 0.060, 10.0
+        k_r, tau_r, dz_r = 0.194, 0.064, 10.0
+        delay_steps = 1  # L = 10 ms
+
+        # Profilo: rampa 0->50% (200 ms), plateau 50% (800 ms), 80% (1200 ms), 50% (1200 ms), rampa 50->0% (200 ms)
+        pwm_profile: list[float] = []
+        pwm_profile.extend(2.5 * i for i in range(20))   # 0 -> 47.5%
+        pwm_profile.extend([50.0] * 80)                  # baseline 50%
+        pwm_profile.extend([80.0] * 120)                 # gradino +30%
+        pwm_profile.extend([50.0] * 120)                 # gradino -30%
+        pwm_profile.extend(50.0 - 2.5 * i for i in range(1, 21))
+
+        def _eff_u(u_pct: float, dz: float) -> float:
+            if abs(u_pct) <= dz:
+                return 0.0
+            return math.copysign(abs(u_pct) - dz, u_pct)
+
+        alpha_l = math.exp(-ts_s / tau_l)
+        alpha_r = math.exp(-ts_s / tau_r)
+        w_l = 0.0
+        w_r = 0.0
+        enc_l_f = 0.0
+        enc_r_f = 0.0
+        hist_u: list[float] = []
+        samples: list[MotorSample] = []
+
+        for idx, u_pct in enumerate(pwm_profile):
+            samples.append(
+                MotorSample(
+                    t_ms=idx * ts_ms,
+                    pwm_l_pct=pwm_pct_to_deci(u_pct),
+                    pwm_r_pct=pwm_pct_to_deci(u_pct),
+                    enc_l_ticks=round(enc_l_f),
+                    enc_r_ticks=round(enc_r_f),
+                    vel_l_mms=round(omega_rads_to_vel_mms(w_l)),
+                    vel_r_mms=round(omega_rads_to_vel_mms(w_r)),
+                    v_batt_mv=6000,
+                )
+            )
+            hist_u.append(u_pct)
+            u_del = hist_u[idx - delay_steps] if idx >= delay_steps else 0.0
+            w_l_next = alpha_l * w_l + (1.0 - alpha_l) * (k_l * _eff_u(u_del, dz_l))
+            w_r_next = alpha_r * w_r + (1.0 - alpha_r) * (k_r * _eff_u(u_del, dz_r))
+            enc_l_f += 0.5 * (w_l + w_l_next) * ts_s * (ENCODER_TICKS_PER_REV / (2.0 * math.pi))
+            enc_r_f += 0.5 * (w_r + w_r_next) * ts_s * (ENCODER_TICKS_PER_REV / (2.0 * math.pi))
+            w_l = w_l_next
+            w_r = w_r_next
+
+        ds = MotorDataset(metadata={"board": "G0", "mode": "ram_incremental"}, samples=samples)
+        rep = identify_datasets([ds])
+
+        self.assertEqual(len(rep.left.steps), 2)
+        self.assertEqual(len(rep.right.steps), 2)
+
+        up_l, dn_l = rep.left.steps
+        up_r, dn_r = rep.right.steps
+        self.assertAlmostEqual(up_l.pwm_init_pct, 50.0)
+        self.assertAlmostEqual(up_l.pwm_pct, 80.0)
+        self.assertAlmostEqual(up_l.delta_pwm_pct, 30.0)
+        self.assertAlmostEqual(dn_l.pwm_init_pct, 80.0)
+        self.assertAlmostEqual(dn_l.pwm_pct, 50.0)
+        self.assertAlmostEqual(dn_l.delta_pwm_pct, -30.0)
+
+        for st, k_exp, tau_exp in (
+            (up_l, k_l, tau_l),
+            (dn_l, k_l, tau_l),
+            (up_r, k_r, tau_r),
+            (dn_r, k_r, tau_r),
+        ):
+            self.assertFalse(st.stalled)
+            self.assertFalse(st.sign_inverted)
+            self.assertAlmostEqual(st.k_rads_per_pct, k_exp, delta=0.005)
+            assert st.tau_fopdt_s is not None and st.delay_l_s is not None and st.r2_fopdt is not None
+            self.assertAlmostEqual(st.tau_fopdt_s, tau_exp, delta=0.006)
+            self.assertAlmostEqual(st.delay_l_s, 0.010, delta=0.004)
+            self.assertGreater(st.r2_fopdt, 0.995)
+
+        assert rep.left.deadzone_est_pct is not None and rep.right.deadzone_est_pct is not None
+        self.assertAlmostEqual(rep.left.deadzone_est_pct, dz_l, delta=0.5)
+        self.assertAlmostEqual(rep.right.deadzone_est_pct, dz_r, delta=0.5)
+
+        md = format_markdown_report(rep)
+        self.assertIn("50.0 -> 80.0", md)
+        self.assertIn("80.0 -> 50.0", md)
+
+        # Verifica anche con omega_source='encoder'
+        rep_enc = identify_datasets([ds], omega_source="encoder")
+        assert rep_enc.left.k_mean is not None and rep_enc.right.k_mean is not None
+        self.assertAlmostEqual(rep_enc.left.k_mean, k_l, delta=0.008)
+        self.assertAlmostEqual(rep_enc.right.k_mean, k_r, delta=0.008)
+
+        # Verifica rilevamento polarita invertita anche su gradini incrementali
+        inv_samples = [
+            MotorSample(
+                t_ms=s.t_ms,
+                pwm_l_pct=s.pwm_l_pct,
+                pwm_r_pct=s.pwm_r_pct,
+                enc_l_ticks=-s.enc_l_ticks,
+                enc_r_ticks=-s.enc_r_ticks,
+                vel_l_mms=-s.vel_l_mms,
+                vel_r_mms=-s.vel_r_mms,
+                v_batt_mv=s.v_batt_mv,
+            )
+            for s in samples
+        ]
+        rep_inv = identify_datasets([MotorDataset(metadata={}, samples=inv_samples)])
+        self.assertTrue(all(st.sign_inverted for st in rep_inv.left.steps))
+        rep_inv_fix = identify_datasets(
+            [MotorDataset(metadata={}, samples=inv_samples)],
+            invert_left=True,
+            invert_right=True,
+        )
+        self.assertFalse(any(st.sign_inverted for st in rep_inv_fix.left.steps))
+        assert rep_inv_fix.left.k_mean is not None
+        self.assertAlmostEqual(rep_inv_fix.left.k_mean, k_l, delta=0.005)
+
+    def test_staircase_from_rest_ignores_final_zero(self) -> None:
+        """Verifica scalinata 0 -> 30 -> 60 -> 90 -> 60 -> 30 -> 0 (5 gradini, stop a 0 ignorato)."""
+        ts_ms = 10
+        ts_s = ts_ms / 1000.0
+        k_val, tau_s = 0.20, 0.050
+        alpha = math.exp(-ts_s / tau_s)
+        levels = [(0.0, 20), (30.0, 60), (60.0, 60), (90.0, 60), (60.0, 60), (30.0, 60), (0.0, 40)]
+
+        w = 0.0
+        enc_f = 0.0
+        t_idx = 0
+        samples: list[MotorSample] = []
+        for u_pct, count in levels:
+            for _ in range(count):
+                samples.append(
+                    MotorSample(
+                        t_ms=t_idx * ts_ms,
+                        pwm_l_pct=pwm_pct_to_deci(u_pct),
+                        pwm_r_pct=pwm_pct_to_deci(u_pct),
+                        enc_l_ticks=round(enc_f),
+                        enc_r_ticks=round(enc_f),
+                        vel_l_mms=round(omega_rads_to_vel_mms(w)),
+                        vel_r_mms=round(omega_rads_to_vel_mms(w)),
+                        v_batt_mv=6000,
+                    )
+                )
+                w_next = alpha * w + (1.0 - alpha) * (k_val * u_pct)
+                enc_f += 0.5 * (w + w_next) * ts_s * (ENCODER_TICKS_PER_REV / (2.0 * math.pi))
+                w = w_next
+                t_idx += 1
+
+        rep = identify_datasets([MotorDataset(metadata={}, samples=samples)])
+        self.assertEqual(len(rep.left.steps), 5)
+        self.assertEqual(
+            [(st.pwm_init_pct, st.pwm_pct) for st in rep.left.steps],
+            [(0.0, 30.0), (30.0, 60.0), (60.0, 90.0), (90.0, 60.0), (60.0, 30.0)],
+        )
+        assert rep.left.k_mean is not None and rep.left.tau_fit_mean_s is not None
+        self.assertAlmostEqual(rep.left.k_mean, k_val, delta=0.005)
+        self.assertAlmostEqual(rep.left.tau_fit_mean_s, tau_s, delta=0.004)
+
 
 class TestAcquire(unittest.TestCase):
     """Verifica filtro stream, modalità attiva e CLI di ``acquire.py``."""
