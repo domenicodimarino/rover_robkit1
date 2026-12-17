@@ -35,6 +35,7 @@ REST_PWM_THRESHOLD_PCT: float = 1.0
 MIN_STEP_PWM_PCT: float = 5.0
 MIN_PRE_REST_SAMPLES: int = 2
 MIN_PRE_PLATEAU_MS: int = 200
+MIN_PRE_PLATEAU_TAU_FACTOR: float = 5.0
 MIN_STEP_DURATION_MS: int = 250
 PWM_PLATEAU_TOL_PCT: float = 1.0
 STEADY_STATE_FRACTION: float = 0.25
@@ -79,6 +80,7 @@ class StepSegment:
     pwm_init_pct: float = 0.0
     pre_start_idx: int | None = None
     pre_end_idx: int | None = None
+    pre_duration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,8 @@ class StepIdentification:
     pwm_init_pct: float = 0.0
     delta_pwm_pct: float = 0.0
     omega_init_rads: float = 0.0
+    is_incremental: bool = False
+    pre_duration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,8 @@ class MotorSummary:
     tau_fopdt_mean_s: float | None
     r2_mean: float | None
     r2_fopdt_mean: float | None
+    k_from_rest_mean: float | None = None
+    k_mean_source: str = "none"
 
 
 @dataclass(frozen=True)
@@ -329,6 +335,7 @@ def detect_steps(samples: Sequence[MotorSample], side: str) -> list[StepSegment]
                 pwm_init_pct=pwm_init,
                 pre_start_idx=prev_p.start_idx,
                 pre_end_idx=prev_p.end_idx,
+                pre_duration_ms=prev_p.duration_ms,
             )
         )
 
@@ -614,6 +621,8 @@ def identify_step(
             pwm_init_pct=segment.pwm_init_pct,
             delta_pwm_pct=delta_pwm_pct,
             omega_init_rads=omega_init,
+            is_incremental=is_incremental,
+            pre_duration_ms=segment.pre_duration_ms,
         )
 
     if delta_omega_mag < MIN_NON_STALLED_OMEGA_RADS:
@@ -641,6 +650,8 @@ def identify_step(
             pwm_init_pct=segment.pwm_init_pct,
             delta_pwm_pct=delta_pwm_pct,
             omega_init_rads=omega_init,
+            is_incremental=is_incremental,
+            pre_duration_ms=segment.pre_duration_ms,
         )
 
     k_val = delta_omega_mag / abs(delta_pwm_pct)
@@ -672,6 +683,8 @@ def identify_step(
         pwm_init_pct=segment.pwm_init_pct,
         delta_pwm_pct=delta_pwm_pct,
         omega_init_rads=omega_init,
+        is_incremental=is_incremental,
+        pre_duration_ms=segment.pre_duration_ms,
     )
 
 
@@ -696,7 +709,17 @@ def summarize_motor(side: str, steps: Sequence[StepIdentification]) -> MotorSumm
             r2_fopdt_mean=None,
         )
 
-    k_vals = [s.k_rads_per_pct for s in valid]
+    inc_steps = [s for s in valid if s.is_incremental]
+    rest_steps = [s for s in valid if not s.is_incremental]
+    if inc_steps:
+        # In presenza di gradini incrementali, k_mean usa solo Delta_omega / Delta_u
+        # (pendenza differenziale pura per il PID, senza mescolare l'effetto zona morta).
+        k_vals = [s.k_rads_per_pct for s in inc_steps]
+        k_mean_source = "incremental"
+    else:
+        k_vals = [s.k_rads_per_pct for s in rest_steps]
+        k_mean_source = "from_rest"
+    k_from_rest_mean = _mean_or_none([s.k_rads_per_pct for s in rest_steps])
     tau_63_vals = [s.tau_63_s for s in valid if s.tau_63_s is not None]
     tau_fit_vals = [s.tau_fit_s for s in valid if s.tau_fit_s is not None]
     delay_vals = [s.delay_l_s for s in valid if s.delay_l_s is not None]
@@ -737,6 +760,8 @@ def summarize_motor(side: str, steps: Sequence[StepIdentification]) -> MotorSumm
         tau_fopdt_mean_s=_mean_or_none(tau_fopdt_vals),
         r2_mean=_mean_or_none(r2_vals),
         r2_fopdt_mean=_mean_or_none(r2_fopdt_vals),
+        k_from_rest_mean=k_from_rest_mean,
+        k_mean_source=k_mean_source,
     )
 
 
@@ -824,6 +849,21 @@ def _build_quality_report(
             warnings.append(
                 f"Motore {label}: zona morta statica stimata ~{summary.deadzone_est_pct:.1f}% PWM."
             )
+        for st in summary.steps:
+            if not st.is_incremental or st.stalled or st.sign_inverted:
+                continue
+            tau_est = st.tau_fit_s if st.tau_fit_s is not None else st.tau_63_s
+            if (
+                st.pre_duration_ms is not None
+                and tau_est is not None
+                and (st.pre_duration_ms / MS_PER_SECOND) < (MIN_PRE_PLATEAU_TAU_FACTOR * tau_est)
+            ):
+                min_rec_ms = MIN_PRE_PLATEAU_TAU_FACTOR * tau_est * MS_PER_SECOND
+                warnings.append(
+                    f"Motore {label}, gradino #{st.step_index} ({st.pwm_init_pct:.0f}% -> {st.pwm_pct:.0f}%): "
+                    f"plateau precedente di {st.pre_duration_ms} ms < 5*tau ({min_rec_ms:.0f} ms), "
+                    "omega_init potrebbe non essere a regime."
+                )
         valid_omegas = [
             abs(s.omega_ss_rads)
             for s in summary.steps
@@ -1012,6 +1052,18 @@ def format_markdown_report(report: IdentificationReport) -> str:
             f"{_fmt_opt(s.tau_fopdt_mean_s, '.4f')} | {_fmt_opt(s.r2_fopdt_mean, '.4f')} |"
         )
     lines.append("")
+    if (
+        (report.left.k_mean_source == "incremental" and report.left.k_from_rest_mean is not None)
+        or (report.right.k_mean_source == "incremental" and report.right.k_from_rest_mean is not None)
+    ):
+        lines.append(
+            f"> Nota su `K_medio`: in presenza di gradini misti (da riposo + incrementali), `K_medio` "
+            f"utilizza i soli gradini incrementali (`Delta omega / Delta u`, pendenza differenziale per il PID); "
+            f"media secante dai soli gradini da riposo (`omega / u`): "
+            f"L = `{_fmt_opt(report.left.k_from_rest_mean, '.4f')}`, "
+            f"R = `{_fmt_opt(report.right.k_from_rest_mean, '.4f')}`."
+        )
+        lines.append("")
     lines.extend(_format_motor_section("Sinistro (L)", report.left))
     lines.extend(_format_motor_section("Destro (R)", report.right))
     lines.extend(
@@ -1057,6 +1109,18 @@ def generate_matlab_plot_script(
     tau_l = report.left.tau_fit_mean_s if report.left.tau_fit_mean_s is not None else 0.06
     k_r = report.right.k_mean if report.right.k_mean is not None else 0.0
     tau_r = report.right.tau_fit_mean_s if report.right.tau_fit_mean_s is not None else 0.06
+
+    if report.left.k_affine_slope is not None and report.left.deadzone_est_pct is not None:
+        curve_l_expr = f"{report.left.k_affine_slope:.6f} * max(0, u_grid - {report.left.deadzone_est_pct:.4f})"
+    else:
+        k_l_static = report.left.k_linear_origin if report.left.k_linear_origin is not None else k_l
+        curve_l_expr = f"{k_l_static:.6f} * u_grid"
+
+    if report.right.k_affine_slope is not None and report.right.deadzone_est_pct is not None:
+        curve_r_expr = f"{report.right.k_affine_slope:.6f} * max(0, u_grid - {report.right.deadzone_est_pct:.4f})"
+    else:
+        k_r_static = report.right.k_linear_origin if report.right.k_linear_origin is not None else k_r
+        curve_r_expr = f"{k_r_static:.6f} * u_grid"
 
     u_l = ", ".join(
         f"{abs(s.pwm_pct):.2f}"
@@ -1126,11 +1190,11 @@ w_r = [{w_r}];
 u_grid = linspace(0, 100, 100);
 if ~isempty(u_l)
     plot(u_l, w_l, 'bo-', 'LineWidth', 1.4, 'MarkerSize', 6); hold on;
-    plot(u_grid, {k_l:.6f} * u_grid, 'b:', 'LineWidth', 1.1);
+    plot(u_grid, {curve_l_expr}, 'b:', 'LineWidth', 1.1);
 end
 if ~isempty(u_r)
     plot(u_r, w_r, 'rs-', 'LineWidth', 1.4, 'MarkerSize', 6); hold on;
-    plot(u_grid, {k_r:.6f} * u_grid, 'r:', 'LineWidth', 1.1);
+    plot(u_grid, {curve_r_expr}, 'r:', 'LineWidth', 1.1);
 end
 grid on;
 xlabel('Duty Cycle PWM [%]');

@@ -645,6 +645,81 @@ class TestIdentify(unittest.TestCase):
         self.assertAlmostEqual(rep.left.k_mean, k_val, delta=0.005)
         self.assertAlmostEqual(rep.left.tau_fit_mean_s, tau_s, delta=0.004)
 
+    def test_mixed_rest_and_incremental_deadzone_k_separation_and_short_pre_warning(self) -> None:
+        """Verifica che k_mean non mescoli da riposo (0->30) e incrementali con deadzone 10% + warning < 5*tau."""
+        ts_ms = 10
+        ts_s = ts_ms / 1000.0
+        k_true, tau_s, dz_pct = 0.20, 0.060, 10.0
+        alpha = math.exp(-ts_s / tau_s)
+        levels = [(0.0, 20), (30.0, 100), (60.0, 100), (90.0, 100), (60.0, 100), (30.0, 100), (0.0, 40)]
+
+        w = 0.0
+        enc_f = 0.0
+        t_idx = 0
+        samples: list[MotorSample] = []
+        for u_pct, count in levels:
+            u_eff = max(0.0, u_pct - dz_pct)
+            for _ in range(count):
+                samples.append(
+                    MotorSample(
+                        t_ms=t_idx * ts_ms,
+                        pwm_l_pct=pwm_pct_to_deci(u_pct),
+                        pwm_r_pct=pwm_pct_to_deci(u_pct),
+                        enc_l_ticks=round(enc_f),
+                        enc_r_ticks=round(enc_f),
+                        vel_l_mms=round(omega_rads_to_vel_mms(w)),
+                        vel_r_mms=round(omega_rads_to_vel_mms(w)),
+                        v_batt_mv=6000,
+                    )
+                )
+                w_next = alpha * w + (1.0 - alpha) * (k_true * u_eff)
+                enc_f += 0.5 * (w + w_next) * ts_s * (ENCODER_TICKS_PER_REV / (2.0 * math.pi))
+                w = w_next
+                t_idx += 1
+
+        rep = identify_datasets([MotorDataset(metadata={}, samples=samples)])
+        self.assertEqual(len(rep.left.steps), 5)
+        self.assertFalse(rep.left.steps[0].is_incremental)
+        self.assertTrue(all(st.is_incremental for st in rep.left.steps[1:]))
+        # Gradino da riposo: K_secante = 0.20 * (30-10)/30 = 0.1333
+        self.assertAlmostEqual(rep.left.steps[0].k_rads_per_pct, 0.20 * 20.0 / 30.0, delta=0.005)
+        # k_mean deve usare solo i gradini incrementali (0.200), non la media mista (0.187)
+        self.assertEqual(rep.left.k_mean_source, "incremental")
+        assert rep.left.k_mean is not None and rep.left.k_from_rest_mean is not None
+        self.assertAlmostEqual(rep.left.k_mean, k_true, delta=0.005)
+        self.assertAlmostEqual(rep.left.k_from_rest_mean, 0.20 * 20.0 / 30.0, delta=0.005)
+        self.assertIn("gradini misti", format_markdown_report(rep))
+
+        # Plateau precedente corto (< 5*tau): tau=80 ms -> 5*tau=400 ms, baseline 220 ms -> warning atteso
+        tau_slow = 0.080
+        alpha_slow = math.exp(-ts_s / tau_slow)
+        short_levels = [(0.0, 10), (50.0, 23), (80.0, 100)]
+        w = 0.0
+        enc_f = 0.0
+        t_idx = 0
+        short_samples: list[MotorSample] = []
+        for u_pct, count in short_levels:
+            for _ in range(count):
+                short_samples.append(
+                    MotorSample(
+                        t_ms=t_idx * ts_ms,
+                        pwm_l_pct=pwm_pct_to_deci(u_pct),
+                        pwm_r_pct=pwm_pct_to_deci(u_pct),
+                        enc_l_ticks=round(enc_f),
+                        enc_r_ticks=round(enc_f),
+                        vel_l_mms=round(omega_rads_to_vel_mms(w)),
+                        vel_r_mms=round(omega_rads_to_vel_mms(w)),
+                        v_batt_mv=6000,
+                    )
+                )
+                w_next = alpha_slow * w + (1.0 - alpha_slow) * (k_true * u_pct)
+                enc_f += 0.5 * (w + w_next) * ts_s * (ENCODER_TICKS_PER_REV / (2.0 * math.pi))
+                w = w_next
+                t_idx += 1
+
+        rep_short = identify_datasets([MotorDataset(metadata={}, samples=short_samples)])
+        self.assertTrue(any("< 5*tau" in msg for msg in rep_short.quality.warnings))
+
 
 class TestAcquire(unittest.TestCase):
     """Verifica filtro stream, modalità attiva e CLI di ``acquire.py``."""
