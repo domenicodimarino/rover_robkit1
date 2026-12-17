@@ -63,9 +63,10 @@ static void test_null_and_id_matrix(void)
     check(g4_uart_link_feed_byte(NULL, 0xAAU, 0U, &f) == G4_UART_RX_PENDING, "feed_byte ctx NULL");
     check(!g4_uart_link_is_h7_alive(NULL, 100U, 100U), "is_h7_alive ctx NULL");
 
-    /* Matrice ID NORMAL: G4 trasmette 0x11,0x19,0x21,0x38..0x3B e riceve 0x10,0x18,0x20,0x30..0x33 */
+    /* Matrice ID NORMAL: G4 trasmette 0x11,0x19,0x21,0x38,0x39,0x3B e riceve 0x10,0x18,0x20,0x30..0x33 */
     check(g4_uart_link_is_tx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID), "NORMAL TX ammette 0x38");
     check(g4_uart_link_is_tx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_ESTOP_G4_FRAME_ID), "NORMAL TX ammette 0x11");
+    check(!g4_uart_link_is_tx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID), "NORMAL TX rifiuta 0x3A ESP32");
     check(!g4_uart_link_is_tx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID), "NORMAL TX rifiuta 0x30 H7");
     check(!g4_uart_link_is_tx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID), "NORMAL TX rifiuta 0x40 G0");
 
@@ -73,6 +74,7 @@ static void test_null_and_id_matrix(void)
     check(g4_uart_link_is_rx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID), "NORMAL RX ammette 0x31 H7");
     check(g4_uart_link_is_rx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_CMD_H7_FRAME_ID), "NORMAL RX ammette 0x20 H7");
     check(!g4_uart_link_is_rx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID), "NORMAL RX rifiuta 0x38 G4");
+    check(!g4_uart_link_is_rx_allowed(G4_UART_MODE_NORMAL, (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID), "NORMAL RX rifiuta 0x3A ESP32");
 
     check(g4_uart_link_is_tx_allowed(G4_UART_MODE_LOOPBACK, (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID), "LOOPBACK TX ammette 0x30");
     check(g4_uart_link_is_rx_allowed(G4_UART_MODE_LOOPBACK, (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID), "LOOPBACK RX ammette 0x38");

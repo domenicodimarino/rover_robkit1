@@ -88,4 +88,4 @@ Questa PR consegna il modulo `T31` validato in isolamento (logica pura + driver 
 
 1. **Dispatcher UART centrale & collegamento RTOS (`T38`):** aggiungere in `Core/Src/` il dispatcher `HAL_UART_RxCpltCallback` / `TxCpltCallback` / `ErrorCallback` che instrada `huart->Instance == USART3` verso `g4_uart_backup_on_*()`, e collegare `g4_uart_backup_init()`, `send_frame()` e `poll_rx()` nei task FreeRTOS (`task_tx` / `task_supervision`).
 2. **Benchmark A/B RX su hardware (`TODO` post-integrazione):** la configurazione attuale (RX byte-IRQ + TX `HAL_UART_Transmit_IT`) e la baseline minima non bloccante; in `T38` verra valutato il confronto con RX DMA circolare + IDLE su `NUCLEO-G474RE` (insieme a `taskENTER_CRITICAL()` per le sezioni critiche chiamate da task FreeRTOS).
-3. **Allineamento `0x3A` post-merge PR `#13`:** rimuovere `0x3A` dagli ID TX G4 in `g4_uart_link.c` non appena `0x3A` passa definitivamente a `ESP32_JOYSTICK`.
+3. ~~**Allineamento `0x3A` post-merge PR `#13`:**~~ completato — `0x3A` (`ESP32_JOYSTICK`) rimosso dagli ID TX/RX di `g4_uart_link` (`G4_UART_MAX_CHANNELS = 13`, `6 TX + 7 RX`).

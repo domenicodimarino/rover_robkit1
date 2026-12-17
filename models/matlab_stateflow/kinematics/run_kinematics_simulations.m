@@ -300,7 +300,7 @@ function plot_four_cases(cases, fig_dir)
             plot(c.x_sim,  c.y_sim,  'b-',  'LineWidth', 1.3);
             xlabel('X [m]'); ylabel('Y [m]');
             axis equal;
-            legend('Traiettoria Esatta', 'Simulink Midpoint (540 tick)', 'Location', 'best');
+            legend('Traiettoria Esatta', 'Simulink Midpoint (1092 tick)', 'Location', 'best');
         end
         grid on;
         title(sprintf('%s (err max %.2f mm)', c.label, c.max_pos_err_mm));
@@ -343,7 +343,7 @@ function plot_quantization_and_reset(c_arc, c_rst, fig_dir)
     plot(c_arc.t_od, c_arc.pos_err_mm, 'b-', 'LineWidth', 1.5);
     grid on;
     xlabel('Tempo [s]'); ylabel('Errore di Posizione [mm]');
-    title(sprintf('Errore odometrico con encoder quantizzati 540 tick (max = %.2f mm)', c_arc.max_pos_err_mm));
+    title(sprintf('Errore odometrico con encoder quantizzati 1092 tick (max = %.2f mm)', c_arc.max_pos_err_mm));
 
     subplot(1, 2, 2);
     plot(c_rst.t_od, c_rst.x_sim, 'b-', 'LineWidth', 1.5); hold on;

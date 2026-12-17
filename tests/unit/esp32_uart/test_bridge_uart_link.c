@@ -404,7 +404,7 @@ static void test_g0_liveness(void)
     uint8_t seq = 0U;
 
     bridge_uart_link_init(&ctx, BRIDGE_UART_MODE_NORMAL);
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 100U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 100U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "non vivo prima del primo frame");
 
     tx_f.id = (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID;
@@ -413,22 +413,22 @@ static void test_g0_liveness(void)
     (void)rover_uart_encode(&tx_f, wire);
     (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 1000U, &rx_f);
 
-    check_cond(bridge_uart_link_is_g0_alive(&ctx, 1249U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(bridge_uart_link_is_g0_alive(&ctx, 1249U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "vivo a 249 ms (< 250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1250U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1250U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto esattamente al bordo (250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1300U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1300U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto oltre timeout (300 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 900U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 900U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "differenza unsigned sicura con now_ms < last_rx_ok_ms");
 
     /* Wraparound clock uint32_t: RX a 0xFFFFFF9C (-100 ms da 0), controllo a +50 ms e +150 ms */
     (void)rover_msg_tx_finalize(tx_f.data, &seq);
     (void)rover_uart_encode(&tx_f, wire);
     (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 0xFFFFFF9CU, &rx_f);
-    check_cond(bridge_uart_link_is_g0_alive(&ctx, 50U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(bridge_uart_link_is_g0_alive(&ctx, 50U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "vivo su wraparound uint32_t (age=150 ms < 250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 150U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 150U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto su wraparound uint32_t (age=250 ms)");
 }
 
@@ -458,7 +458,7 @@ static void test_reset_stats_preserves_mode(void)
                (stats.rx_g0_wheel_ok == 0U) &&
                (stats.last_rx_ok_ms == 0U) &&
                (!stats.has_rx_ok) &&
-               (!bridge_uart_link_is_g0_alive(&ctx, 510U, ROVER_TIMEOUT_G0_WATCHDOG_MS)),
+               (!bridge_uart_link_is_g0_alive(&ctx, 510U, ROVER_TIMEOUT_G0_ALIVE_MS)),
                "test_reset_stats_preserves_mode", "contatori azzerati e mode LOOPBACK preservato");
 }
 
