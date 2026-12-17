@@ -4,8 +4,8 @@
  * @brief Verifica Software-in-the-Loop (SIL) del codice C rientrante auto-generato
  *        da Embedded Coder per rover_tof_zones.slx (T24 – STM32H7).
  *
- * Confronta bit-a-bit tutte e 7 le uscite del modello Simulink (180 frame
- * estratti dai 5 scenari CSV conformi a docs/specs/log_format.md Sez. 3.2)
+ * Confronta bit-a-bit tutte e 7 le uscite del modello Simulink (240 frame
+ * estratti dai 6 scenari CSV conformi a docs/specs/log_format.md Sez. 3.2)
  * contro l'esecuzione del codice C generato in firmware/stm32_h7/EmbeddedCoder/rover_tof_zones/.
  *
  * Mini Rover STEVAL-ROBKIT1
@@ -21,15 +21,50 @@
 #include "sil_vectors.h"
 
 /**
+ * @brief Reinizializza lo stato rientrante del modello tra episodi SIL indipendenti.
+ * @param rtm Puntatore alla struttura RT_MODEL rientrante.
+ * @param dw  Puntatore allo stato DWork rientrante associato a rtm.
+ */
+static void reset_tof_instance(RT_MODEL_rover_tof_zones_T *rtm,
+                               DW_rover_tof_zones_T *dw)
+{
+    uint16_t init_z[SIL_TOF_CELLS];
+    uint32_t init_mlo = 0U;
+    uint32_t init_mhi = 0U;
+    uint16_t out_front = 0U;
+    uint16_t out_left = 0U;
+    uint16_t out_right = 0U;
+    uint16_t out_cliff = 0U;
+    uint8_t out_flags = 0U;
+    uint8_t out_action = 0U;
+    uint8_t out_brake = 0U;
+
+    (void)memset(rtm, 0, sizeof(*rtm));
+    (void)memset(dw, 0, sizeof(*dw));
+    (void)memset(init_z, 0, sizeof(init_z));
+    rtm->dwork = dw;
+
+    rover_tof_zones_initialize(rtm,
+                               init_z,
+                               &init_mlo,
+                               &init_mhi,
+                               &out_front,
+                               &out_left,
+                               &out_right,
+                               &out_cliff,
+                               &out_flags,
+                               &out_action,
+                               &out_brake);
+}
+
+/**
  * @brief Entry point della verifica SIL per rover_tof_zones.
- * @return 0 se tutti i 180 frame coincidono bit-a-bit con Simulink, 1 altrimenti.
+ * @return 0 se tutti i 240 frame coincidono bit-a-bit con Simulink, 1 altrimenti.
  */
 int main(void)
 {
     RT_MODEL_rover_tof_zones_T rtm;
-    uint16_t init_z[SIL_TOF_CELLS];
-    uint32_t init_mlo = 0U;
-    uint32_t init_mhi = 0U;
+    DW_rover_tof_zones_T dw;
     uint16_t out_front = 0U;
     uint16_t out_left = 0U;
     uint16_t out_right = 0U;
@@ -42,24 +77,15 @@ int main(void)
     uint32_t idx = 0U;
     int exit_code = 1;
 
-    (void)memset(&rtm, 0, sizeof(rtm));
-    (void)memset(init_z, 0, sizeof(init_z));
-
-    rover_tof_zones_initialize(&rtm,
-                               init_z,
-                               &init_mlo,
-                               &init_mhi,
-                               &out_front,
-                               &out_left,
-                               &out_right,
-                               &out_cliff,
-                               &out_flags,
-                               &out_action,
-                               &out_brake);
+    reset_tof_instance(&rtm, &dw);
 
     for (idx = 0U; idx < SIL_TOF_LEN; idx++) {
         uint16_t z_buf[SIL_TOF_CELLS];
         const sil_tof_vec_t *vec = &k_sil_tof[idx];
+
+        if (vec->reset_before != 0U) {
+            reset_tof_instance(&rtm, &dw);
+        }
 
         (void)memcpy(z_buf, vec->z_mm, sizeof(z_buf));
 

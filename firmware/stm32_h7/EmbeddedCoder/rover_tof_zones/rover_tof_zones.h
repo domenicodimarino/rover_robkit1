@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 09:30:17 2026
+ * C/C++ source code generated on : Thu Dec 17 19:22:03 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -26,10 +26,18 @@
 #endif                                 /* rover_tof_zones_COMMON_INCLUDES_ */
 
 #include "rover_tof_zones_types.h"
+#include <string.h>
 #include "rt_defines.h"
-#include <stddef.h>
 
 /* Macros for accessing real-time model data structure */
+#ifndef rtmGetRootDWork
+#define rtmGetRootDWork(rtm)           ((rtm)->dwork)
+#endif
+
+#ifndef rtmSetRootDWork
+#define rtmSetRootDWork(rtm, val)      ((rtm)->dwork = (val))
+#endif
+
 #ifndef rtmGetErrorStatus
 #define rtmGetErrorStatus(rtm)         ((rtm)->errorStatus)
 #endif
@@ -38,9 +46,20 @@
 #define rtmSetErrorStatus(rtm, val)    ((rtm)->errorStatus = (val))
 #endif
 
+/* Block states (default storage) for system '<Root>' */
+typedef struct {
+  uint32_t prev_mlo;                   /* '<Root>/tof_3zones_processor' */
+  uint32_t prev_mhi;                   /* '<Root>/tof_3zones_processor' */
+  uint16_t prev_z[64];                 /* '<Root>/tof_3zones_processor' */
+  uint8_t consec_invalid;              /* '<Root>/tof_3zones_processor' */
+  uint8_t stuck_cnt;                   /* '<Root>/tof_3zones_processor' */
+  uint8_t has_prev;                    /* '<Root>/tof_3zones_processor' */
+} DW_rover_tof_zones_T;
+
 /* Real-time Model Data Structure */
 struct tag_RTM_rover_tof_zones_T {
   const char * volatile errorStatus;
+  DW_rover_tof_zones_T *dwork;
 };
 
 /* Model entry point functions */

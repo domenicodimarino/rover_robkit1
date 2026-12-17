@@ -29,28 +29,32 @@ function p = rover_tof_params()
     p.cliff_row_start    = uint8(6);
 
     % Soglie fisiche di sicurezza [mm] (rover_params.h)
-    p.tof_stop_mm        = uint16(150);   % ROVER_TOF_STOP_MM (arresto ostacolo basso)
+    p.tof_stop_mm        = uint16(150);   % ROVER_TOF_STOP_MM (arresto ostacolo frontale/laterale)
+    p.tof_low_obs_mm     = uint16(150);   % Soglia ostacolo basso su fascia righe 6..7 (tarabile su log reali H7)
     p.tof_cliff_mm       = uint16(250);   % ROVER_TOF_CLIFF_MM (rilevamento vuoto/scalino)
     p.tof_max_range_mm   = uint16(4000);  % Range massimo H7_TOF_DIST in rover.dbc [0..4000]
-    p.tof_min_valid_mm   = uint16(10);    % Sotto 10 mm misura spuria / saturazione vicina
     p.tof_invalid_mm     = uint16(65535); % Sentinella log_format.md Sez. 3.2
 
-    % Robustezza spaziale (anti-speckle singolo pixel)
-    p.cliff_min_cells    = uint8(4);      % Almeno 4 celle su 8 nella fascia pavimento (>250 mm o invalide)
-    p.min_valid_total    = uint8(4);      % Sotto 4 celle valide su 64 -> TOF_FLAG_SENSOR_FAULT
+    % Robustezza spaziale e temporale (anti-speckle + debounce fault Sez. 4.6)
+    p.cliff_min_cells     = uint8(4);     % Almeno 4 celle su 8 nella fascia pavimento (>250 mm o invalide)
+    p.min_valid_total     = uint8(4);     % Sotto 4 celle valide su 64 -> frame non valido
+    p.fault_consec_frames = uint8(3);     % Frame invalidi consecutivi per confermare guasto ToF
+    p.stuck_max_frames    = uint8(15);    % Frame identici consecutivi (~1 s @ 15 Hz) -> valori bloccati (Sez. 4.6)
 
-    % Bitmask H7_ATTITUDE_TOF.tof_flags (uint8)
-    p.flag_stop_front    = uint8(1);      % Bit 0 (0x01): ostacolo Front <= 150 mm
+    % Bitmask H7_ATTITUDE_TOF.tof_flags (uint8, allineato a g4_supervisor e H7)
+    % Nota: 0x00 significa "ToF non affidabile" (bit 0 = 0)
+    p.flag_valid         = uint8(1);      % Bit 0 (0x01): ToF funzionante e frame valido
     p.flag_obs_left      = uint8(2);      % Bit 1 (0x02): ostacolo Left  <= 150 mm
     p.flag_obs_right     = uint8(4);      % Bit 2 (0x04): ostacolo Right <= 150 mm
     p.flag_cliff         = uint8(8);      % Bit 3 (0x08): vuoto/scalino > 250 mm
-    p.flag_sensor_fault  = uint8(16);     % Bit 4 (0x10): sensore ToF non valido/coperto
+    p.flag_stop_front    = uint8(16);     % Bit 4 (0x10): ostacolo Front (o basso righe 6..7) <= 150 mm
+    p.flag_sensor_fault  = uint8(32);     % Bit 5 (0x20): guasto confermato (3 frame invalidi o valori bloccati)
 
     % Enum azione suggerita per supervisione H7 (uint8)
-    p.act_clear          = uint8(0);      % Nessun ostacolo critico
-    p.act_turn_left      = uint8(1);      % Ostacolo frontale, ruota a sinistra (lato piu libero)
-    p.act_turn_right     = uint8(2);      % Ostacolo frontale, ruota a destra (lato piu libero)
-    p.act_emerg_stop     = uint8(3);      % Cliff, tutti i lati bloccati o fault sensore
+    p.act_clear          = uint8(0);      % Nessun ostacolo critico (o fault demandato a H7 DEGRADED_L2)
+    p.act_turn_left      = uint8(1);      % Ostacolo frontale, ruota a sinistra (lato valido piu libero)
+    p.act_turn_right     = uint8(2);      % Ostacolo frontale, ruota a destra (lato valido piu libero)
+    p.act_emerg_stop     = uint8(3);      % Cliff oppure tutti i lati validi bloccati
 
     % Enum rover_brake_mode_t (allineato a rover.dbc / rover_params.h)
     p.brake_none         = uint8(0);      % ROVER_BRAKE_NONE

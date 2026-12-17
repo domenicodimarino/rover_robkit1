@@ -62,6 +62,11 @@ function run_tof_codegen()
         copied{end+1} = h_files(i).name; %#ok<AGROW>
     end
 
+    % Controllo automatico: zero floating-point nel codice C generato
+    gen_c = fileread(fullfile(dst_dir, [mdl '.c']));
+    assert(isempty(regexp(gen_c, '\<(float|double|real_T|real32_T)\>', 'once')), ...
+           'Rilevato tipo floating-point nel codice C generato!');
+
     ec_ver = ver('embeddedcoder');
     ec_str = 'Embedded Coder';
     if ~isempty(ec_ver)
@@ -80,10 +85,10 @@ function run_tof_codegen()
     fprintf(fid, '**ATTENZIONE:** non modificare manualmente i file `.c`/`.h` in questa cartella. Aggiornare il modello Simulink e rigenerare.\n');
     fclose(fid);
 
-    fprintf('[codegen] %s -> copiati %d file in %s\n', mdl, numel(copied), dst_dir);
+    fprintf('[codegen] %s -> copiati %d file in %s (0 float/double verificato)\n', mdl, numel(copied), dst_dir);
 
     % =========================================================================
-    % ESPORTAZIONE VETTORI SIL (concatenazione dei 5 scenari CSV = 180 frame)
+    % ESPORTAZIONE VETTORI SIL (6 scenari CSV simulati indipendentemente con reset)
     % =========================================================================
     csv_files = {
         'tof_seq1_clear_corridor.csv'
@@ -91,11 +96,21 @@ function run_tof_codegen()
         'tof_seq3_lateral_and_blocked.csv'
         'tof_seq4_cliff_step_25cm.csv'
         'tof_seq5_sensor_fault_recovery.csv'
+        'tof_seq6_low_contact_and_empty_side.csv'
     };
 
-    all_z   = uint16([]);
-    all_mlo = uint32([]);
-    all_mhi = uint32([]);
+    all_z     = uint16([]);
+    all_mlo   = uint32([]);
+    all_mhi   = uint32([]);
+    all_rst   = uint8([]);
+    exp_front = uint16([]);
+    exp_left  = uint16([]);
+    exp_right = uint16([]);
+    exp_cliff = uint16([]);
+    exp_flags = uint8([]);
+    exp_act   = uint8([]);
+    exp_brk   = uint8([]);
+
     for f = 1:numel(csv_files)
         T = readtable(fullfile(csv_dir, csv_files{f}));
         n_rows = height(T);
@@ -103,35 +118,40 @@ function run_tof_codegen()
         for c = 0:63
             z_cur(:, c + 1) = uint16(T.(sprintf('z%02d', c)));
         end
-        all_z   = [all_z; z_cur]; %#ok<AGROW>
-        all_mlo = [all_mlo; uint32(T.valid_mask_lo)]; %#ok<AGROW>
-        all_mhi = [all_mhi; uint32(T.valid_mask_hi)]; %#ok<AGROW>
+        mlo_cur = uint32(T.valid_mask_lo);
+        mhi_cur = uint32(T.valid_mask_hi);
+        t_cur   = (0:(n_rows-1))' * p.ts_s;
+
+        ds = Simulink.SimulationData.Dataset;
+        ds = ds.addElement(timeseries(z_cur,   t_cur), 'z_mm');
+        ds = ds.addElement(timeseries(mlo_cur, t_cur), 'valid_mask_lo');
+        ds = ds.addElement(timeseries(mhi_cur, t_cur), 'valid_mask_hi');
+
+        simIn = Simulink.SimulationInput(mdl);
+        simIn = simIn.setModelParameter('StopTime', sprintf('%.8g', t_cur(end)), ...
+                                        'SaveOutput', 'on', 'SaveFormat', 'Dataset', 'OutputSaveName', 'yout');
+        simIn = simIn.setExternalInput(ds);
+        out = sim(simIn);
+
+        rst_cur    = zeros(n_rows, 1, 'uint8');
+        rst_cur(1) = uint8(1);
+
+        all_z     = [all_z;     z_cur]; %#ok<AGROW>
+        all_mlo   = [all_mlo;   mlo_cur]; %#ok<AGROW>
+        all_mhi   = [all_mhi;   mhi_cur]; %#ok<AGROW>
+        all_rst   = [all_rst;   rst_cur]; %#ok<AGROW>
+        exp_front = [exp_front; uint16(out.yout.getElement(1).Values.Data)]; %#ok<AGROW>
+        exp_left  = [exp_left;  uint16(out.yout.getElement(2).Values.Data)]; %#ok<AGROW>
+        exp_right = [exp_right; uint16(out.yout.getElement(3).Values.Data)]; %#ok<AGROW>
+        exp_cliff = [exp_cliff; uint16(out.yout.getElement(4).Values.Data)]; %#ok<AGROW>
+        exp_flags = [exp_flags; uint8(out.yout.getElement(5).Values.Data)]; %#ok<AGROW>
+        exp_act   = [exp_act;   uint8(out.yout.getElement(6).Values.Data)]; %#ok<AGROW>
+        exp_brk   = [exp_brk;   uint8(out.yout.getElement(7).Values.Data)]; %#ok<AGROW>
     end
-
-    N = size(all_z, 1);
-    t = (0:(N-1))' * p.ts_s;
-
-    ds = Simulink.SimulationData.Dataset;
-    ds = ds.addElement(timeseries(all_z,   t), 'z_mm');
-    ds = ds.addElement(timeseries(all_mlo, t), 'valid_mask_lo');
-    ds = ds.addElement(timeseries(all_mhi, t), 'valid_mask_hi');
-
-    simIn = Simulink.SimulationInput(mdl);
-    simIn = simIn.setModelParameter('StopTime', sprintf('%.8g', t(end)), ...
-                                    'SaveOutput', 'on', 'SaveFormat', 'Dataset', 'OutputSaveName', 'yout');
-    simIn = simIn.setExternalInput(ds);
-    out = sim(simIn);
-
-    exp_front = uint16(out.yout.getElement(1).Values.Data);
-    exp_left  = uint16(out.yout.getElement(2).Values.Data);
-    exp_right = uint16(out.yout.getElement(3).Values.Data);
-    exp_cliff = uint16(out.yout.getElement(4).Values.Data);
-    exp_flags = uint8(out.yout.getElement(5).Values.Data);
-    exp_act   = uint8(out.yout.getElement(6).Values.Data);
-    exp_brk   = uint8(out.yout.getElement(7).Values.Data);
 
     close_system(mdl, 0);
 
+    N = size(all_z, 1);
     out_header = fullfile(sil_dir, 'sil_vectors.h');
     fid = fopen(out_header, 'w');
     fprintf(fid, '/**\n');
@@ -147,6 +167,7 @@ function run_tof_codegen()
     fprintf(fid, '#define SIL_TOF_LEN (%dU)\n', N);
     fprintf(fid, '#define SIL_TOF_CELLS (64U)\n\n');
     fprintf(fid, 'typedef struct {\n');
+    fprintf(fid, '    uint8_t  reset_before;\n');
     fprintf(fid, '    uint16_t z_mm[SIL_TOF_CELLS];\n');
     fprintf(fid, '    uint32_t valid_mask_lo;\n');
     fprintf(fid, '    uint32_t valid_mask_hi;\n');
@@ -162,7 +183,7 @@ function run_tof_codegen()
     for i = 1:N
         comma = ',';
         if i == N, comma = ''; end
-        fprintf(fid, '    { { ');
+        fprintf(fid, '    { %uU, { ', all_rst(i));
         for c = 1:64
             csep = ', ';
             if c == 64, csep = ''; end
@@ -177,5 +198,5 @@ function run_tof_codegen()
     fprintf(fid, '#endif /* SIL_TOF_VECTORS_H */\n');
     fclose(fid);
 
-    fprintf('[SIL] Esportati %d frame di riferimento in %s\n', N, out_header);
+    fprintf('[SIL] Esportati %d frame di riferimento (6 scenari) in %s\n', N, out_header);
 end
