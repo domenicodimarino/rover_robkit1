@@ -84,18 +84,19 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (260 campioni su 4 episodi)
+    % 2. Generazione vettori SIL multi-episodio (610 campioni su 5 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
 
     [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso
-    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Movimento + 180 + REV_COMBO + AUTO/ToF/Cliff
+    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Boot senza joypad + movimento + REV_COMBO + AUTO/ToF/Cliff
     [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + DEGRADED_L1 H7 iso
-    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% FAULT_STOP immediato
+    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
+    [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % 3 guasti non gravi eterogenei (sonar + H7 iso + batt bassa) -> FAULT_STOP
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4}, {out_e1, out_e2, out_e3, out_e4});
+        {in_e1, in_e2, in_e3, in_e4, in_e5}, {out_e1, out_e2, out_e3, out_e4, out_e5});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -225,10 +226,12 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.sonar_front_mm(:) = uint16(3500);
     inp.sonar_left_mm(:)  = uint16(3500);
     inp.sonar_right_mm(:) = uint16(3500);
-    inp.joy_y(1:25)       = int16(800);
-    inp.h7_cmd_v_mms(1:25)= int16(200);
-    inp.v_left_mms(1:25)  = int16(200);
-    inp.v_right_mms(1:25) = int16(200);
+    % Primi 4 cicli senza joypad connesso -> DEVE restare MANUAL (non parte autonomo al boot)
+    inp.joy_health(1:4)   = uint8(0);
+    inp.joy_y(5:25)       = int16(800);
+    inp.h7_cmd_v_mms(5:25)= int16(200);
+    inp.v_left_mms(5:25)  = int16(200);
+    inp.v_right_mms(5:25) = int16(200);
     % Ostacolo in movimento L -> F (cinematica L=135 mm per w=800 mrad/s)
     inp.sonar_left_mm(5:8)   = uint16(2200);
     inp.sonar_front_mm(16:20)= uint16(2100);
@@ -239,8 +242,8 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.joy_buttons(26:40)   = uint8(16);
     inp.joy_y(26:40)         = int16(-1000);
     inp.h7_cmd_v_mms(26:40)  = int16(-100);
-    % CLICK_AUTO -> AUTONOMOUS + ToF cliff + pitch
-    inp.joy_buttons(42:44)   = uint8(8);
+    % Perdita joypad dopo connessione (joy_ever_seen=1) -> AUTONOMOUS + ToF cliff + pitch
+    inp.joy_health(42:55)    = uint8(0);
     inp.h7_cmd_v_mms(42:55)  = int16(180);
     inp.tof_flags(56:62)     = uint8(9); % cliff
     inp.h7_cmd_v_mms(56:70)  = int16(0);
@@ -264,14 +267,26 @@ function [inp, out] = build_sil_episode_3(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_4(model_name, ts)
-    N = 40;
+    N = 250;
     inp = base_inp(N, ts);
     inp.joy_y(:)           = int16(1000);
     inp.h7_cmd_v_mms(:)    = int16(250);
     % Ostacolo a 900 mm: G4 frena (v=0), H7 comanda 250 -> disaccordo solo loggato (NO FAULT_STOP)
     inp.sonar_front_mm(12:22) = uint16(900);
-    % Poi batteria <= 10% (8%) -> FAULT_STOP immediato e terminale (Spec. Sez. 4.10)
-    inp.batt_pct(30:35)       = uint8(8);
+    % Calo batteria <= 10% (8%) per 1.98 s (99 cicli: k=25..123) -> NON ferma il rover
+    inp.batt_pct(25:123)      = uint8(8);
+    % Ritorno a 85% (k=124..135) -> reset contatore batt_crit_cnt
+    % Secondo calo <= 10% (8%) per 2.00 s (100 cicli: k=136..235) -> FAULT_STOP esatto al 100o ciclo (k=235)
+    inp.batt_pct(136:235)     = uint8(8);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_5(model_name, ts)
+    N = 140;
+    inp = base_inp(N, ts);
+    inp.sensor_fault_mask(5:end) = uint16(2);  % 1 sensore guasto (sonar SX)
+    inp.h7_alive(5:15)           = uint8(0);   % + H7 isolata -> 2 guasti non gravi (DEGRADED)
+    inp.batt_pct(25:end)         = uint8(24);  % + batt <= 25% per 2 s (k=25..124) -> 3 guasti -> FAULT_STOP
     out = sim_episode(model_name, inp);
 end
 
