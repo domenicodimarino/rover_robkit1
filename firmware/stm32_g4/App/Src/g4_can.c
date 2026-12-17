@@ -323,11 +323,17 @@ bool g4_can_service(void)
 
     if (s_initialized && (s_hfdcan != NULL)) {
         FDCAN_ProtocolStatusTypeDef proto = {0};
-        bool need_recover = s_bus_off_pending;
+        bool ctrl_init = (s_hfdcan->Instance != NULL) &&
+                         ((s_hfdcan->Instance->CCCR & FDCAN_CCCR_INIT) != 0U);
+        bool need_recover = s_bus_off_pending && ctrl_init;
 
         if (HAL_FDCAN_GetProtocolStatus(s_hfdcan, &proto) == HAL_OK) {
-            if (proto.BusOff != 0U) {
+            if ((proto.BusOff != 0U) && ctrl_init) {
                 need_recover = true;
+            } else if (!ctrl_init) {
+                s_bus_off_pending = false;
+            } else {
+                /* Controller in INIT senza BusOff attivo: nessuna azione. */
             }
         }
 
