@@ -112,8 +112,67 @@ Ricontrollo sul kit con il firmware corretto (2 s per passo):
 | destra ±0,5 | +700 / −700 conteggi/s, ferma a fine passo | PASS |
 | SW1 con la destra a +0,4 | fail_silent=1, fermo nello stesso ms (75414–75414 ms); STBY e REF bassi, PHASE_A basso, TIM1 CCR1 = 0, TIM17 fermo; nessun riavvio | PASS |
 
-## 7. Da fare
+## 7. Ricontrollo del 17 dicembre 2026
+
+Ultimo firmware di g0/driver (commit 09380a9, build Debug 0 errori e 0 warning), stesso banco del 14/12 (ruote sollevate, VBAT 6,0 V con limite 1 A). Duty e contatore dei comandi scritti via SWD; velocità calcolata dai contatori di TIM2 e TIM3 letti a inizio e fine passo, dopo 1 s di assestamento; linea EN/FAULT (PA15) letta a ogni comando.
+
+Verso e zona morta, confronto con il 14/12:
+
+| Prova | 14/12 | 17/12 | Esito |
+|---|---|---|---|
+| Destra ±0,5 (3 s per passo) | +700 / −700 conteggi/s | +716 / −702 conteggi/s | PASS |
+| Sinistra ±0,5 (3 s per passo) | +667 / −700 conteggi/s | +661 / −668 conteggi/s | PASS |
+| Destra: partenza in salita / ultimo duty in moto in discesa | 0,30 (350) / 0,15 (120) | 0,30 (371) / 0,15 (120) | PASS |
+| Sinistra: partenza in salita / ultimo duty in moto in discesa | 0,30 (314) / 0,15 (90) | 0,25 (259) / 0,15 (91) | PASS |
+| EN/FAULT del driver | mai bassa | mai bassa | PASS |
+
+Oltre la zona morta circa 17 conteggi/s per punto di duty su tutte e due le ruote (destra 371 → 717 tra 0,30 e 0,50, sinistra 340 → 657).
+
+Prova di calore, 10 minuti di fila a +0,5 per ruota, velocità ogni 30 s:
+
+| Ruota | Velocità a 30 s | Velocità a 10 min | Corrente a fine prova | Driver e motore a fine prova | EN/FAULT |
+|---|---:|---:|---:|---|---|
+| Destra (canale A, PHASE modulato) | 727 conteggi/s | 753 conteggi/s (stabile da 3 min) | 0,073 A | tiepidi | mai bassa |
+| Sinistra (canale B, PWM) | 658 conteggi/s | 739 conteggi/s (stabile da 7 min) | 0,068 A | tiepidi | mai bassa |
+
+- La velocità sale nei primi minuti (riduttore che si scalda) e poi resta stabile; nessun calo durante la prova.
+- Con il PHASE modulato la corrente a fine prova è circa il 7% più alta; al tatto nessuna differenza di temperatura tra i due canali.
+
+Scheda motori a scheda spenta, con il multimetro dalle saldature dei connettori (cavi dei motori staccati):
+- prova diodo sulle uscite: verso massa canale A 0,521 / 0,524 V, canale B 0,525 / 0,525 V; verso VBAT canale A 0,471 / 0,471 V, canale B 0,470 / 0,471 V; nei versi opposti e tra le due uscite OL su entrambi;
+- R15 / R16 (PHASE e PWM del canale A) 331,2 / 332 Ω, R17 / R18 (canale B) 332 / 331 Ω; resistenze di misura della corrente R21–R24 integre;
+- nessuna differenza tra i due canali: il difetto del canale A non è in un componente esterno al driver.
+
+Velocità alta, ruote sollevate, VBAT 6,0 V (limite 1 A, mai raggiunto, tensione stabile); partenza con rampa da 0 al duty in 1 s, velocità media tra 3 s e 15 s; corrente letta sull'alimentatore:
+
+| Duty | Destra (conteggi/s) | Sinistra (conteggi/s) | Corrente destra | Corrente sinistra | EN/FAULT |
+|---:|---:|---:|---:|---:|---|
+| 0,6 | 878 | 848 (partenza a gradino) | 0,086–0,088 A | 0,090 A | mai bassa |
+| 0,7 | 1054 | 1026 | 0,100 A | 0,100–0,110 A | mai bassa |
+| 0,8 | 1242 | 1199 | 0,110 A | 0,113–0,115 A | mai bassa |
+| 0,9 | 1415 (0,265 m/s) | 1377 (0,258 m/s) | 0,123 A | 0,123 A | mai bassa |
+
+- Con 1092 conteggi/giro e ruote da 65 mm, 0,25 m/s sono circa 1337 conteggi/s: a duty 0,9 e ruote sollevate il margine è circa 6% a destra e 3% a sinistra. A terra non ancora misurato.
+- Canale A con partenza a gradino da ferma a duty 0,6: EN/FAULT bassa in 8 campioni nel primo secondo (tra 0,08 e 1,1 s), poi mai più; la ruota accelera comunque (873 conteggi/s). Con la rampa di 1 s a 0,6, 0,7, 0,8 e 0,9 non succede; sul canale B la partenza a gradino a 0,6 non la provoca. A ruota ferma, con il PHASE modulato a tensione piena alternata, lo spunto di corrente fa intervenire la protezione del driver per brevi istanti: sul canale A il duty va fatto salire con una rampa.
+
+Corrente a duty basso, ruote ferme (sotto la soglia di partenza), 15 s per passo:
+
+| Duty | Destra (PHASE modulato) | Sinistra (PWM) | EN/FAULT |
+|---:|---:|---:|---|
+| 0,10 | 0,043 A | 0,006–0,008 A | mai bassa |
+| 0,15 | 0,050 A | 0,018–0,020 A | mai bassa |
+| 0,20 | 0,060 A | 0,033–0,035 A | mai bassa |
+
+Con la ruota ferma il canale modulato assorbe dall'alimentatore circa 0,03–0,04 A in più; la corrente che oscilla tra driver e motore non passa tutta dall'alimentatore, quindi il confronto termico resta quello della prova di 10 minuti (driver tiepido su entrambi i canali).
+
+Conteggi per giro, ruote girate a mano con il G0 acceso e i motori senza tensione:
+- destra: 21 866 conteggi in 20 giri, 1093,3 per giro;
+- sinistra: 22 978 conteggi in 21 giri, 1094,2 per giro;
+- entrambe entro lo 0,2% da 1092 (scarto dovuto al riposizionamento a mano del segno sulla ruota).
+
+## 8. Da fare
 
 - Identificazione dei motori con prove a gradino (G0-7), compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova, con scadenza a 250 ms.
-- Conteggi per giro da riconfermare con 20 giri a motore.
+- Velocità a duty 0,9 con il rover a terra, in rettilineo.
+- Rampa sul duty del canale A nel driver, indipendente da chi comanda.

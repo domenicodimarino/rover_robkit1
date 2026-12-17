@@ -61,13 +61,24 @@ IMU N=12245 E=1 G=0 a=-281,-625,10109 w=-64,94,434
 
 ## 5. Correzioni dopo le prove
 
-Dalla revisione del codice, verificate al computer (build 0 errori e 0 warning, SIL 150/150) ma non ancora sul kit:
+Dalla revisione del codice, verificate al computer (build 0 errori e 0 warning, SIL 150/150) e poi sul kit il 17/12 (qui sotto):
 - dopo un errore I2C (timeout a metà trasferimento, bus occupato) la periferica I2C2 si reinizializza e l'IMU si riconfigura, al massimo una volta al secondo: senza questo un errore lasciava il bus occupato, ogni lettura aspettava 25 ms e scattavano fail-silent e reset dal watchdog;
 - dopo 5 cicli di fila senza dati l'IMU si riconfigura (per esempio se ha perso la configurazione per un calo di tensione);
 - inizializzazione completa come nel driver ST: banco dei registri utente, I3C disattivato, auto-incremento, FIFO in bypass;
 - il riepilogo conta a parte i cicli senza dati e gli errori I2C: IMU nuove=… senza=… i2c=… G=….
 
-Da ricontrollare sul kit alla prossima occasione: funzionamento normale con il firmware corretto e, se possibile, ripristino dopo un errore (per esempio staccando e ricollegando l'alimentazione della scheda motori).
+Ricontrollo sul kit il 17 dicembre 2026 con l'ultimo firmware di g0/driver (commit 09380a9), motori fermi:
+
+| Prova | Atteso | Misurato | Esito |
+|---|---|---|---|
+| Dati nuovi a ogni ciclo di 20 ms | nuove +50 al secondo | nuove +50 al secondo per circa 3 minuti e mezzo (10 145 letture a t = 202,9 s) | PASS |
+| Cicli senza dati | 0 dopo l'avvio | senza = 1, solo il primo ciclo dopo la configurazione | PASS |
+| Errori I2C | 0 | i2c = 0 | PASS |
+| Guasto | assente | G = 0 | PASS |
+| Fermo | circa 9807 mm/s^2 su z, velocità angolare circa 0 | a = −238, −1599, 10027 mm/s^2; w = 0, −7, −1 mrad/s | PASS |
+| Task | nessuna deadline mancata, nessun reset | M = 0 su tutti i task, reset_iwdg = 0, fail_silent = 0 | PASS |
+
+L'accelerazione su y (circa −1,6 m/s^2) viene dal rover sollevato e inclinato sul banco. Il ripristino dopo un errore I2C sul kit non è stato provato.
 
 ## 6. Da fare
 - Filtro passa-basso LPF2 dell'accelerometro prima di usare i dati per l'odometria (vibrazioni dei motori, lettura ogni 20 ms).
