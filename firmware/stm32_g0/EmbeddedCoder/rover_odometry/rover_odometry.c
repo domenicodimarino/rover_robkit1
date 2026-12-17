@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Thu Dec 10 13:10:10 2026
+ * C/C++ source code generated on : Wed Dec 16 10:53:52 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -44,13 +44,13 @@ void rover_odometry_step(void)
    *  DataTypeConversion: '<Root>/cast_ticks_R'
    *  Inport: '<Root>/delta_ticks_R'
    */
-  rtb_gain_k_enc_R = 0.000378154655F * (float)rover_odometry_U.delta_ticks_R;
+  rtb_gain_k_enc_R = 0.000186999561F * (float)rover_odometry_U.delta_ticks_R;
 
   /* Gain: '<Root>/gain_k_enc_L' incorporates:
    *  DataTypeConversion: '<Root>/cast_ticks_L'
    *  Inport: '<Root>/delta_ticks_L'
    */
-  rtb_gain_k_enc_L = 0.000378154655F * (float)rover_odometry_U.delta_ticks_L;
+  rtb_gain_k_enc_L = 0.000186999561F * (float)rover_odometry_U.delta_ticks_L;
 
   /* Gain: '<Root>/gain_half_ds' incorporates:
    *  Sum: '<Root>/sum_ds'

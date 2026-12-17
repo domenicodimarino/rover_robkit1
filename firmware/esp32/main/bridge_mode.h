@@ -93,6 +93,18 @@ void bridge_mode_enter_stop(bridge_stop_reason_t reason);
 bool bridge_mode_request_normal(bool rover_stopped, bool operator_cmd, uint32_t now_ms);
 
 /**
+ * @brief Sincronizza modo operativo, motivo STOP e flag isolamento dallo stato dell'arbitro.
+ * @param mode        Modalita operativa corrente dell'arbitro.
+ * @param stop_reason Motivo dell'arresto di emergenza associato.
+ * @param h7_isolated True se H7 e isolata permanentemente.
+ * @param g4_isolated True se G4 e isolata permanentemente.
+ */
+void bridge_mode_sync_arbiter(bridge_mode_t mode,
+                              bridge_stop_reason_t stop_reason,
+                              bool h7_isolated,
+                              bool g4_isolated);
+
+/**
  * @brief Aggiorna il timestamp dell'ultimo heartbeat valido di H7 o G4.
  * @param is_h7  true per H7, false per G4.
  * @param now_ms Timestamp corrente in millisecondi.

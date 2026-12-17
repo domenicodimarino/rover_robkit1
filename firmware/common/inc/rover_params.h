@@ -18,8 +18,8 @@
 #define ROVER_WHEEL_RADIUS_M            (0.0325F)
 #define ROVER_WHEEL_BASE_MM             (135U)
 #define ROVER_WHEEL_BASE_M              (0.135F)
-#define ROVER_ENCODER_TICKS_PER_REV     (540U)   /**< Da dispensa 2v2 Sez. 1.4; da confermare su kit vs 1060 */
-#define ROVER_ENCODER_M_PER_TICK        (0.00037815F) /**< 2*pi*0.0325 / 540 [m/tick] */
+#define ROVER_ENCODER_TICKS_PER_REV     (1092U)       /**< 3 impulsi/giro motore * 4 fronti * riduttore 1:91 (confermato su kit) */
+#define ROVER_ENCODER_M_PER_TICK        (0.00018700F) /**< 2*pi*0.0325 / 1092 [m/tick] */
 
 /* ==================== 2. Limiti di velocita, rotazione e rampe ==================== */
 #define ROVER_V_MAX_MMS                 (250)
@@ -46,6 +46,9 @@
 #define ROVER_TIMEOUT_BOARD_MS          (100U)
 #define ROVER_TIMEOUT_ESP32_FAILOVER_MS (150U)
 #define ROVER_TIMEOUT_ESP32_STOP_MS     (200U)
+#define ROVER_TIMEOUT_G0_CMD_MS         (250U)  /**< Scadenza comandi sul G0: arresto autonomo senza frame da ESP32 [ms] */
+#define ROVER_TIMEOUT_G0_ALIVE_MS       (250U)  /**< Timeout liveness G0 lato ESP32 su link UART [ms] */
+/** @brief Alias temporaneo retrocompatibile per G0/G4 (valore numerico esplicito per parser MATLAB G0). */
 #define ROVER_TIMEOUT_G0_WATCHDOG_MS    (250U)
 #define ROVER_TIMEOUT_DISAGREE_MS       (500U)
 
@@ -146,5 +149,19 @@ typedef enum {
 #define ROVER_G0_FAULT_STALL_RIGHT      ((uint8_t)(1U << 5U))
 #define ROVER_G0_FAULT_IMU              ((uint8_t)(1U << 6U))
 #define ROVER_G0_FAULT_RAIL_6V          ((uint8_t)(1U << 7U))
+
+/* Bitmask pulsanti e stato salute in ESP32_JOYSTICK (0x3A) */
+#define ROVER_JOY_BTN_RESERVED_BIT      ((uint8_t)(1U << 0U)) /**< Bit 0 riservato (sempre 0, non usato) */
+#define ROVER_JOY_BTN_ACTION_BIT        ((uint8_t)(1U << 1U)) /**< Pulsante azione joystick premuto (A su gamepad BLE) */
+#define ROVER_JOY_BTN_CLICK_180_BIT     ((uint8_t)(1U << 2U)) /**< Impulso di 100 ms per 1 click su A (rotazione 180 gradi): i ricevitori (H7/G4) usano il fronte di salita */
+#define ROVER_JOY_BTN_CLICK_AUTO_BIT    ((uint8_t)(1U << 3U)) /**< Impulso di 100 ms per 2 click su A (guida autonoma / double_click): i ricevitori (H7/G4) usano il fronte di salita */
+#define ROVER_JOY_BTN_REV_COMBO_BIT     ((uint8_t)(1U << 4U)) /**< Combo retromarcia diretta (A + stick indietro >= 800 ms) */
+
+/** @brief Stato di salute del controller joystick in ESP32_JOYSTICK.joy_health (0x3A). */
+typedef enum {
+    ROVER_JOY_HEALTH_DISCONNECTED = 0, /**< Gamepad BLE non connesso o disconnesso. */
+    ROVER_JOY_HEALTH_OK           = 1, /**< Gamepad connesso con assi e comandi validi. */
+    ROVER_JOY_HEALTH_FAULT        = 2  /**< Guasto asse (valore fuori range continuo >= 100 ms). */
+} rover_joy_health_t;
 
 #endif /* ROVER_PARAMS_H */
