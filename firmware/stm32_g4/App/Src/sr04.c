@@ -161,8 +161,11 @@ sr04_status_t sr04_get_slot_status(const sr04_t *dev)
                 st = SR04_STATUS_VALID;
             }
         } else if (dev->echo_rising_seen != 0U) {
-            /* Il sensore ha risposto al trigger alzando ECHO, ma nessun ostacolo entro lo slot. */
-            st = SR04_STATUS_OPEN_SPACE;
+            /* Fronte ECHO visto ma impulso oltre lo slot: in zona cieca (< 80 mm)
+             * mantiene VALID con l'ultima distanza vicina, altrimenti spazio aperto. */
+            st = (dev->last_distance < G4_SONAR_BLIND_ZONE_MM)
+                     ? SR04_STATUS_VALID
+                     : SR04_STATUS_OPEN_SPACE;
         } else {
             st = SR04_STATUS_HW_FAULT;
         }
