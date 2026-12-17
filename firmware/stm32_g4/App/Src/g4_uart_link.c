@@ -27,11 +27,10 @@
 #define G4_UART_SLOT_H7_HEALTH     (9U)
 #define G4_UART_SLOT_G4_SONAR_DIST (10U)
 #define G4_UART_SLOT_G4_SONAR_TEMP (11U)
-#define G4_UART_SLOT_G4_JOYSTICK   (12U)
-#define G4_UART_SLOT_G4_HEALTH     (13U)
+#define G4_UART_SLOT_G4_HEALTH     (12U)
 
 /**
- * @brief Mappa un frame ID CAN scambiato tra G4 e H7 nel relativo slot [0..13].
+ * @brief Mappa un frame ID CAN scambiato tra G4 e H7 nel relativo slot [0..12].
  * @param frame_id Identificativo CAN standard a 11 bit.
  * @return Indice in [0..G4_UART_MAX_CHANNELS-1] oppure G4_UART_SLOT_INVALID.
  */
@@ -75,9 +74,6 @@ static uint8_t g4_uart_id_to_slot(uint16_t frame_id)
             break;
         case (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID:
             slot = G4_UART_SLOT_G4_SONAR_TEMP;
-            break;
-        case (uint16_t)ROVER_G4_JOYSTICK_FRAME_ID:
-            slot = G4_UART_SLOT_G4_JOYSTICK;
             break;
         case (uint16_t)ROVER_G4_HEALTH_FRAME_ID:
             slot = G4_UART_SLOT_G4_HEALTH;
@@ -144,7 +140,6 @@ bool g4_uart_link_is_tx_allowed(g4_uart_mode_t mode, uint16_t frame_id)
                 (slot == G4_UART_SLOT_CMD_G4) ||
                 (slot == G4_UART_SLOT_G4_SONAR_DIST) ||
                 (slot == G4_UART_SLOT_G4_SONAR_TEMP) ||
-                (slot == G4_UART_SLOT_G4_JOYSTICK) ||
                 (slot == G4_UART_SLOT_G4_HEALTH)) {
                 allowed = true;
             }

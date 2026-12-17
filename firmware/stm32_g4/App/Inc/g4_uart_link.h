@@ -26,13 +26,13 @@ extern "C" {
 #include "rover_msg.h"
 #include "rover_params.h"
 
-/** @brief Numero di canali CAN scambiati tra G4 e H7 sulla UART di backup (7 TX + 7 RX). */
-#define G4_UART_MAX_CHANNELS          (14U)
+/** @brief Numero di canali CAN scambiati tra G4 e H7 sulla UART di backup (6 TX + 7 RX). */
+#define G4_UART_MAX_CHANNELS          (13U)
 
 /** @brief Modalita operativa del link UART di riserva G4 <-> H7. */
 typedef enum {
-    G4_UART_MODE_NORMAL   = 0, /**< TX frame G4 (0x11,0x19,0x21,0x38..0x3B), RX frame H7 (0x10,0x18,0x20,0x30..0x33). */
-    G4_UART_MODE_LOOPBACK = 1  /**< Loopback fisico (PC10 <-> PC11): tutti i 14 ID ammessi in TX e RX. */
+    G4_UART_MODE_NORMAL   = 0, /**< TX frame G4 (0x11,0x19,0x21,0x38,0x39,0x3B), RX frame H7 (0x10,0x18,0x20,0x30..0x33). */
+    G4_UART_MODE_LOOPBACK = 1  /**< Loopback fisico (PC10 <-> PC11): tutti i 13 ID ammessi in TX e RX. */
 } g4_uart_mode_t;
 
 /** @brief Esito della elaborazione di un singolo byte ricevuto su USART3. */
