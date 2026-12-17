@@ -80,13 +80,24 @@ typedef struct {
 /* Timeout dei comandi dell'ESP32 (250 ms), distinto dall'IWDG (200 ms, iwdg.c) */
 #define G0_COMM_TIMEOUT_MS    (ROVER_TIMEOUT_G0_WATCHDOG_MS)
 
-/* Carico simulato di ogni task [us], da sostituire con i tempi misurati */
+/* Carico simulato di ogni task [us] per la prova di schedulabilità (1 = acceso).
+   Spento, i tempi misurati sono quelli del solo lavoro vero */
+#define G0_CARICO_SIMULATO    (0)
+#if (G0_CARICO_SIMULATO != 0)
 #define G0_LOAD_SAFETY_US     (50U)
 #define G0_LOAD_MOTOR_US      (1500U)
 #define G0_LOAD_COMMRX_US     (200U)
 #define G0_LOAD_TELEM_US      (500U)
 #define G0_LOAD_IMU_ODO_US    (2000U)
 #define G0_LOAD_DIAG_US       (1000U)
+#else
+#define G0_LOAD_SAFETY_US     (0U)
+#define G0_LOAD_MOTOR_US      (0U)
+#define G0_LOAD_COMMRX_US     (0U)
+#define G0_LOAD_TELEM_US      (0U)
+#define G0_LOAD_IMU_ODO_US    (0U)
+#define G0_LOAD_DIAG_US       (0U)
+#endif
 
 /* Canale A del driver (ruota destra) con PHASE modulato su TIM17: serve sulla nostra
    scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale */
