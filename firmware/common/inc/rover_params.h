@@ -46,6 +46,9 @@
 #define ROVER_TIMEOUT_BOARD_MS          (100U)
 #define ROVER_TIMEOUT_ESP32_FAILOVER_MS (150U)
 #define ROVER_TIMEOUT_ESP32_STOP_MS     (200U)
+#define ROVER_TIMEOUT_G0_CMD_MS         (250U)  /**< Scadenza comandi sul G0: arresto autonomo senza frame da ESP32 [ms] */
+#define ROVER_TIMEOUT_G0_ALIVE_MS       (250U)  /**< Timeout liveness G0 lato ESP32 su link UART [ms] */
+/** @brief Alias temporaneo retrocompatibile per G0/G4 (valore numerico esplicito per parser MATLAB G0). */
 #define ROVER_TIMEOUT_G0_WATCHDOG_MS    (250U)
 #define ROVER_TIMEOUT_DISAGREE_MS       (500U)
 
