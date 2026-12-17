@@ -5,11 +5,18 @@ function build_g0_motor_driver(forza)
 %     zero, per il risveglio dello STSPIN240) -> Attivo; con enable falso
 %     torna in Spento.
 %   - Uscite: duty con segno di ogni ruota (positivo = avanti) -> registri.
-%     Ruota destra = canale A, con PHASE modulato (locked anti-phase): PWM_A
-%     fisso al massimo, duty di PHASE_A = (1 + d)/2 su TIM17, perché il canale
-%     A della scheda non funziona con PWM sotto il 100%. Ruota sinistra =
-%     canale B, PWM su TIM16 e PHASE_B per il verso. Se cmd_seq (contatore
-%     dei comandi) non cambia per 1 s, i duty valgono zero.
+%     Ruota destra = canale A. Con a_modulato vero, PHASE modulato (locked
+%     anti-phase): PWM_A fisso al massimo, duty di PHASE_A = (1 + d)/2 su
+%     TIM17, perché il canale A della nostra scheda non funziona con PWM sotto
+%     il 100%; il duty resta entro 0,4 da quello che corrisponde alla velocità
+%     della ruota, in salita e in discesa, perché da ferma un gradino a 0,5 fa
+%     già intervenire a volte la protezione dello STSPIN240 (fino a 0,45 mai);
+%     con l'encoder destro guasto (velocità sempre zero) la ruota resta entro
+%     0,4. Con a_modulato falso (schede sane), PWM su
+%     TIM1 e PHASE_A per il verso, come il canale B. Ruota sinistra = canale
+%     B, PWM su TIM16 e PHASE_B per il verso. Se cmd_seq (contatore dei
+%     comandi) non cambia per ROVER_TIMEOUT_G0_WATCHDOG_MS (rover_params.h),
+%     i duty valgono zero.
 %   - Encoder: conteggi del periodo con segno corretto (avanti positivo) e
 %     velocità in conteggi/s su una finestra variabile di 1..10 periodi, che
 %     si allunga quando la ruota è lenta.
@@ -42,7 +49,8 @@ load_system(mdl);
 
 % Ingressi
 ingressi = {'enable', 'boolean'; 'duty_r', 'single'; 'duty_l', 'single'; ...
-            'enc_r', 'uint16'; 'enc_l', 'uint16'; 'cmd_seq', 'uint16'};
+            'enc_r', 'uint16'; 'enc_l', 'uint16'; 'cmd_seq', 'uint16'; ...
+            'a_modulato', 'boolean'};
 for k = 1:size(ingressi, 1)
     add_block('simulink/Sources/In1', [mdl '/' ingressi{k, 1}], ...
               'OutDataTypeStr', ingressi{k, 2}, 'SampleTime', num2str(Ts), ...
@@ -103,7 +111,7 @@ t.LabelString = '[~enable]';
 add_block('simulink/User-Defined Functions/MATLAB Function', [mdl '/Uscite'], ...
           'Position', [380 60 500 200]);
 em = find(sfroot, '-isa', 'Stateflow.EMChart', 'Path', [mdl '/Uscite']);
-em.Script = codice_uscite();
+em.Script = codice_uscite(timeout_comandi_ms(mdlDir), Ts);
 
 % Encoder
 add_block('simulink/User-Defined Functions/MATLAB Function', [mdl '/Encoder'], ...
@@ -114,7 +122,7 @@ em.Script = codice_encoder();
 % Uscite del modello
 uscite = {'stby', 'Stati/1'; 'ref', 'Stati/2'; ...
           'ccr_a', 'Uscite/1'; 'ccr_ph_a', 'Uscite/2'; 'mod_a', 'Uscite/3'; ...
-          'ccr_b', 'Uscite/4'; 'ph_b', 'Uscite/5'; ...
+          'ph_a', 'Uscite/4'; 'ccr_b', 'Uscite/5'; 'ph_b', 'Uscite/6'; ...
           'ticks_r', 'Encoder/1'; 'ticks_l', 'Encoder/2'; ...
           'vel_r', 'Encoder/3'; 'vel_l', 'Encoder/4'};
 for k = 1:size(uscite, 1)
@@ -127,6 +135,8 @@ add_line(mdl, 'Stati/3',  'Uscite/1', 'autorouting', 'smart');
 add_line(mdl, 'duty_r/1', 'Uscite/2', 'autorouting', 'smart');
 add_line(mdl, 'duty_l/1', 'Uscite/3', 'autorouting', 'smart');
 add_line(mdl, 'cmd_seq/1', 'Uscite/4', 'autorouting', 'smart');
+add_line(mdl, 'Encoder/3', 'Uscite/5', 'autorouting', 'smart');
+add_line(mdl, 'a_modulato/1', 'Uscite/6', 'autorouting', 'smart');
 add_line(mdl, 'enc_r/1',  'Encoder/1', 'autorouting', 'smart');
 add_line(mdl, 'enc_l/1',  'Encoder/2', 'autorouting', 'smart');
 for k = 1:size(uscite, 1)
@@ -139,9 +149,20 @@ close_system(mdl, 0);
 fprintf('Creato %s\n', file);
 end
 
-function s = codice_uscite()
+function ms = timeout_comandi_ms(mdlDir)
+% Scadenza dei comandi da rover_params.h, unica fonte del valore
+repo = fileparts(fileparts(fileparts(mdlDir)));
+testo = fileread(fullfile(repo, 'firmware', 'common', 'inc', 'rover_params.h'));
+tok = regexp(testo, 'ROVER_TIMEOUT_G0_WATCHDOG_MS\s+\((\d+)U\)', 'tokens', 'once');
+if isempty(tok)
+    error('ROVER_TIMEOUT_G0_WATCHDOG_MS non trovato in rover_params.h');
+end
+ms = str2double(tok{1});
+end
+
+function s = codice_uscite(timeout_ms, Ts)
 s = strjoin({
-'function [ccr_a, ccr_ph_a, mod_a, ccr_b, ph_b] = uscite(attivo, duty_r, duty_l, cmd_seq)'
+'function [ccr_a, ccr_ph_a, mod_a, ph_a, ccr_b, ph_b] = uscite(attivo, duty_r, duty_l, cmd_seq, vel_r, a_modulato)'
 '%#codegen'
 '% Duty con segno (positivo = avanti) -> registri dei due canali dello STSPIN240.'
 '% Comando scaduto (cmd_seq fermo per CMD_TIMEOUT periodi): duty a zero.'
@@ -153,7 +174,9 @@ s = strjoin({
 'DUTY_ZERO   = single(0.01);    % sotto: motore libero, nessuna corrente'
 'PH_A_ALTO_AVANTI = true;       % canale A, ruota destra'
 'PH_B_ALTO_AVANTI = false;      % canale B, ruota sinistra: avanti = PHASE_B basso'
-'CMD_TIMEOUT = uint16(100);     % 1 s'
+sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_WATCHDOG_MS', round(timeout_ms / 1000 / Ts), timeout_ms)
+'VEL_PER_DUTY = single(1570);   % conteggi/s per duty 1 (1415 a 0,9, ruote sollevate, 6 V)'
+'DUTY_SALTO  = single(0.4);     % gradino massimo da ferma: 0,45 mai la protezione, 0,5 a volte'
 ''
 'persistent seq_prec eta'
 'if isempty(eta)'
@@ -170,6 +193,7 @@ s = strjoin({
 'ccr_a = uint16(0);'
 'ccr_ph_a = uint16(0);'
 'mod_a = false;'
+'ph_a = false;'
 'ccr_b = uint16(0);'
 'ph_b = false;'
 'if ~attivo || eta >= CMD_TIMEOUT'
@@ -188,14 +212,27 @@ s = strjoin({
 'dr = min(max(dr, -DUTY_MAX), DUTY_MAX);'
 'dl = min(max(dl, -DUTY_MAX), DUTY_MAX);'
 ''
-'% Canale A: tensione media = (2 * duty di PHASE - 1) nel verso di PHASE alto'
+'% Canale A modulato: tensione media = (2 * duty di PHASE - 1) nel verso di PHASE alto.'
+'% Tensione applicata entro DUTY_SALTO da quella che corrisponde alla velocità della'
+'% ruota (forza contro-elettromotrice), in salita e in discesa: limita la corrente in'
+'% partenza, in inversione e in frenata; passano interi i gradini entro DUTY_SALTO.'
+'% Con l''encoder destro fermo (guasto) la ruota non supera DUTY_SALTO.'
 'if abs(dr) >= DUTY_ZERO'
-'    if ~PH_A_ALTO_AVANTI'
-'        dr = -dr;'
+'    if a_modulato'
+'        d_vel = vel_r / VEL_PER_DUTY;'
+'        dr = min(max(dr, d_vel - DUTY_SALTO), d_vel + DUTY_SALTO);'
+'        dr = min(max(dr, -DUTY_MAX), DUTY_MAX);'
+'        if ~PH_A_ALTO_AVANTI'
+'            dr = -dr;'
+'        end'
+'        ccr_a = PWM_MAX;'
+'        ccr_ph_a = uint16(single(0.5) * (single(1) + dr) * PH_PERIODO);'
+'        mod_a = true;'
+'    else'
+'        % Canale A sano: PWM proporzionale, verso con PHASE_A'
+'        ccr_a = min(uint16(abs(dr) * PWM_PERIODO), PWM_MAX);'
+'        ph_a = (dr > single(0)) == PH_A_ALTO_AVANTI;'
 '    end'
-'    ccr_a = PWM_MAX;'
-'    ccr_ph_a = uint16(single(0.5) * (single(1) + dr) * PH_PERIODO);'
-'    mod_a = true;'
 'end'
 ''
 '% Canale B: PWM proporzionale, verso con PHASE_B'

@@ -241,9 +241,11 @@ function [u, y] = simula_motor_driver(mdlDir)
 % Sequenza di prova (300 periodi): driver spento con duty non nullo, avvio,
 % duty oltre i limiti, sotto la soglia di zero e nei due versi, spegnimento e
 % riaccensione; encoder lenti e veloci, con il giro del contatore nei due versi;
-% contatore dei comandi fermo dal periodo 170: duty a zero dopo 1 s; duty fuori
+% contatore dei comandi fermo dal periodo 170: duty a zero dopo 250 ms; duty fuori
 % da [-1, 1]: motore fermo (il NaN si prova nel test C, Simulink non lo accetta
-% come ingresso).
+% come ingresso). Canale A modulato, con il limite legato alla velocità in
+% frenata e inversione (periodi 75..99) e da ferma (dal periodo 160), tranne nei
+% periodi 100..159 con il PWM normale nei due versi.
 mdl = 'g0_motor_driver';
 load_system(fullfile(mdlDir, [mdl '.slx']));
 Ts = str2double(get_param(mdl, 'FixedStep'));
@@ -258,13 +260,13 @@ u.duty_r(k >= 35) = -0.3;
 u.duty_r(k >= 50) = 0.005;
 u.duty_r(k >= 60) = -1.2;
 u.duty_r(k >= 75) = 0.02;
-u.duty_r(k >= 90) = single(-0.9 + 0.02 * (k(k >= 90) - 90));
+u.duty_r(k >= 90) = single(min(-0.9 + 0.02 * (k(k >= 90) - 90), 0.6));
 u.duty_l = single(-0.4 * ones(n, 1));
 u.duty_l(k >= 25) = -2.0;
 u.duty_l(k >= 40) = 0.7;
 u.duty_l(k >= 55) = -0.009;
 u.duty_l(k >= 65) = 1.0;
-u.duty_l(k >= 80) = single(0.8 - 0.025 * (k(k >= 80) - 80));
+u.duty_l(k >= 80) = single(max(0.8 - 0.025 * (k(k >= 80) - 80), -0.6));
 
 % Passi dei contatori: lenti (0..3), veloci, inversione; avanti = conteggi che scendono
 pr = -mod(k, 4);
@@ -278,9 +280,10 @@ pl(k >= 130) = -(mod(k(k >= 130), 3) == 0);
 u.enc_r = uint16(mod(20 + cumsum(pr), 65536));
 u.enc_l = uint16(mod(65500 + cumsum(pl), 65536));
 u.cmd_seq = uint16(mod(min(k, 170) + 65530, 65536));
+u.a_modulato = ~(k >= 100 & k < 160);
 
 ds = Simulink.SimulationData.Dataset;
-nomi = {'enable', 'duty_r', 'duty_l', 'enc_r', 'enc_l', 'cmd_seq'};
+nomi = {'enable', 'duty_r', 'duty_l', 'enc_r', 'enc_l', 'cmd_seq', 'a_modulato'};
 for i = 1:numel(nomi)
     ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
 end
@@ -289,7 +292,7 @@ in  = in.setExternalInput(ds);
 in  = in.setModelParameter('StopTime', num2str(t(end)), ...
                            'SaveOutput', 'on', 'SaveFormat', 'Dataset');
 out = sim(in);
-uscite = {'stby', 'ref', 'ccr_a', 'ccr_ph_a', 'mod_a', 'ccr_b', 'ph_b', ...
+uscite = {'stby', 'ref', 'ccr_a', 'ccr_ph_a', 'mod_a', 'ph_a', 'ccr_b', 'ph_b', ...
           'ticks_r', 'ticks_l', 'vel_r', 'vel_l'};
 for i = 1:numel(uscite)
     y.(uscite{i}) = out.yout.getElement(i).Values.Data;
@@ -311,17 +314,19 @@ fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
 fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
 fprintf(fid, '#define SIL_MOTOR_LEN (%dU)\n\n', n);
 fprintf(fid, ['typedef struct {\n    bool enable;\n    float duty_r;\n    float duty_l;\n' ...
-              '    uint16_t enc_r;\n    uint16_t enc_l;\n    uint16_t cmd_seq;\n' ...
+              '    uint16_t enc_r;\n    uint16_t enc_l;\n    uint16_t cmd_seq;\n    bool a_modulato;\n' ...
               '    bool stby;\n    bool ref;\n    uint16_t ccr_a;\n    uint16_t ccr_ph_a;\n' ...
-              '    bool mod_a;\n    uint16_t ccr_b;\n    bool ph_b;\n' ...
+              '    bool mod_a;\n    bool ph_a;\n    uint16_t ccr_b;\n    bool ph_b;\n' ...
               '    int16_t ticks_r;\n    int16_t ticks_l;\n    float vel_r;\n    float vel_l;\n' ...
               '} sil_motor_sample_t;\n\n']);
 fprintf(fid, 'static const sil_motor_sample_t SIL_MOTOR_VECTORS[SIL_MOTOR_LEN] = {\n');
 for k = 1:n
-    fprintf(fid, '    { %s, %s, %s, %uU, %uU, %uU, %s, %s, %uU, %uU, %s, %uU, %s, %d, %d, %s, %s },\n', ...
+    fprintf(fid, '    { %s, %s, %s, %uU, %uU, %uU, %s, %s, %s, %uU, %uU, %s, %s, %uU, %s, %d, %d, %s, %s },\n', ...
             bool_c(u.enable(k)), letterale_float(u.duty_r(k)), letterale_float(u.duty_l(k)), ...
-            u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(y.stby(k)), bool_c(y.ref(k)), ...
-            y.ccr_a(k), y.ccr_ph_a(k), bool_c(y.mod_a(k)), y.ccr_b(k), bool_c(y.ph_b(k)), ...
+            u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(u.a_modulato(k)), ...
+            bool_c(y.stby(k)), bool_c(y.ref(k)), ...
+            y.ccr_a(k), y.ccr_ph_a(k), bool_c(y.mod_a(k)), bool_c(y.ph_a(k)), ...
+            y.ccr_b(k), bool_c(y.ph_b(k)), ...
             y.ticks_r(k), y.ticks_l(k), letterale_float(y.vel_r(k)), letterale_float(y.vel_l(k)));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');

@@ -88,6 +88,10 @@ typedef struct {
 #define G0_LOAD_IMU_ODO_US    (2000U)
 #define G0_LOAD_DIAG_US       (1000U)
 
+/* Canale A del driver (ruota destra) con PHASE modulato su TIM17: serve sulla nostra
+   scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale */
+#define G0_CANALE_A_MODULATO  (1)
+
 /* Task periodici che devono essere attivi per rinfrescare l'IWDG */
 #define G0_ALIVE_BIT(id)      ((uint32_t)1U << (uint32_t)(id))
 #define G0_ALIVE_MASK         (G0_ALIVE_BIT(G0_T_MOTOR) | G0_ALIVE_BIT(G0_T_TELEM) | G0_ALIVE_BIT(G0_T_IMU_ODO))
@@ -640,6 +644,7 @@ static void g0_motor_step(void)
   g0_motor_driver_U.duty_r = g0_duty_r;
   g0_motor_driver_U.duty_l = g0_duty_l;
   g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+  g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
   g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
   g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
   g0_motor_driver_step();
@@ -680,10 +685,18 @@ static void g0_motor_step(void)
     }
     else
     {
-      /* Prima PWM_A a zero subito (CCR con preload: si forza l'aggiornamento), poi PHASE_A */
+      /* PWM normale o canale fermo. Da fermare: prima PWM_A a zero subito (CCR con
+         preload: si forza l'aggiornamento), poi PHASE_A */
       __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, y->ccr_a);
-      TIM1->EGR = TIM_EGR_UG;
-      g0_phase_a_stop();
+      if (y->ccr_a == 0U)
+      {
+        TIM1->EGR = TIM_EGR_UG;
+      }
+      if ((TIM17->CR1 & TIM_CR1_CEN) != 0U)
+      {
+        g0_phase_a_stop();
+      }
+      HAL_GPIO_WritePin(MOT_R_PH_GPIO_Port, MOT_R_PH_Pin, y->ph_a ? GPIO_PIN_SET : GPIO_PIN_RESET);
     }
   }
   taskEXIT_CRITICAL();

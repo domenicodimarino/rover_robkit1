@@ -40,12 +40,13 @@ static bool vel_uguale(float a, float b)
  */
 static uint32_t prova_nan(void)
 {
-    static const float duty[2][2] = { { NAN, 0.5F }, { 0.5F, NAN } };
+    static const float duty[2][2] = { { NAN, 0.3F }, { 0.3F, NAN } };
     uint32_t failures = 0U;
 
     for (uint32_t c = 0U; c < 2U; c++) {
         g0_motor_driver_initialize();
         g0_motor_driver_U.enable = true;
+        g0_motor_driver_U.a_modulato = true;
         g0_motor_driver_U.duty_r = duty[c][0];
         g0_motor_driver_U.duty_l = duty[c][1];
         /* Spento -> Avvio -> Attivo, con il contatore dei comandi che cambia */
@@ -55,8 +56,8 @@ static uint32_t prova_nan(void)
         }
         const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
         const bool ok = (c == 0U)
-            ? ((y->ccr_a == 0U) && (!y->mod_a) && (y->ccr_b == 24980U))
-            : ((y->ccr_b == 0U) && (y->mod_a) && (y->ccr_ph_a == 4800U));
+            ? ((y->ccr_a == 0U) && (!y->mod_a) && (y->ccr_b == 14988U))
+            : ((y->ccr_b == 0U) && (y->mod_a) && (y->ccr_ph_a == 4160U));
         if (!ok) {
             failures++;
             (void)printf("[FAIL] duty NaN sulla ruota %s\n", (c == 0U) ? "destra" : "sinistra");
@@ -67,8 +68,55 @@ static uint32_t prova_nan(void)
 }
 
 /**
+ * @brief Limite del canale A modulato: da ferma un duty di 0,9 diventa 0,4
+ *        (CCR di PHASE_A 4480); con la ruota a 1100 conteggi/s (duty 0,70
+ *        equivalente) lo stesso 0,9 passa intero (6080); con il canale A
+ *        non modulato il limite non c'è (PWM 0,9 di 49960).
+ * @return Numero di casi falliti.
+ */
+static uint32_t prova_limite_a(void)
+{
+    static const struct {
+        bool modulato;
+        uint16_t passo_enc;
+        uint16_t ccr_a;
+        uint16_t ccr_ph_a;
+    } casi[3] = {
+        { true, 0U, 49957U, 4480U },
+        { true, 11U, 49957U, 6080U },
+        { false, 0U, 44964U, 0U },
+    };
+    uint32_t failures = 0U;
+
+    for (uint32_t c = 0U; c < 3U; c++) {
+        uint16_t enc = 1000U;
+        g0_motor_driver_initialize();
+        g0_motor_driver_U.enable = true;
+        g0_motor_driver_U.a_modulato = casi[c].modulato;
+        g0_motor_driver_U.duty_r = 0.9F;
+        g0_motor_driver_U.duty_l = 0.0F;
+        /* In avanti i contatori scendono; 12 periodi riempiono la finestra della velocità */
+        for (uint16_t k = 1U; k <= 12U; k++) {
+            enc = (uint16_t)(enc - casi[c].passo_enc);
+            g0_motor_driver_U.enc_r = enc;
+            g0_motor_driver_U.cmd_seq = k;
+            g0_motor_driver_step();
+        }
+        const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
+        if ((y->ccr_a != casi[c].ccr_a) || (y->ccr_ph_a != casi[c].ccr_ph_a)) {
+            failures++;
+            (void)printf("[FAIL] limite canale A, caso %u: ccr_a %u ccr_ph_a %u\n",
+                         (unsigned int)c, (unsigned int)y->ccr_a, (unsigned int)y->ccr_ph_a);
+        }
+    }
+    (void)printf("[SIL] g0_motor_driver limite canale A : %u/3 PASS\n",
+                 (unsigned int)(3U - failures));
+    return failures;
+}
+
+/**
  * @brief Esegue la sequenza di riferimento e confronta tutte le uscite,
- *        poi la prova con duty NaN.
+ *        poi le prove con duty NaN e del limite del canale A.
  * @return 0 se tutti i campioni coincidono, 1 altrimenti.
  */
 int main(void)
@@ -87,25 +135,27 @@ int main(void)
         g0_motor_driver_U.enc_r = v->enc_r;
         g0_motor_driver_U.enc_l = v->enc_l;
         g0_motor_driver_U.cmd_seq = v->cmd_seq;
+        g0_motor_driver_U.a_modulato = v->a_modulato;
         g0_motor_driver_step();
 
         const bool ok = (y->stby == v->stby) && (y->ref == v->ref) &&
                         (y->ccr_a == v->ccr_a) && (y->ccr_ph_a == v->ccr_ph_a) &&
-                        (y->mod_a == v->mod_a) && (y->ccr_b == v->ccr_b) &&
+                        (y->mod_a == v->mod_a) && (y->ph_a == v->ph_a) &&
+                        (y->ccr_b == v->ccr_b) &&
                         (y->ph_b == v->ph_b) && (y->ticks_r == v->ticks_r) &&
                         (y->ticks_l == v->ticks_l) && vel_uguale(y->vel_r, v->vel_r) &&
                         vel_uguale(y->vel_l, v->vel_l);
         if (!ok) {
             failures++;
-            (void)printf("[FAIL] passo %u: C = (%u %u %u %u %u %u %u %d %d %g %g), "
-                         "Simulink = (%u %u %u %u %u %u %u %d %d %g %g)\n",
+            (void)printf("[FAIL] passo %u: C = (%u %u %u %u %u %u %u %u %d %d %g %g), "
+                         "Simulink = (%u %u %u %u %u %u %u %u %d %d %g %g)\n",
                          (unsigned int)k,
                          (unsigned int)y->stby, (unsigned int)y->ref, (unsigned int)y->ccr_a,
-                         (unsigned int)y->ccr_ph_a, (unsigned int)y->mod_a,
+                         (unsigned int)y->ccr_ph_a, (unsigned int)y->mod_a, (unsigned int)y->ph_a,
                          (unsigned int)y->ccr_b, (unsigned int)y->ph_b,
                          (int)y->ticks_r, (int)y->ticks_l, (double)y->vel_r, (double)y->vel_l,
                          (unsigned int)v->stby, (unsigned int)v->ref, (unsigned int)v->ccr_a,
-                         (unsigned int)v->ccr_ph_a, (unsigned int)v->mod_a,
+                         (unsigned int)v->ccr_ph_a, (unsigned int)v->mod_a, (unsigned int)v->ph_a,
                          (unsigned int)v->ccr_b, (unsigned int)v->ph_b,
                          (int)v->ticks_r, (int)v->ticks_l, (double)v->vel_r, (double)v->vel_l);
         }
@@ -115,6 +165,7 @@ int main(void)
                  (unsigned int)(SIL_MOTOR_LEN - failures), (unsigned int)SIL_MOTOR_LEN);
 
     failures += prova_nan();
+    failures += prova_limite_a();
 
     return (failures == 0U) ? 0 : 1;
 }

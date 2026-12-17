@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 16:04:01 2026
+ * C/C++ source code generated on : Thu Dec 17 14:56:20 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -57,6 +57,7 @@ typedef struct {
   uint16_t enc_r;                      /* '<Root>/enc_r' */
   uint16_t enc_l;                      /* '<Root>/enc_l' */
   uint16_t cmd_seq;                    /* '<Root>/cmd_seq' */
+  bool a_modulato;                     /* '<Root>/a_modulato' */
 } ExtU_g0_motor_driver_T;
 
 /* External outputs (root outports fed by signals with default storage) */
@@ -66,6 +67,7 @@ typedef struct {
   uint16_t ccr_a;                      /* '<Root>/ccr_a' */
   uint16_t ccr_ph_a;                   /* '<Root>/ccr_ph_a' */
   bool mod_a;                          /* '<Root>/mod_a' */
+  bool ph_a;                           /* '<Root>/ph_a' */
   uint16_t ccr_b;                      /* '<Root>/ccr_b' */
   bool ph_b;                           /* '<Root>/ph_b' */
   int16_t ticks_r;                     /* '<Root>/ticks_r' */
