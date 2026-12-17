@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Wed Dec 16 21:22:27 2026
+ * C/C++ source code generated on : Thu Dec 17 14:29:32 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -55,6 +55,7 @@ typedef struct {
   int8_t avoid_dir;                    /* '<Root>/g4_motion_controller' */
   int8_t mov_steer_dir;                /* '<Root>/g4_motion_controller' */
   uint8_t drv_mode;                    /* '<Root>/g4_motion_controller' */
+  uint8_t joy_ever_seen;               /* '<Root>/g4_motion_controller' */
   uint8_t prev_click_auto;             /* '<Root>/g4_motion_controller' */
   uint8_t prev_click_180;              /* '<Root>/g4_motion_controller' */
   uint8_t sudden_pending;              /* '<Root>/g4_motion_controller' */

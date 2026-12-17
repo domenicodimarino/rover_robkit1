@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Wed Dec 16 21:22:27 2026
+ * C/C++ source code generated on : Thu Dec 17 14:29:32 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -52,7 +52,7 @@ void g4_supervisor_step(void)
   uint32_t qY;
   uint8_t click_180;
   uint8_t click_auto;
-  uint8_t minor_fault;
+  uint8_t non_grave_cnt;
   uint8_t rev_combo;
   uint8_t sf_cnt;
   bool front_ok;
@@ -238,6 +238,23 @@ void g4_supervisor_step(void)
     }
   }
 
+  non_grave_cnt = sf_cnt;
+  if (g4_supervisor_DW.batt_low_latch != 0) {
+    non_grave_cnt = (uint8_t)(sf_cnt + 1);
+  }
+
+  if (g4_supervisor_DW.temp_high_latch != 0) {
+    non_grave_cnt++;
+  }
+
+  if (g4_supervisor_DW.h7_iso_latch != 0) {
+    non_grave_cnt++;
+  }
+
+  if (click_180 != 0) {
+    non_grave_cnt++;
+  }
+
   rev_combo = 0U;
   g4_supervisor_Y.fault_code = 0U;
   if (g4_supervisor_U.estop_hw != 0) {
@@ -262,7 +279,7 @@ void g4_supervisor_step(void)
               (g4_supervisor_DW.h7_iso_latch != 0))) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 6U;
-  } else if (sf_cnt >= 3) {
+  } else if (non_grave_cnt >= 3) {
     rev_combo = 1U;
     g4_supervisor_Y.fault_code = 7U;
   }
@@ -276,11 +293,11 @@ void g4_supervisor_step(void)
     g4_supervisor_Y.fault_code = g4_supervisor_DW.grave_code_latch;
   }
 
-  minor_fault = 0U;
+  non_grave_cnt = 0U;
   g4_supervisor_Y.degraded_level = 0U;
   if (rev_combo == 0) {
     if ((sf_cnt >= 2) || ((g4_supervisor_U.sensor_fault_mask & 96U) != 0U)) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 2U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 10U;
@@ -288,7 +305,7 @@ void g4_supervisor_step(void)
 
       g4_supervisor_DW.deg_clear_cnt = 0U;
     } else if (g4_supervisor_DW.h7_iso_latch != 0) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 1U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 9U;
@@ -296,7 +313,7 @@ void g4_supervisor_step(void)
 
       g4_supervisor_DW.deg_clear_cnt = 0U;
     } else if (sf_cnt == 1) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 1U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 10U;
@@ -304,7 +321,7 @@ void g4_supervisor_step(void)
 
       g4_supervisor_DW.deg_clear_cnt = 0U;
     } else if (g4_supervisor_DW.batt_low_latch != 0) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 1U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 11U;
@@ -312,7 +329,7 @@ void g4_supervisor_step(void)
 
       g4_supervisor_DW.deg_clear_cnt = 0U;
     } else if (g4_supervisor_DW.temp_high_latch != 0) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 1U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 12U;
@@ -320,7 +337,7 @@ void g4_supervisor_step(void)
 
       g4_supervisor_DW.deg_clear_cnt = 0U;
     } else if (click_180 != 0) {
-      minor_fault = 1U;
+      non_grave_cnt = 1U;
       g4_supervisor_Y.degraded_level = 1U;
       if (g4_supervisor_Y.fault_code == 0) {
         g4_supervisor_Y.fault_code = 13U;
@@ -368,13 +385,14 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level >= 2)) {
+      } else if ((non_grave_cnt != 0) && (g4_supervisor_Y.degraded_level >= 2))
+      {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L2;
 
         /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 3U;
       } else if ((sf_cnt != 0) && (g4_supervisor_DW.h7_iso_latch == 0) &&
-                 (minor_fault == 0)) {
+                 (non_grave_cnt == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
 
@@ -400,13 +418,13 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level < 2)) {
+      } else if ((non_grave_cnt != 0) && (g4_supervisor_Y.degraded_level < 2)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
 
         /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 2U;
       } else if ((sf_cnt != 0) && (g4_supervisor_DW.h7_iso_latch == 0) &&
-                 (minor_fault == 0)) {
+                 (non_grave_cnt == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
 
@@ -442,7 +460,7 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((click_auto != 0) && (minor_fault == 0)) {
+      } else if ((click_auto != 0) && (non_grave_cnt == 0)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_OPERATIONAL;
         g4_supervisor_Y.fsm_state = 1U;
 
@@ -455,7 +473,7 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 3U;
-      } else if ((click_180 != 0) || ((click_auto != 0) && (minor_fault != 0)))
+      } else if ((click_180 != 0) || ((click_auto != 0) && (non_grave_cnt != 0)))
       {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
         g4_supervisor_Y.fsm_state = 2U;
@@ -483,13 +501,14 @@ void g4_supervisor_step(void)
 
         /* Outport: '<Root>/estop_req' */
         g4_supervisor_Y.estop_req = 1U;
-      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level >= 2)) {
+      } else if ((non_grave_cnt != 0) && (g4_supervisor_Y.degraded_level >= 2))
+      {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L2;
         g4_supervisor_Y.fsm_state = 2U;
 
         /* Outport: '<Root>/op_mode' */
         g4_supervisor_Y.op_mode = 3U;
-      } else if ((minor_fault != 0) && (g4_supervisor_Y.degraded_level < 2)) {
+      } else if ((non_grave_cnt != 0) && (g4_supervisor_Y.degraded_level < 2)) {
         g4_supervisor_DW.is_c3_g4_supervisor = g4_supervisor_IN_DEGRADED_L1;
         g4_supervisor_Y.fsm_state = 2U;
 
@@ -535,10 +554,13 @@ void g4_supervisor_step(void)
   click_auto = (uint8_t)((g4_supervisor_U.joy_buttons & 8U) != 0U);
   click_180 = (uint8_t)((g4_supervisor_U.joy_buttons & 4U) != 0U);
   rev_combo = (uint8_t)((g4_supervisor_U.joy_buttons & 16U) != 0U);
-  if (g4_supervisor_U.joy_health != 1) {
+  if (g4_supervisor_U.joy_health == 1) {
+    g4_supervisor_DW.joy_ever_seen = 1U;
+    if ((click_auto == 1) && (g4_supervisor_DW.prev_click_auto == 0)) {
+      g4_supervisor_DW.drv_mode = (uint8_t)(g4_supervisor_DW.drv_mode == 0);
+    }
+  } else if (g4_supervisor_DW.joy_ever_seen != 0) {
     g4_supervisor_DW.drv_mode = 1U;
-  } else if ((click_auto == 1) && (g4_supervisor_DW.prev_click_auto == 0)) {
-    g4_supervisor_DW.drv_mode = (uint8_t)(g4_supervisor_DW.drv_mode == 0);
   }
 
   g4_supervisor_DW.prev_click_auto = click_auto;

@@ -157,18 +157,20 @@ function results = run_g4_supervisor_simulations()
     fprintf('[PASS] Scenario 5: Rotazione 180 deg (80 cicli a 2000 mrad/s) + REV_COMBO (-100 mm/s)\n');
 
     % -------------------------------------------------------------------------
-    % SCENARIO 6: MANUAL<->AUTONOMOUS (CLICK_AUTO + joypad perso) + ToF/Cliff/Pitch
+    % SCENARIO 6: Boot senza joypad (resta MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch
     % -------------------------------------------------------------------------
     N6 = 160; % 3.2 s
     in6 = make_default_inputs(N6, ts);
+    in6.joy_health(1:10)   = uint8(0); % all'avvio joypad non ancora connesso -> DEVE restare MANUAL (v=0)!
     in6.h7_cmd_v_mms(1:14) = int16(0);
+    % k=11..64: joy_health = 1 (joypad connesso -> joy_ever_seen = 1)
     % k=15..18: CLICK_AUTO (bit3=8) -> AUTONOMOUS (180 mm/s)
     in6.joy_buttons(15:18)  = uint8(8);
     in6.h7_cmd_v_mms(15:44) = int16(180);
     % k=45..48: secondo CLICK_AUTO -> torna MANUAL (joy_y=0 -> v=0)
     in6.joy_buttons(45:48)  = uint8(8);
     in6.h7_cmd_v_mms(45:64) = int16(0);
-    % k=65..89: joy_health = 0 (DISCONNECTED) -> forza AUTONOMOUS (NO E-Stop!)
+    % k=65..89: joy_health = 0 (DISCONNECTED dopo connessione) -> forza AUTONOMOUS (NO E-Stop!)
     in6.joy_health(65:89)   = uint8(0);
     in6.h7_cmd_v_mms(65:89) = int16(180);
     % k=90..105: ToF <= 150 mm (120 mm) -> EMERGENCY
@@ -185,13 +187,14 @@ function results = run_g4_supervisor_simulations()
     in6.h7_cmd_v_mms(156:160) = int16(180);
     out6 = run_one_sim(model_name, in6, ts);
 
+    assert(out6.drive_mode(8) == 0 && out6.v_cmd_mms(8) == 0, 'S6: all''avvio senza joypad deve restare MANUAL (v=0)');
     assert(out6.drive_mode(30) == 1 && out6.v_cmd_mms(30) == 180, 'S6: AUTONOMOUS via CLICK_AUTO');
     assert(out6.drive_mode(55) == 0 && out6.v_cmd_mms(55) == 0, 'S6: ritorno MANUAL via CLICK_AUTO');
-    assert(out6.drive_mode(75) == 1 && out6.estop_req(75) == 0, 'S6: joypad perso -> AUTONOMOUS senza E-Stop');
+    assert(out6.drive_mode(75) == 1 && out6.estop_req(75) == 0, 'S6: joypad perso dopo connessione -> AUTONOMOUS senza E-Stop');
     assert(out6.brake_mode(98) == 2 && out6.v_cmd_mms(98) == 0, 'S6: ToF <= 150 mm -> EMERGENCY');
     assert(out6.brake_mode(122) == 2 && out6.v_cmd_mms(122) == 0, 'S6: Cliff -> EMERGENCY');
     assert(out6.brake_mode(148) == 2 && out6.v_cmd_mms(148) == 0, 'S6: Pitch > 20 deg -> EMERGENCY');
-    fprintf('[PASS] Scenario 6: MANUAL<->AUTONOMOUS + perdita joypad (no E-Stop) + ToF/Cliff/Pitch\n');
+    fprintf('[PASS] Scenario 6: Boot senza joypad (MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 7: DEGRADED_L1 (H7 isolata permanente) + DEGRADED_L2 (encoder + recupero)
@@ -339,7 +342,19 @@ function results = run_g4_supervisor_simulations()
     assert(out8h.h7_disagree_cnt(17) == 3 && out8h.fsm_state(25) == 1 && out8h.h7_isolated(25) == 0 && out8h.estop_req(25) == 0, ...
         'S8h: disaccordo durante emergenza ToF solo diagnostico (NO FAULT_STOP, NO isolamento)');
 
-    fprintf('[PASS] Scenario 8: FAULT_STOP + isteresi batt + rover cieco + consenso in frenata ostacolo/ToF\n');
+    % 8i: 3 guasti non gravi eterogenei (1 sensore + H7 isolata + batteria bassa) -> FAULT_STOP (fault_code=7)
+    N8i = 150; % 3.0 s
+    in8i = make_default_inputs(N8i, ts);
+    in8i.sensor_fault_mask(10:end) = uint16(2);  % 1 sensore guasto (sonar SX bit1)
+    in8i.h7_alive(10:20)           = uint8(0);   % + H7 isolata al ciclo 14 -> 2 guasti non gravi (DEGRADED)
+    in8i.batt_pct(30:end)          = uint8(24);  % + batteria <= 25% per 2 s (k=30..129) -> 3o guasto non grave!
+    out8i = run_one_sim(model_name, in8i, ts);
+    assert(out8i.fsm_state(128) == 2 && out8i.estop_req(128) == 0, ...
+        'S8i: con 2 guasti non gravi (sonar SX + H7 isolata) resta DEGRADED');
+    assert(out8i.fsm_state(129) == 3 && out8i.estop_req(129) == 1 && out8i.fault_code(129) == 7, ...
+        'S8i: 3 guasti non gravi eterogenei (sonar + H7 + batt bassa) -> FAULT_STOP (fault_code=7)');
+
+    fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti non gravi eterogenei + consenso diagnostico\n');
 
     % =========================================================================
     % Esportazione 3 figure PNG ad alta risoluzione
