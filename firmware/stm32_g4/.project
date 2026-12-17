@@ -29,4 +29,21 @@
 		<nature>org.eclipse.cdt.managedbuilder.core.managedBuildNature</nature>
 		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
 	</natures>
+	<linkedResources>
+		<link>
+			<name>Common</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>Common/rover_msg.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/common/src/rover_msg.c</locationURI>
+		</link>
+		<link>
+			<name>Common/rover.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/common/cantools/rover.c</locationURI>
+		</link>
+	</linkedResources>
 </projectDescription>
