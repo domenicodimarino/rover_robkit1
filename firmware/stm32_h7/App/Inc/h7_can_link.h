@@ -66,7 +66,13 @@ extern "C" {
 #define H7_TOF_FLAG_CLIFF               ((uint8_t)(1U << 3U)) /**< Vuoto o scalino. */
 #define H7_TOF_FLAG_OBS_FRONT           ((uint8_t)(1U << 4U)) /**< Ostacolo vicino davanti. */
 
-/** @brief Modo del rover, con gli stessi valori dell'enum H7Mode del modello. */
+/**
+ * @brief Modo del rover, con gli stessi valori dell'enum H7Mode del modello.
+ *
+ * Va nel campo fsm_state di CMD_H7, numerato come fsm_state della G4.
+ * op_mode (rover_op_mode_t, STOP = 4) si ricava da questo modo e da
+ * speed_level (specifiche sez. 4.10).
+ */
 typedef enum {
     H7_CAN_MODE_INIT        = 0,
     H7_CAN_MODE_OPERATIONAL = 1,
