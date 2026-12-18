@@ -376,7 +376,9 @@ Il modello di H7 rappresenta **solo lo stato interno della H7**: usa solo inform
  INIT, OPERATIONAL o DEGRADED ──[guasto grave]──► FAULT_STOP   (definitivo)
 ```
 - Ingressi: `grave_fault`, `minor_fault`, `init_done`. Uscita: `h7_mode` (INIT, OPERATIONAL, DEGRADED, FAULT_STOP).
-- `h7_mode` usa gli stessi numeri di `op_mode` (`rover_op_mode_t` in `rover_params.h`, `rover.dbc`): INIT = 0, OPERATIONAL = 1 (NORMAL), DEGRADED = 2, FAULT_STOP = 4 (STOP). Il 3 (DEGRADED_L2) non c'è nel modello: sul CAN DEGRADED diventa DEGRADED_L1 o DEGRADED_L2 in base a `speed_level`.
+- **Numeri del modo sul CAN.** I messaggi di comando di H7 e G4 hanno due campi:
+  - `fsm_state` = stato del supervisore, uguale su H7 e G4: INIT = 0, OPERATIONAL = 1, DEGRADED = 2, FAULT_STOP = 3. È il valore di `h7_mode` (enum `H7Mode`); la G4 lo confronta con il suo stato;
+  - `op_mode` = modalità con il livello di velocità (`rover_op_mode_t` in `rover_params.h`, `rover.dbc`): INIT = 0, NORMAL = 1, DEGRADED_L1 = 2, DEGRADED_L2 = 3, STOP = 4. La H7 lo ricava da `h7_mode` e `speed_level` (DEGRADED → L1 o L2, FAULT_STOP → STOP).
 - Il guasto grave ha sempre la precedenza, anche durante l'avvio.
 - **INIT (avvio):** si aspetta il primo messaggio valido di G4 e dell'ESP32 e la fine dell'autotest dei sensori della H7 (`selftest_done`), al massimo **2 s**. Una board che non risponde entro 2 s è dichiarata persa (G4 → degradata, ESP32 → stop). Se l'autotest non finisce entro 2 s si esce lo stesso ma in **DEGRADED** (non si può dire che tutto funzioni); se l'autotest finisce più tardi si torna in OPERATIONAL con la solita conferma di 1 s. In INIT il rover sta fermo.
 - **In prova:** si torna da DEGRADED a OPERATIONAL quando **nessuna causa di degrado è presente da almeno 1 s**: così un sensore a intermittenza non fa rimbalzare il rover. Se la prova non convince si torna alla degradata definitiva.
