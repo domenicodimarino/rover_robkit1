@@ -84,7 +84,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (670 campioni su 6 episodi)
+    % 2. Generazione vettori SIL multi-episodio (695 campioni su 7 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -95,9 +95,10 @@ function run_g4_supervisor_codegen()
     [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
     [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % Multi-sonar=1 fault + 3 guasti non gravi (IMU+H7+batt) -> FAULT_STOP
     [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
+    [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6}, {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7}, {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -318,6 +319,19 @@ function [inp, out] = build_sil_episode_6(model_name, ts)
     inp.sensor_fault_mask(5:20) = uint16(10);
     inp.sonar_valid_mask(5:20)  = uint8(5);
     inp.tof_flags(5:20)         = uint8(32);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_7(model_name, ts)
+    N = 25;
+    inp = base_inp(N, ts);
+    % AUTO DEGRADED: sonar SX sano (>1000 mm), sonar DX guasto con ToF OBS_RIGHT=0 -> DEVE scegliere SX (+1200 mrad/s)
+    inp.joy_buttons(3:4)        = uint8(8);
+    inp.sensor_fault_mask(5:25) = uint16(4);
+    inp.sonar_valid_mask(5:25)  = uint8(3);
+    inp.sonar_front_mm(8:18)    = uint16(900);
+    inp.sonar_left_mm(8:18)     = uint16(2000);
+    inp.tof_flags(8:18)         = uint8(1);
     out = sim_episode(model_name, inp);
 end
 

@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 15:27:30 2026
+ * C/C++ source code generated on : Fri Dec 18 16:12:00 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -711,17 +711,18 @@ void g4_supervisor_step(void)
             } else {
               guard1 = false;
               if (g4_supervisor_DW.avoid_dir == 0) {
-                is_stopped = ((right_ok && (g4_supervisor_U.sonar_right_mm >
-                  1000)) || ((!right_ok) && tof_ok &&
-                             ((g4_supervisor_U.tof_flags & 4U) == 0U)));
+                is_stopped = !right_ok;
+                deg_obs_front = ((right_ok && (g4_supervisor_U.sonar_right_mm >
+                  1000)) || (is_stopped && tof_ok && ((g4_supervisor_U.tof_flags
+                  & 4U) == 0U)));
                 if (((left_ok && (g4_supervisor_U.sonar_left_mm > 1000)) ||
                      ((!left_ok) && tof_ok && ((g4_supervisor_U.tof_flags & 2U) ==
-                       0U))) && ((!is_stopped) || (left_ok && right_ok &&
-                      (g4_supervisor_U.sonar_left_mm >
-                       g4_supervisor_U.sonar_right_mm)))) {
+                       0U))) && ((!deg_obs_front) || ((left_ok && is_stopped) ||
+                      (left_ok && right_ok && (g4_supervisor_U.sonar_left_mm >
+                        g4_supervisor_U.sonar_right_mm))))) {
                   g4_supervisor_DW.avoid_dir = 1;
                   guard1 = true;
-                } else if (is_stopped) {
+                } else if (deg_obs_front) {
                   g4_supervisor_DW.avoid_dir = -1;
                   guard1 = true;
                 } else {

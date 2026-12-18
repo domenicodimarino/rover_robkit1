@@ -313,6 +313,22 @@ function results = run_g4_supervisor_simulations()
     assert(out7f.fsm_state(25) == 2 && out7f.degraded_level(25) == 1 && out7f.v_cmd_mms(25) == 120, ...
         'S7f: 2 sonar guasti con ToF buono contano come 1 guasto -> DEGRADED_L1 (120 mm/s)');
 
+    % Sub-run 7g: AUTONOMOUS DEGRADED con sonar SX sano (>1000 mm) e sonar DX guasto (ToF OBS_RIGHT=0):
+    %             DEVE preferire SX (+1200 mrad/s, sonar sano) rispetto al fallback ToF su DX!
+    N7g = 45;
+    in7g = make_default_inputs(N7g, ts);
+    in7g.joy_buttons(3:4)        = uint8(8);  % CLICK_AUTO -> AUTONOMOUS
+    in7g.sensor_fault_mask(5:40) = uint16(4); % sonar DX guasto (ToF buono -> DEGRADED_L1)
+    in7g.sonar_valid_mask(5:40)  = uint8(3);  % F + L sani, R guasto
+    in7g.sonar_front_mm(10:30)   = uint16(900);  % ostacolo <= 1000 mm da fermo
+    in7g.sonar_left_mm(10:30)    = uint16(2000); % SX sano libero > 1000 mm
+    in7g.tof_flags(10:30)        = uint8(1);     % ToF valido con OBS_LEFT=0, OBS_RIGHT=0
+    out7g = run_one_sim(model_name, in7g, ts);
+    assert(out7g.fsm_state(18) == 2 && out7g.drive_mode(18) == 1 && out7g.w_cmd_mrads(18) == 1200, ...
+        'S7g: sonar SX sano ha priorita sul fallback ToF del sonar DX guasto (+1200 mrad/s)');
+    assert(out7g.v_cmd_mms(36) == 120 && out7g.w_cmd_mrads(36) == 0, ...
+        'S7g: riparte a 120 mm/s a fronte libero');
+
     fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso, multi-sonar=1 fault) + DEGRADED_L2 + AUTO DEGRADED rotazione\n');
 
     % -------------------------------------------------------------------------
