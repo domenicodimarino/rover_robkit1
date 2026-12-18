@@ -22,8 +22,8 @@
   - **Cliff (vuoto/scalino > 250 mm, anche con `< 4` celle valide totali):** richiede almeno `4` celle su `8` della fascia pavimento (righe `6..7`, colonne `2..5`) con distanza `> 250 mm` (`ROVER_TOF_CLIFF_MM`) oppure prive di ritorno valido (`!valid_bit` o `65535`). Anche su un bordo tavolo con spazio aperto davanti (`< 4` celle valide totali sull'intera matrice e nessun ritorno valido sul pavimento), il modulo segnala immediatamente `CLIFF` (`bit 3`) + `EMERGENCY_STOP` gia dal primo frame.
   - **Diagnosi guasto ToF (Specifiche Sez. 4.6) e gestione frame transitori:**
     - Frame considerato invalido se il totale delle celle valide su `64` scende sotto `4`.
-    - **Primi 2 frame invalidi consecutivi (`consec_invalid = 1, 2`):** se esiste gia un'uscita valida precedente, il modulo ripete l'ultima uscita valida mantenendo `bit 0 (VALID) = 1` (evitando falsi `FAULT_STOP` codice 6 su G4 in caso di glitch singolo con sonar frontale guasto), ma sovrascrive con `CLIFF` (`0x09`) + `EMERGENCY_STOP` se la fascia pavimento e rimasta priva di ritorno valido (`cliff_val_cnt == 0` o `cliff_max1 > 250 mm`).
-    - **Dal 3o frame invalido consecutivo** (`fault_consec_frames = 3`) oppure dopo `15` frame bit-identici consecutivi (~`1 s @ 15 Hz`, `stuck_max_frames = 15`, sensore bloccato): alza `TOF_FLAG_SENSOR_FAULT` (`0x20`, `bit 0 = 0`, `bit 5 = 1`) e **non forza** `EMERGENCY_STOP` (`tof_action = CLEAR`, `tof_brake_mode = NONE`), demandando al supervisore H7 la transizione a `DEGRADED_L2` (o `FAULT_STOP` in combinazione con altri guasti).
+    - **Primi 2 frame invalidi consecutivi (`consec_invalid = 1, 2`):** se esiste gia un'uscita valida precedente, il modulo ripete l'ultima uscita valida mantenendo `bit 0 (VALID) = 1` (evitando falsi `FAULT_STOP` codice 6 su G4 in caso di glitch singolo con sonar frontale guasto), e applica la **stessa condizione** `cliff_det = (cliff_votes >= 4)` dei frame validi alzando subito `0x09 (VALID|CLIFF)` + `EMERGENCY_STOP` se la fascia pavimento e senza ritorno.
+    - **Dal 3o frame invalido consecutivo** (`fault_consec_frames = 3`): se la fascia pavimento e priva di ritorno (`cliff_det` vero, es. bordo tavolo continuo con `< 4` celle valide), emette **`0x28` (`FAULT|CLIFF`) + `EMERGENCY_STOP`** mantenendo fermo il rover finche il ToF non torna a vedere; se il guasto e dovuto a **valori bloccati** (`stuck_max_frames = 15` frame bit-identici consecutivi, ~`1 s @ 15 Hz`), emette **`0x20` (`FAULT`, `bit 0 = 0`, `bit 5 = 1`)** con `tof_action = CLEAR`, `tof_brake_mode = NONE` demandando `DEGRADED_L2` a H7.
     - **Recovery:** dopo un guasto confermato (`0x20`), e sufficiente **1 frame valido** (`total_valid >= 4` e diverso dal frame precedente se era bloccato) per azzerare i contatori di guasto e tornare immediatamente a `bit 0 (VALID) = 1` (`0x01`).
 - **Ingressi (`log_format.md` Sez. 3.2):**
   - `z_mm[64]` (`uint16_t[64]`): distanze in `mm` (`65535` = non valida).
@@ -55,8 +55,8 @@ Le 6 sequenze sintetiche in `models/matlab_stateflow/tof_zones/sample_logs/` ris
 | `tof_seq2_front_obstacle_15cm.csv` | 40 | Avvicinamento frontale `900 -> 110 mm`, Left libera (`1600 mm`), Right occupata (`320 mm`) | Trigger a frame `33` (`d_front = 133 mm <= 150 mm`), `flags = 0x11`, `action = TURN_LEFT (1)`, `brake = EMERGENCY (2)` | PASS |
 | `tof_seq3_lateral_and_blocked.csv` | 45 | Solo Left (`<=150 mm`) -> Front+Left bloccati (Right libera) -> tutti e 3 bloccati | Frame 1..15: `CLEAR` + `VALID\|OBS_LEFT`; 16..30: `TURN_RIGHT (2)`; 31..45: `EMERGENCY_STOP (3)` | PASS |
 | `tof_seq4_cliff_step_25cm.csv` | 35 | Pavimento piano (`170 mm`) -> scalino (`480 mm`) -> vuoto profondo (`65535`, `valid=0`) | Pre: `flags = 0x01`; scalino e vuoto: `flags = 0x09 (VALID\|CLIFF)`, `action = EMERGENCY_STOP (3)`, `brake = EMERGENCY (2)` | PASS |
-| `tof_seq5_sensor_fault_recovery.csv` | 60 | 2 frame sparsi con 3 celle pavimento (`< 4`) -> 9 frame vuoti (`valid_mask=0`) -> recovery -> 20 frame identici (`stuck >= 15`) -> recovery | Sparsi: hold `0x01 (CLEAR)`; vuoti 1..2: `0x09 (VALID\|CLIFF)` + `EMERGENCY_STOP`; vuoti 3..9 e stuck: `0x20 (FAULT)` + `CLEAR`/`NONE` (decide H7); recovery in 1 frame: `0x01` | PASS |
-| `tof_seq6_low_contact_and_empty_side.csv` | 45 | 1 pixel basso ignorato -> ostacolo basso `100 mm` su righe `6..7` -> contatto `5 mm` (`< 10 mm`) -> Left con `0` celle valide -> parita Left==Right (`1200 mm`) -> bordo tavolo `< 4` celle valide | Basso: `front = 102 mm` + `TURN_LEFT`; contatto: `front = 6 mm` + `TURN_LEFT`; Left vuoto: `EMERGENCY_STOP (3)`; parita: `TURN_RIGHT (2)`; cliff `< 4` celle: `0x09 (VALID\|CLIFF)` + `EMERGENCY_STOP (3)` | PASS |
+| `tof_seq5_sensor_fault_recovery.csv` | 60 | 2 frame vuoti isolati (`valid_mask=0`) -> 9 frame vuoti consecutivi -> recovery -> 20 frame identici (`stuck >= 15`) -> recovery | Vuoti 1..2: `0x09 (VALID\|CLIFF)` + `EMERGENCY_STOP` (bit 0 tenuto); vuoti 3..9: `0x28 (FAULT\|CLIFF)` + `EMERGENCY_STOP`; stuck: `0x20 (FAULT)` + `CLEAR`/`NONE` (decide H7); recovery in 1 frame: `0x01` | PASS |
+| `tof_seq6_low_contact_and_empty_side.csv` | 50 | 1 pixel basso ignorato -> ostacolo basso `100 mm` su righe `6..7` -> contatto `5 mm` (`< 10 mm`) -> Left con `0` celle valide -> parita Left==Right (`1200 mm`) -> bordo tavolo 6 frame `< 4` celle valide -> recovery | Basso: `front = 102 mm` + `TURN_LEFT`; contatto: `front = 6 mm` + `TURN_LEFT`; Left vuoto: `EMERGENCY_STOP (3)`; parita: `TURN_RIGHT (2)`; bordo 6 frame: f1..2 `0x09`, f3..6 `0x28` (sempre `EMERGENCY_STOP`), recovery `0x01` | PASS |
 
 Grafici salvati in `models/matlab_stateflow/tof_zones/figures/`:
 - `diagram_rover_tof_zones.png`
@@ -68,12 +68,12 @@ Grafici salvati in `models/matlab_stateflow/tof_zones/figures/`:
 
 ## 3. Verifica Software-in-the-Loop (SIL), MISRA-C e Cross-Compilazione STM32H7
 
-### 3.1 Test SIL (255 frame, 1785 controlli esatti su 7 uscite)
+### 3.1 Test SIL (260 frame, 1820 controlli esatti su 7 uscite)
 
 Comando: `make -C tests/unit/sil_tof_zones clean test misra`
 
 ```text
-[SIL] rover_tof_zones : 255/255 PASS (bit-exact su 7 uscite)
+[SIL] rover_tof_zones : 260/260 PASS (bit-exact su 7 uscite)
 [SIL] ESITO GLOBALE: PASS (codice C rientrante equivalente a Simulink)
 ```
 
@@ -88,7 +88,7 @@ Comando: `arm-none-eabi-gcc -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mth
 
 - **Compilazione:** **0 warning, 0 errori**.
 - **Footprint oggetto (`arm-none-eabi-size`):**
-  - `.text` (Flash): **`1544 B`** (`1.51 KB`)
+  - `.text` (Flash): **`1548 B`** (`1.51 KB`)
   - `.data` (RAM inizializzata): **`0 B`**
   - `.bss` (RAM statica globale): **`0 B`** (funzione 100% rientrante senza stato globale; compilata anche con `-Wdouble-promotion -Wconversion` a **0 warning**)
 

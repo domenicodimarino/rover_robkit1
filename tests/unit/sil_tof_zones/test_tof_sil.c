@@ -4,7 +4,7 @@
  * @brief Verifica Software-in-the-Loop (SIL) del codice C rientrante auto-generato
  *        da Embedded Coder per rover_tof_zones.slx (T24 – STM32H7).
  *
- * Confronta bit-a-bit tutte e 7 le uscite del modello Simulink (255 frame
+ * Confronta bit-a-bit tutte e 7 le uscite del modello Simulink (260 frame
  * estratti dai 6 scenari CSV conformi a docs/specs/log_format.md Sez. 3.2)
  * contro l'esecuzione del codice C generato in firmware/stm32_h7/EmbeddedCoder/rover_tof_zones/.
  *
@@ -59,7 +59,7 @@ static void reset_tof_instance(RT_MODEL_rover_tof_zones_T *rtm,
 
 /**
  * @brief Entry point della verifica SIL per rover_tof_zones.
- * @return 0 se tutti i 255 frame coincidono bit-a-bit con Simulink, 1 altrimenti.
+ * @return 0 se tutti i 260 frame coincidono bit-a-bit con Simulink, 1 altrimenti.
  */
 int main(void)
 {

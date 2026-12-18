@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 12:11:22 2026
+ * C/C++ source code generated on : Fri Dec 18 14:14:37 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -35,7 +35,7 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   DW_rover_tof_zones_T *rover_tof_zones_DW = rover_tof_zones_M->dwork;
   uint32_t tmp;
   uint32_t tmp_0;
-  uint16_t cliff_max1;
+  uint16_t cliff_max2;
   uint16_t d_clamped;
   uint16_t front_min2;
   uint16_t left_min2;
@@ -60,10 +60,10 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   uint8_t right_cnt;
   uint8_t row;
   uint8_t total_valid;
-  bool cliff_det;
   bool frame_ok;
   bool obs_left;
   bool same_as_prev;
+  bool stop_front;
 
   /* MATLAB Function: '<Root>/tof_3zones_processor' incorporates:
    *  Inport: '<Root>/valid_mask_hi'
@@ -89,8 +89,8 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   low_right_min2 = 4000U;
   low_right_cnt = 0U;
   cliff_votes = 0U;
-  cliff_max1 = 0U;
   *rover_tof_zones_Y_tof_cliff_max_mm = 0U;
+  cliff_max2 = 0U;
   cliff_val_cnt = 0U;
   total_valid = 0U;
   same_as_prev = ((rover_tof_zones_DW->has_prev != 0) &&
@@ -242,11 +242,11 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
             }
 
             cliff_val_cnt = (uint8_t)tmp;
-            if (d_clamped > cliff_max1) {
-              *rover_tof_zones_Y_tof_cliff_max_mm = cliff_max1;
-              cliff_max1 = d_clamped;
-            } else if (d_clamped > *rover_tof_zones_Y_tof_cliff_max_mm) {
+            if (d_clamped > *rover_tof_zones_Y_tof_cliff_max_mm) {
+              cliff_max2 = *rover_tof_zones_Y_tof_cliff_max_mm;
               *rover_tof_zones_Y_tof_cliff_max_mm = d_clamped;
+            } else if (d_clamped > cliff_max2) {
+              cliff_max2 = d_clamped;
             }
           }
         }
@@ -289,12 +289,10 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
     *rover_tof_zones_Y_tof_right_mm = low_right_min2;
   }
 
-  if (cliff_val_cnt < 2) {
-    if (cliff_val_cnt == 1) {
-      *rover_tof_zones_Y_tof_cliff_max_mm = cliff_max1;
-    } else {
-      *rover_tof_zones_Y_tof_cliff_max_mm = 4000U;
-    }
+  if (cliff_val_cnt >= 2) {
+    *rover_tof_zones_Y_tof_cliff_max_mm = cliff_max2;
+  } else if (cliff_val_cnt != 1) {
+    *rover_tof_zones_Y_tof_cliff_max_mm = 4000U;
   }
 
   frame_ok = (total_valid >= 4);
@@ -315,41 +313,41 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
     }
   }
 
-  same_as_prev = ((rover_tof_zones_DW->consec_invalid < 3) &&
-                  (rover_tof_zones_DW->stuck_cnt < 15));
-  if (frame_ok && same_as_prev) {
-    frame_ok = (*rover_tof_zones_Y_tof_front_mm <= 150);
+  same_as_prev = (cliff_votes >= 4);
+  stop_front = ((rover_tof_zones_DW->consec_invalid < 3) &&
+                (rover_tof_zones_DW->stuck_cnt < 15));
+  if (frame_ok && stop_front) {
+    stop_front = (*rover_tof_zones_Y_tof_front_mm <= 150);
     obs_left = (*rover_tof_zones_Y_tof_left_mm <= 150);
-    same_as_prev = (*rover_tof_zones_Y_tof_right_mm <= 150);
-    cliff_det = (cliff_votes >= 4);
+    frame_ok = (*rover_tof_zones_Y_tof_right_mm <= 150);
     *rover_tof_zones_Y_tof_flags = 1U;
     if (obs_left) {
       *rover_tof_zones_Y_tof_flags = 3U;
     }
 
-    if (same_as_prev) {
+    if (frame_ok) {
       *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 4);
     }
 
-    if (cliff_det) {
+    if (same_as_prev) {
       *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 8);
     }
 
-    if (frame_ok) {
+    if (stop_front) {
       *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 16);
     }
 
-    if (cliff_det) {
+    if (same_as_prev) {
       *rover_tof_zones_Y_tof_action = 3U;
       *rover_tof_zones_Y_tof_brake_mode = 2U;
-    } else if (frame_ok) {
+    } else if (stop_front) {
       *rover_tof_zones_Y_tof_brake_mode = 2U;
-      frame_ok = ((!obs_left) && (left_cnt > 0));
-      same_as_prev = (same_as_prev || (right_cnt <= 0));
-      if ((!frame_ok) && same_as_prev) {
+      same_as_prev = ((!obs_left) && (left_cnt > 0));
+      stop_front = (frame_ok || (right_cnt <= 0));
+      if ((!same_as_prev) && stop_front) {
         *rover_tof_zones_Y_tof_action = 3U;
-      } else if (frame_ok && (same_as_prev || (*rover_tof_zones_Y_tof_left_mm > *
-                   rover_tof_zones_Y_tof_right_mm))) {
+      } else if (same_as_prev && (stop_front || (*rover_tof_zones_Y_tof_left_mm >
+        *rover_tof_zones_Y_tof_right_mm))) {
         *rover_tof_zones_Y_tof_action = 1U;
       } else {
         *rover_tof_zones_Y_tof_action = 2U;
@@ -367,7 +365,7 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
     rover_tof_zones_DW->last_act = *rover_tof_zones_Y_tof_action;
     rover_tof_zones_DW->last_brk = *rover_tof_zones_Y_tof_brake_mode;
     rover_tof_zones_DW->has_valid_out = 1U;
-  } else if (same_as_prev) {
+  } else if (stop_front) {
     if (rover_tof_zones_DW->has_valid_out != 0) {
       *rover_tof_zones_Y_tof_front_mm = rover_tof_zones_DW->last_front;
       *rover_tof_zones_Y_tof_left_mm = rover_tof_zones_DW->last_left;
@@ -378,7 +376,7 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
       *rover_tof_zones_Y_tof_flags = rover_tof_zones_DW->last_flags;
       *rover_tof_zones_Y_tof_action = rover_tof_zones_DW->last_act;
       *rover_tof_zones_Y_tof_brake_mode = rover_tof_zones_DW->last_brk;
-      if ((cliff_votes >= 4) && ((cliff_val_cnt == 0) || (cliff_max1 > 250))) {
+      if (same_as_prev) {
         *rover_tof_zones_Y_tof_cliff_max_mm = 4000U;
 
         /* Outport: '<Root>/tof_flags' */
@@ -387,12 +385,22 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
         *rover_tof_zones_Y_tof_action = 3U;
         *rover_tof_zones_Y_tof_brake_mode = 2U;
       }
+    } else if (same_as_prev) {
+      /* Outport: '<Root>/tof_flags' */
+      *rover_tof_zones_Y_tof_flags = 8U;
+      *rover_tof_zones_Y_tof_action = 3U;
+      *rover_tof_zones_Y_tof_brake_mode = 2U;
     } else {
       /* Outport: '<Root>/tof_flags' */
       *rover_tof_zones_Y_tof_flags = 0U;
       *rover_tof_zones_Y_tof_action = 0U;
       *rover_tof_zones_Y_tof_brake_mode = 0U;
     }
+  } else if ((rover_tof_zones_DW->consec_invalid >= 3) && same_as_prev) {
+    /* Outport: '<Root>/tof_flags' */
+    *rover_tof_zones_Y_tof_flags = 40U;
+    *rover_tof_zones_Y_tof_action = 3U;
+    *rover_tof_zones_Y_tof_brake_mode = 2U;
   } else {
     /* Outport: '<Root>/tof_flags' */
     *rover_tof_zones_Y_tof_flags = 32U;
