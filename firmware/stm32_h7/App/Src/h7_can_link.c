@@ -70,7 +70,9 @@ static const uint16_t s_tx_periodic[H7_CAN_TX_PERIODIC_COUNT] = {
 
 static uint32_t elapsed_ms(uint32_t now_ms, uint32_t since_ms)
 {
-    return (uint32_t)(now_ms - since_ms);
+    uint32_t age = (uint32_t)(now_ms - since_ms);
+
+    return (age < 0x80000000U) ? age : 0U;
 }
 
 /* Differenza con segno: resta giusta anche quando il contatore dei ms ricomincia da zero. */

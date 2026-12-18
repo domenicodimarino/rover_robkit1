@@ -352,6 +352,27 @@ static void test_g0(void)
     check(inputs(&c, 900U).driver_fault, "l'ultimo guasto noto resta");
 }
 
+static void test_message_in_future(void)
+{
+    h7_can_link_t c;
+    h7_can_inputs_t in;
+
+    h7_can_link_init(&c, 0U);
+    (void)rx(&c, f_wheel(0U, 100, 100), 1021U);
+    in = inputs(&c, 1020U);
+    check(!in.motor_fault && in.wheel_valid, "G0 a 1021 usata dal passo a 1020");
+    check((in.wheel_left_mms == 100) && (in.wheel_right_mms == 100), "velocita' del messaggio futuro");
+
+    h7_can_link_init(&c, 0U);
+    (void)rx(&c, f_sonar(7U, 250), 1021U);
+    in = inputs(&c, 1020U);
+    check(in.g4_msg_valid && in.g4_sonar_ok, "G4 a 1021 usata dal passo a 1020");
+
+    h7_can_link_init(&c, 1021U);
+    in = inputs(&c, 1020U);
+    check(!in.motor_fault, "avvio dopo il passo: G0 non dato per muto");
+}
+
 static void test_isolated(void)
 {
     h7_can_link_t c;
@@ -581,6 +602,7 @@ int main(void)
     test_g4();
     test_joypad();
     test_g0();
+    test_message_in_future();
     test_isolated();
     test_tx_cycle(0U);
     test_tx_cycle(0xFFFFFFD0U); /* il contatore dei ms ricomincia da zero durante la prova */

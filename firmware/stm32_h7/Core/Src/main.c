@@ -52,7 +52,7 @@
 void SystemClock_Config(void);
 static void MPU_Config(void);
 /* USER CODE BEGIN PFP */
-static void show_can_state(const h7_can_inputs_t *in);
+static void show_can_state(const h7_can_inputs_t *in, uint32_t now_ms);
 
 /* USER CODE END PFP */
 
@@ -60,12 +60,11 @@ static void show_can_state(const h7_can_inputs_t *in);
 /* USER CODE BEGIN 0 */
 /* LED accesi a livello basso. Rosso: il modulo CAN non risponde. Giallo: il modulo
  * risponde ma la G4 tace. Verde: i messaggi della G4 arrivano. */
-static void show_can_state(const h7_can_inputs_t *in)
+static void show_can_state(const h7_can_inputs_t *in, uint32_t now_ms)
 {
   static uint32_t last_g4_ms = 0U;
   static bool g4_seen = false;
   h7_can_status_t can;
-  uint32_t now_ms = HAL_GetTick();
   bool g4_ok;
 
   if (in->g4_msg_valid)
@@ -119,8 +118,9 @@ int main(void)
   MX_GPIO_Init();
   MX_SPI5_Init();
   /* USER CODE BEGIN 2 */
-  uint32_t cycle_ms = HAL_GetTick();
+  uint32_t cycle_ms;
   (void)h7_can_init();
+  cycle_ms = HAL_GetTick();
 
   /* USER CODE END 2 */
 
@@ -131,17 +131,19 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    h7_can_poll(HAL_GetTick());
+    uint32_t now_ms = HAL_GetTick();
 
-    if ((HAL_GetTick() - cycle_ms) >= ROVER_PERIOD_SUPERVISOR_MS)
+    h7_can_poll(now_ms);
+
+    if ((uint32_t)(now_ms - cycle_ms) >= ROVER_PERIOD_SUPERVISOR_MS)
     {
       h7_can_inputs_t in;
       h7_can_outputs_t out = {0}; /* Modo INIT, rover fermo: il modello si collega dopo. */
 
-      cycle_ms += ROVER_PERIOD_SUPERVISOR_MS;
-      h7_can_get_inputs(cycle_ms, &in);
-      h7_can_set_outputs(cycle_ms, &out);
-      show_can_state(&in);
+      cycle_ms = now_ms;
+      h7_can_get_inputs(now_ms, &in);
+      h7_can_set_outputs(now_ms, &out);
+      show_can_state(&in, now_ms);
     }
   }
   /* USER CODE END 3 */
