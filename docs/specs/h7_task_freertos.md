@@ -2,7 +2,7 @@
 
 **Scheda:** STEVAL-ROBKIT1, STM32H725IGT6 (Cortex-M7 a 550 MHz)
 **Autore:** Edmondo Battipaglia (P1, H7)
-**Data:** 18/12/2026
+**Data:** 18/12/2026 (rev. 2 dopo la review di Domenico e Giovanni sulla PR #45)
 **Stato:** proposta da confermare con il gruppo. Le durate (WCET) sono **stime**: si misurano con la versione a stub, come ha fatto la G4 (`tests/integration/results/t10_g4_freertos_rtsa.md`).
 **Riferimenti:**
 - Specifiche di progetto (PR #40), sez. 3.2, 4.3–4.8, 4.10;
@@ -35,10 +35,10 @@
 | 2 | `task_sensors` | periodico | 20 ms | 5 ms | **32** | 1,2 ms | tutti | 512 parole |
 | 3 | `task_supervision` | notifica da `task_sensors` | 20 ms (catena) | 6 ms dall'inizio del ciclo | **30** | 1,5 ms | tutti | 1024 parole |
 | 4 | `task_degraded` | notifica da `task_supervision` | 20 ms (catena) | 7 ms dall'inizio del ciclo | **29** | 1,0 ms | solo DEGRADED | 512 parole |
-| 5 | `task_tof` | interrupt "dato pronto" del VL53L8CX | ≈ 66,7 ms (15 Hz) | 15 ms | **27** | 1,5 ms | tutti tranne STOP | 1024 parole |
+| 5 | `task_tof` | interrupt "dato pronto" del VL53L8CX | ≈ 66,7 ms (15 Hz) | 15 ms | **27** | 1,5 ms | tutti (in STOP continua a leggere: 0x030/0x031 restano validi) | 1024 parole |
 | 6 | `task_uart` | ricezione UART (DMA + IDLE) + ogni 20 ms | 20 ms | 20 ms | **22** | 0,3 ms | tutti | 384 parole |
 | 7 | `task_diag` | periodico | 100 ms | 100 ms | **12** | 0,8 ms | tutti (salta il lavoro in STOP) | 512 parole |
-| 8 | `task_sd` | periodico | 200 ms | 200 ms | **8** | 0,3 ms (SPI tenuta ≤ 0,1 ms per volta) | tutti (in STOP solo l'ultima riga) | 768 parole |
+| 8 | `task_sd` | periodico | 200 ms | 200 ms | **8** | 0,3 ms | **solo con una periferica dedicata** (non SPI5, sez. 3.8); in STOP solo l'ultima riga | 768 parole |
 
 **Fine catena**: `task_can` chiama `h7_can_set_outputs()` a un istante **fisso, 7 ms dall'inizio del ciclo** (la deadline della catena), e 0x020 esce subito. La latenza dai sensori al comando è sempre 7 ms e la trasmissione resta perfettamente periodica (sez. 4). Gli stack sono un punto di partenza: si correggono con `uxTaskGetStackHighWaterMark()` durante le prove.
 
@@ -52,7 +52,7 @@
   1. alza il bit STOP dell'`EventGroup`;
   2. mette il comando a zero con `brake_mode` = 2 (emergenza);
   3. chiede a `task_can` di mandare **subito 0x010** (`ESTOP_H7`), che salta la fila dei 4 ms (in `h7_can_link` è già così; poi viene ripetuto ogni 50 ms);
-  4. per le deadline mancate alza `tx_inhibit` e la H7 tace (spec 4.8).
+  4. **per le 3 deadline mancate i punti 2 e 3 non si fanno**: niente 0x010, solo `tx_inhibit`, e la H7 tace (*fail-silent*, spec 4.8). Una H7 che non rispetta i tempi non deve mandare altro sul bus.
 - **Non fa:** non ferma la trasmissione periodica. In FAULT_STOP la H7 continua a mandare 0x020 a velocità zero, altrimenti dopo 150 ms l'ESP32 passa il comando alla G4. Solo `tx_inhibit` la zittisce.
 - **Deadline 2 ms**, come nell'analisi globale. Lo stop arriva sul bus entro circa 3 ms (2 ms + un messaggio CAN).
 
@@ -70,7 +70,11 @@
 - **Deadline 0,4 ms dall'INT**: l'MCP2515 ha 2 buffer di ricezione e un messaggio dura circa 0,22 ms. Se ne arrivano 3 attaccati, il primo va letto entro circa 0,44 ms, altrimenti il terzo si perde.
   - **È il vincolo più stretto della scheda** (sez. 6).
   - La lettura periodica ogni 4 ms serve anche da rete di sicurezza se un INT va perso.
-- **Dati condivisi**: `task_supervision` legge gli ingressi con `h7_can_get_inputs()` e consegna le uscite con `h7_can_set_outputs()`, sotto un mutex breve (copia e rilascio).
+- **Dati condivisi**: solo `task_can` chiama le funzioni di `h7_can` / `h7_can_link`.
+  - Prima della catena prepara una copia degli ingressi (`h7_can_get_inputs()`) che `task_sensors`/`task_supervision` leggono sotto un mutex breve.
+  - `task_supervision` o `task_degraded` scrivono il comando in una struttura condivisa, sotto lo stesso mutex.
+  - Solo `task_can`, all'istante fisso dei 7 ms, la passa a `h7_can_set_outputs()`.
+  - Il mutex si tiene solo per la copia (circa 20 µs).
 
 ### 2. `task_sensors` — sensori della H7 (Sense)
 - **Legge:**
@@ -124,7 +128,10 @@
 ### 6. `task_uart` — UART di riserva H7 ↔ G4
 - Spec 4.7: copia dei dati dei sensori sulla UART, stessi messaggi da 8 byte di `rover.dbc` in una cornice con CRC, come `g4_uart_link` sulla G4 (#19).
 - **Ricezione** con DMA + IDLE: se un messaggio CAN della G4 arriva rovinato, si usa la copia.
-- **Trasmissione** ogni 20 ms: copia di 0x030–0x033.
+- **Trasmissione**:
+  - ogni 20 ms la copia di **0x020** (comando, serve al confronto della G4) e di 0x030–0x033;
+  - a evento **0x010** e **0x018**, così con il CAN guasto la G4 riceve ancora comando ed eventi di sicurezza (`g4_app_bridge.c`, PR #44, li legge già).
+  - Occupazione: 5 messaggi da 14 byte ogni 20 ms a 115200 baud = circa 6 ms su 20, il 30%.
 - Se la UART si guasta, il sistema continua: solo avviso.
 - **Da scegliere**: quale UART della H7 usare, compatibile con i pin liberi del kit.
 
@@ -133,17 +140,21 @@
   - conta le deadline mancate (le misure le fa ogni task);
   - controlla la riserva di stack;
   - legge gli errori CAN dell'MCP2515 (TEC, REC, bus-off) e i riavvii del chip.
-- **Proposta**: ricaricare il **watchdog hardware (IWDG)** solo se tutti i task della catena hanno fatto un giro nell'ultimo periodo.
+- **Proposta: watchdog hardware (IWDG)**.
+  - Ricaricato solo se tutti i task della catena e `task_can` hanno fatto un giro nell'ultimo periodo.
+  - **Il refresh continua anche in STOP**: solo il lavoro di diagnostica si salta. Altrimenti il watchdog riavvierebbe la H7 e la farebbe uscire da FAULT_STOP.
+  - Dopo un riavvio da watchdog (flag `IWDGRST` in `RCC->RSR` all'avvio) la H7 parte **muta** (`tx_inhibit`). Così resta esclusa (spec 4.5) e non manda 0x010 che fermerebbe la G4 mentre comanda.
 - **Non fa**: non conta i timeout di G4 ed ESP32, perché lo fa il modello. Contarli in due posti darebbe due decisioni diverse sullo stesso fatto.
 - In STOP salta il lavoro (spec 4.8).
 
 ### 8. `task_sd` — registro su SD (opzionale)
-- **Scrive** ogni 200 ms: stato, cambi di modo, disaccordi con la G4, guasti.
-- **Condivisione della SPI**: la SD è un modulo esterno sulla stessa SPI5 del CAN, con un suo CS da scegliere.
-  - Prende il mutex SPI5 per **al massimo 0,1 ms per volta**: invia il blocco a pezzi e non aspetta la scrittura fisica, che controlla al giro dopo.
-  - Le specifiche dicono 0,3 ms, ma con 0,3 ms `task_can` non rispetterebbe i suoi 0,4 ms (sez. 6).
-- In STOP scrive un'**ultima riga con la causa** e poi si ferma.
-- Se il limite non regge, il registro si toglie (spec 4.7).
+- **Scrive** ogni 200 ms: stato, cambi di modo, disaccordi con la G4, guasti. In STOP scrive un'**ultima riga con la causa** e poi si ferma.
+- **Non va su SPI5** (rev. 2, segnalato da Domenico):
+  - SPI5 va a 4 Mbit/s, quindi un settore da 512 byte occupa il bus per più di 1 ms, senza contare comandi e CRC;
+  - nel protocollo SPI delle SD il CS non si può rilasciare a metà settore;
+  - il blocco su `task_can` sarebbe quindi ≥ 1,1 ms, contro una deadline di 0,4 ms.
+- **Decisione**: il registro su SD si fa solo con una **periferica dedicata** (SDMMC o un'altra SPI su pin liberi del kit, da cercare). Se non c'è, si toglie, come prevedono le specifiche (4.7): durante le prove il registro passa sulla UART di debug.
+- **Da correggere nelle specifiche** (sez. 4.7): "la SD condivide la SPI con il controller CAN".
 
 ## 4. Il ciclo da 20 ms
 
@@ -166,32 +177,32 @@ Tutti con priorità NVIC numericamente ≥ `configMAX_SYSCALL_INTERRUPT_PRIORITY
 
 | Interrupt | Pin / periferica | Sveglia |
 |---|---|---|
-| INT dell'MCP2515 | PB14 (CN1 pin 22), EXTI fronte di discesa. Il modulo è a 5 V: controllare se PB14 lo sopporta, altrimenti partitore | `task_can` |
+| INT dell'MCP2515 | PB14 (CN1 pin 22), EXTI fronte di discesa. L'uscita INT è push-pull e a riposo spinge i 5 V del modulo: confermare sul datasheet che PB14 sia 5 V tollerante (FT), altrimenti partitore come su SO | `task_can` |
 | "Dato pronto" del ToF | PG15 o PE14 (da confermare), EXTI | `task_tof` |
 | UART di riserva | DMA + IDLE | `task_uart` |
 | Base dei tempi della HAL | un timer (TIM), non SysTick, che resta a FreeRTOS | — |
 
 ## 6. Analisi preliminare (sulle stime)
 
-Response Time Analysis con blocco massimo B = 0,1 ms (SPI5 tenuta dalla SD) e jitter 0,02 ms. Per il task CAN un'attivazione equivalente ogni 2 ms, cioè circa 10 messaggi ricevuti più 5 trasmessi ogni 20 ms. I task della catena sono trattati come indipendenti, quindi il calcolo è pessimista.
+Response Time Analysis con blocco massimo B = 0,02 ms (mutex breve dei dati condivisi; la SD non è più su SPI5) e jitter J = 0,02 ms, **sommato al tempo di risposta** (R + J). Per il task CAN un'attivazione equivalente ogni 2 ms, cioè circa 10 messaggi ricevuti più 5 trasmessi ogni 20 ms. I task della catena sono trattati come indipendenti, quindi il calcolo è pessimista.
 
-| Task | P | T [ms] | D [ms] | C [ms] | R NORMAL [ms] | R DEGRADED [ms] |
+| Task | P | T [ms] | D [ms] | C [ms] | R+J NORMAL [ms] | R+J DEGRADED [ms] |
 |---|---:|---:|---:|---:|---:|---:|
-| `task_stop` | 40 | 10 | 2 | 0,15 | 0,25 | 0,25 |
-| `task_can` | 36 | 2 (equiv.) | 0,4 | 0,15 | **0,40** | **0,40** |
-| `task_sensors` | 32 | 20 | 5 | 1,2 | 1,60 | 1,60 |
-| `task_supervision` | 30 | 20 | 6 | 1,5 | 3,25 | 3,25 |
-| `task_degraded` | 29 | 20 | 7 | 1,0 | — | 4,40 |
-| `task_tof` | 27 | 66,7 | 15 | 1,5 | 4,90 | 5,90 |
-| `task_uart` | 22 | 20 | 20 | 0,3 | 5,20 | 6,35 |
-| `task_diag` | 12 | 100 | 100 | 0,8 | 6,15 | 7,15 |
-| `task_sd` | 8 | 200 | 200 | 0,3 | 6,45 | 7,45 |
+| `task_stop` | 40 | 10 | 2 | 0,15 | 0,19 | 0,19 |
+| `task_can` | 36 | 2 (equiv.) | 0,4 | 0,15 | **0,34** | **0,34** |
+| `task_sensors` | 32 | 20 | 5 | 1,2 | 1,54 | 1,54 |
+| `task_supervision` | 30 | 20 | 6 | 1,5 | 3,19 | 3,19 |
+| `task_degraded` | 29 | 20 | 7 | 1,0 | — | 4,34 |
+| `task_tof` | 27 | 66,7 | 15 | 1,5 | 4,84 | 5,84 |
+| `task_uart` | 22 | 20 | 20 | 0,3 | 5,14 | 6,29 |
+| `task_diag` | 12 | 100 | 100 | 0,8 | 5,94 | 7,09 |
+| `task_sd` (solo con periferica dedicata) | 8 | 200 | 200 | 0,3 | 6,39 | 7,39 |
 
 - **Utilizzo della CPU:** circa **27%** in NORMAL e **32%** in DEGRADED. Il limite di Liu-Layland per 8–9 task è circa 72%.
-- **Vincolo critico: `task_can`** arriva esattamente a 0,40 ms. Il conto è B 0,1 (SD) + stop 0,15 + C 0,15. È la prima cosa da misurare. Se non regge, nell'ordine:
-  1. leggere il primo buffer appena si entra nel task, prima del resto (C per il primo messaggio circa 0,06 ms);
-  2. SD con pezzi più piccoli o niente SD;
-  3. come dicono le specifiche, mandare i dati dei sensori ogni 40 ms invece che ogni 20 ms.
+- **Vincolo critico: `task_can`**: 0,34 ms su 0,4 ms, cioè J 0,02 + B 0,02 + stop 0,15 + C 0,15.
+  - Il limite fisico è circa 0,44 ms: tre messaggi attaccati con 2 buffer.
+  - Nella prima versione, con la SD su SPI5 e B = 0,1 ms, si arrivava a 0,42 ms: oltre la deadline.
+  - È comunque la **prima cosa da misurare** sugli stub. Se non regge: leggere il primo buffer appena si entra nel task (circa 0,06 ms); come ultima scelta, dati dei sensori ogni 40 ms (spec 4.7).
 - Le catene end-to-end dell'analisi globale (`t13_global_schedulability_preliminary.md`: ToF e sonar → G0 entro 250 ms) restano valide: la H7 contribuisce con al massimo 20 ms di attesa del ciclo più 7 ms dalla lettura all'invio del comando (l'analisi globale assumeva 9,38 ms per supervisione + trasmissione).
 
 ## 7. Cambi di modo
@@ -201,8 +212,8 @@ Response Time Analysis con blocco massimo B = 0,1 ms (SPI5 tenuta dalla SD) e ji
 | INIT | NORMAL | tutti tranne `task_degraded`; autotest in corso | zero (fermo) |
 | OPERATIONAL | NORMAL | tutti tranne `task_degraded` | da `task_supervision` |
 | DEGRADED | DEGRADED | tutti; `task_degraded` calcola il comando | da `task_degraded` |
-| FAULT_STOP | STOP | `task_stop`, `task_can`, `task_sensors`, `task_supervision` (il modello resta in FAULT_STOP); `task_tof` legge ma non conta; `task_diag` e `task_sd` saltano il lavoro (SD: solo l'ultima riga) | zero, `brake_mode` = 2, 0x010 ripetuto ogni 50 ms |
-| `tx_inhibit` (3 deadline mancate) | STOP | come FAULT_STOP | **nessuno**: la H7 tace e l'ESP32 la esclude |
+| FAULT_STOP | STOP | `task_stop`, `task_can`, `task_sensors`, `task_supervision` (il modello resta in FAULT_STOP); `task_tof` continua a leggere; `task_diag` salta il lavoro ma **continua a ricaricare il watchdog**; `task_sd` scrive solo l'ultima riga | zero, `brake_mode` = 2, 0x010 ripetuto ogni 50 ms |
+| `tx_inhibit` (3 deadline mancate, o riavvio da watchdog) | STOP | come FAULT_STOP | **nessuno**, neanche 0x010: la H7 tace e l'ESP32 la esclude |
 
 Da FAULT_STOP non si esce fino allo spegnimento. Da DEGRADED si torna a OPERATIONAL quando nessuna causa è presente da 1 s (spec 4.10, in prova).
 
@@ -219,18 +230,19 @@ Il modello dei tempi del gruppo ha già una H7 stimata. Questa proposta la cambi
 | `task_degraded` (28) | `task_degraded` (29), D 7 ms |
 | `task_tof` (32, D 20 ms) | `task_tof` (27, D 15 ms): sotto la catena da 20 ms; il frame resta elaborato prima della seconda supervisione |
 | nessuna UART di riserva | **`task_uart`** (22, 20 ms) |
-| `task_diag` (12), `task_sd` (8) | invariati; la SD tiene la SPI al massimo 0,1 ms |
-| `blocking_us` 20 | **100** (SPI5 condivisa con la SD) |
+| `task_diag` (12), `task_sd` (8) | invariati; `task_sd` solo con una periferica dedicata, non su SPI5 |
+| `blocking_us` 20 | 20 (invariato: la SD non sta su SPI5) |
 
 ## 9. Da fare (in ordine)
 
-1. Accordo del gruppo su questa tabella; poi aggiornare `system_model.json` e rifare l'analisi globale.
+1. Accordo del gruppo su questa tabella; poi aggiornare la parte H7 di `system_model.json` e rifare l'analisi globale, coordinandosi con la PR di Alessandro sul G0 (e con il cambio `task_joy_temp` → `task_temp` della G4).
 2. **Versione a stub** (consegna RTSA, spec 3.2): stessi task con carichi finti calibrati in cicli, misure con DWT, scenari NORMAL / DEGRADED / STOP / 3 deadline mancate, come `g4_rtsa_tasks.c`.
 3. Hardware:
    - INT dell'MCP2515 su PB14;
    - pin del "dato pronto" del ToF;
    - UART di riserva;
-   - CS della SD.
+   - periferica dedicata per la SD (SDMMC o altra SPI), se c'è;
+   - UART di debug per il registro durante le prove.
 4. Modelli da completare: SICUREZZA (ostacoli e assetto), stato DEGRADED, Heading PID. In `h7_can_link`: leggere 0x041 e 0x021.
 5. Sostituire gli stub con i moduli veri, uno alla volta, rimisurando ogni volta.
 
@@ -249,3 +261,13 @@ Cambiamenti principali:
 - il ToF passa da priorità bassa a media;
 - aggiunti `task_degraded` e `task_uart`;
 - aggiunti autotest, MotionEC con Heading PID, assetto, consenso, tempo massimo del ToF, watchdog (proposta) e versione a stub.
+
+**Rev. 2 (review della PR #45, Domenico e Giovanni):**
+- SD tolta da SPI5;
+- UART di riserva con anche 0x020, 0x010 e 0x018;
+- watchdog ricaricato anche in STOP, e H7 muta dopo un riavvio da watchdog;
+- solo `task_can` chiama `h7_can_set_outputs()`;
+- niente 0x010 per le deadline mancate;
+- ToF attivo anche in STOP;
+- INT dell'MCP2515 push-pull;
+- RTA con il jitter sommato.
