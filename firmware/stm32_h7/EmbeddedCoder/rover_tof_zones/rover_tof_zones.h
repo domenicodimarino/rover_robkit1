@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Thu Dec 17 19:22:03 2026
+ * C/C++ source code generated on : Fri Dec 18 12:11:22 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -51,9 +51,17 @@ typedef struct {
   uint32_t prev_mlo;                   /* '<Root>/tof_3zones_processor' */
   uint32_t prev_mhi;                   /* '<Root>/tof_3zones_processor' */
   uint16_t prev_z[64];                 /* '<Root>/tof_3zones_processor' */
+  uint16_t last_front;                 /* '<Root>/tof_3zones_processor' */
+  uint16_t last_left;                  /* '<Root>/tof_3zones_processor' */
+  uint16_t last_right;                 /* '<Root>/tof_3zones_processor' */
+  uint16_t last_cliff;                 /* '<Root>/tof_3zones_processor' */
   uint8_t consec_invalid;              /* '<Root>/tof_3zones_processor' */
   uint8_t stuck_cnt;                   /* '<Root>/tof_3zones_processor' */
   uint8_t has_prev;                    /* '<Root>/tof_3zones_processor' */
+  uint8_t has_valid_out;               /* '<Root>/tof_3zones_processor' */
+  uint8_t last_flags;                  /* '<Root>/tof_3zones_processor' */
+  uint8_t last_act;                    /* '<Root>/tof_3zones_processor' */
+  uint8_t last_brk;                    /* '<Root>/tof_3zones_processor' */
 } DW_rover_tof_zones_T;
 
 /* Real-time Model Data Structure */

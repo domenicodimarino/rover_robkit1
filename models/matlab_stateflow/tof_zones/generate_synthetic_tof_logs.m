@@ -85,18 +85,25 @@ function out_dir = generate_synthetic_tof_logs(out_dir)
     write_tof_csv(fullfile(out_dir, 'tof_seq4_cliff_step_25cm.csv'), dt_ms, z4, mlo4, mhi4);
 
     % -------------------------------------------------------------------------
-    % Sequenza 5: Debounce guasto ToF (1-2 invalidi vs >=3 invalidi), valori bloccati e recovery
+    % Sequenza 5: Hold sui primi 2 frame invalidi, debounce >=3 -> 0x20, stuck e recovery
     % -------------------------------------------------------------------------
     N5 = 60;
     [z5, mlo5, mhi5] = init_scene(N5, 1300, 1200, 1200, 175);
-    % Frame 9..10: 2 frame invalidi isolati (< 3) -> flags=0x00 (non affidabile, NON ancora guasto confermato)
+    % Frame 9..10: 2 frame sparsi con < 4 celle valide (solo 3 celle pavimento a 175 mm)
+    % -> deve ripetere ultima uscita valida (flags=0x01, bit0=1, CLEAR), NO falso FAULT_STOP ne falso cliff
     for k = 9:10
         z5(k, :) = uint16(65535);
         mlo5(k)  = uint32(0);
         mhi5(k)  = uint32(0);
+        for c = 2:4
+            idx0 = 6 * 8 + c; % riga 6 col 2..4 -> 3 celle pavimento valide a 175 mm
+            z5(k, idx0 + 1) = uint16(175);
+            mhi5(k) = bitor(mhi5(k), bitshift(uint32(1), idx0 - 32));
+        end
     end
-    % Frame 16..24: 9 frame invalidi consecutivi -> frame 16..17 flags=0x00, frame 18..24 SENSOR_FAULT (0x20)
-    % In tutti i casi tof_action=CLEAR, tof_brake_mode=NONE (decisione DEGRADED_L2 demandata a H7)
+    % Frame 16..24: 9 frame completamente vuoti (valid_mask=0):
+    % - frame 16..17: hold bit0=1 + CLIFF (0x09, EMERG_STOP) per proteggere bordo tavolo aperto
+    % - frame 18..24: guasto confermato SENSOR_FAULT (0x20, bit0=0, CLEAR, BRAKE_NONE -> decide H7)
     for k = 16:24
         z5(k, :) = uint16(65535);
         mlo5(k)  = uint32(0);
@@ -113,9 +120,9 @@ function out_dir = generate_synthetic_tof_logs(out_dir)
     write_tof_csv(fullfile(out_dir, 'tof_seq5_sensor_fault_recovery.csv'), dt_ms, z5, mlo5, mhi5);
 
     % -------------------------------------------------------------------------
-    % Sequenza 6: Ostacoli bassi righe 6..7, contatto < 10 mm e lato con 0 celle valide
+    % Sequenza 6: Ostacoli bassi righe 6..7, contatto < 10 mm, lato vuoto, parita->DX e cliff <4 celle
     % -------------------------------------------------------------------------
-    N6 = 30;
+    N6 = 45;
     [z6, mlo6, mhi6] = init_scene(N6, 1400, 1600, 300, 172);
     % Frame 1..2: singolo pixel basso a 100 mm su riga 6 col 3 -> ignorato (anti-speckle >= 2 celle)
     for k = 1:2
@@ -135,6 +142,22 @@ function out_dir = generate_synthetic_tof_logs(out_dir)
         z6(k, :) = set_zone(z6(k, :), 0:5, 2:5, 120 + mod(k, 3));
         z6(k, :) = set_zone(z6(k, :), 0:5, 6:7, 120 + mod(k, 3));
         [z6(k, :), mlo6(k), mhi6(k)] = invalidate_zone(z6(k, :), mlo6(k), mhi6(k), 0:5, 0:1);
+    end
+    % Frame 31..38: Parita di spazio Left == Right (1200 mm) con Front bloccato (120 mm) -> sceglie DESTRA (Sez. 4.3)!
+    for k = 31:38
+        z6(k, :) = set_zone(z6(k, :), 0:5, 0:1, 1200 + mod(k, 3));
+        z6(k, :) = set_zone(z6(k, :), 0:5, 2:5, 120  + mod(k, 3));
+        z6(k, :) = set_zone(z6(k, :), 0:5, 6:7, 1200 + mod(k, 3));
+    end
+    % Frame 39..40: Ritorno corridoio valido -> Frame 41..42: bordo tavolo con campo aperto (< 4 celle valide:
+    % solo 2 celle alte lontane, 0 ritorni sul pavimento) -> deve segnalare CLIFF (bit3) + EMERGENCY_STOP!
+    for k = 41:42
+        z6(k, :) = uint16(65535);
+        mlo6(k)  = uint32(0);
+        mhi6(k)  = uint32(0);
+        z6(k, 1) = uint16(2500);
+        z6(k, 2) = uint16(2500);
+        mlo6(k)  = uint32(3); % solo 2 celle valide su riga 0, 0 celle sul pavimento
     end
     write_tof_csv(fullfile(out_dir, 'tof_seq6_low_contact_and_empty_side.csv'), dt_ms, z6, mlo6, mhi6);
 

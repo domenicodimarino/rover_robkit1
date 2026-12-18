@@ -1,7 +1,7 @@
 # Evidenze Validazione Percezione ToF 8x8 a 3 Zone + Cliff e SIL (T24 – STM32H7)
 
 **Autore:** Giovanni Adinolfi (P2 – STM32G4, consegna T24 per STM32H7)  
-**Data prova:** 17 dicembre 2026  
+**Data prova:** 18 dicembre 2026  
 **Branch:** `models/tof-3zones-t24`  
 **Strumenti:** MATLAB R2025b (25.2 Update 7) + Simulink + Embedded Coder (`ert.tlc`, `ARM Cortex-M`, `C99`, `Reusable function`, `CDataTypesFixedWidth`) · `cc` C99 (`-Wall -Wextra -Werror`) · `arm-none-eabi-gcc` (`-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -O2 -Wall -Wextra -Werror`) · `cppcheck --addon=misra`
 
@@ -18,12 +18,13 @@
 - **Robustezza spaziale e temporale:**
   - **Anti-speckle senza ritardo:** per ogni zona ostacolo (`Left`, `Front`, `Right`) la distanza stimata e il **2o minimo valido** (`order-statistic k=2`, con fallback al 1o minimo se e valida 1 sola cella, `4000 mm` se 0 valide): respinge qualsiasi singolo pixel spurio mantenendo reazione immediata al primo frame (`67 ms`).
   - **Ostacoli a contatto (`< 10 mm`):** le celle con distanza `< 10 mm` non vengono scartate, purche il bit `valid_mask` sia `1` e il valore sia diverso dalla sentinella `65535`.
-  - **Scelta lato libero sicura:** quando `STOP_FRONT` e attivo, un settore laterale con `0` celle valide (`left_cnt == 0` o `right_cnt == 0`, distanza default `4000 mm`) non viene mai scelto come lato libero; se entrambi i lati sono bloccati o privi di celle valide, l'azione e `EMERGENCY_STOP`.
-  - **Cliff (vuoto/scalino > 250 mm):** richiede almeno `4` celle su `8` della fascia pavimento (righe `6..7`, colonne `2..5`) con distanza `> 250 mm` (`ROVER_TOF_CLIFF_MM`) oppure prive di ritorno valido (`!valid_bit` o `65535`).
-  - **Diagnosi guasto ToF (Specifiche Sez. 4.6):**
+  - **Scelta lato libero sicura e ripetibile:** quando `STOP_FRONT` e attivo, un settore laterale e considerato libero se ha distanza `> 150 mm` (suggerimento di direzione locale ToF) **e** almeno `1` cella valida (`left_cnt > 0` o `right_cnt > 0`); una zona con `0` celle valide riporta comunque il valore di default `4000 mm` su CAN (`H7_TOF_DIST` range `[0..4000]`) ma non viene mai scelta come lato libero. A parita di spazio libero (`tof_left_mm == tof_right_mm`), viene scelta **destra** (`ACT_TURN_RIGHT`, Spec. Sez. 4.3). Se entrambi i lati sono bloccati o privi di celle valide, l'azione e `EMERGENCY_STOP`.
+  - **Cliff (vuoto/scalino > 250 mm, anche con `< 4` celle valide totali):** richiede almeno `4` celle su `8` della fascia pavimento (righe `6..7`, colonne `2..5`) con distanza `> 250 mm` (`ROVER_TOF_CLIFF_MM`) oppure prive di ritorno valido (`!valid_bit` o `65535`). Anche su un bordo tavolo con spazio aperto davanti (`< 4` celle valide totali sull'intera matrice e nessun ritorno valido sul pavimento), il modulo segnala immediatamente `CLIFF` (`bit 3`) + `EMERGENCY_STOP` gia dal primo frame.
+  - **Diagnosi guasto ToF (Specifiche Sez. 4.6) e gestione frame transitori:**
     - Frame considerato invalido se il totale delle celle valide su `64` scende sotto `4`.
-    - `TOF_FLAG_SENSOR_FAULT` (bit 5, `0x20`) confermato dopo `3` frame invalidi consecutivi (`fault_consec_frames = 3`) oppure `15` frame bit-identici consecutivi (~`1 s @ 15 Hz`, `stuck_max_frames = 15`, sensore bloccato).
-    - Su singolo frame invalido (`0x00`) o guasto confermato (`0x20`), il bit 0 (`VALID`) va a `0` e il modulo **non forza** `EMERGENCY_STOP` (`tof_action = CLEAR`, `tof_brake_mode = NONE`), demandando al supervisore H7 la transizione a `DEGRADED_L2` (o `FAULT_STOP` in combinazione con altri guasti) secondo Specifiche Sez. 4.6.
+    - **Primi 2 frame invalidi consecutivi (`consec_invalid = 1, 2`):** se esiste gia un'uscita valida precedente, il modulo ripete l'ultima uscita valida mantenendo `bit 0 (VALID) = 1` (evitando falsi `FAULT_STOP` codice 6 su G4 in caso di glitch singolo con sonar frontale guasto), ma sovrascrive con `CLIFF` (`0x09`) + `EMERGENCY_STOP` se la fascia pavimento e rimasta priva di ritorno valido (`cliff_val_cnt == 0` o `cliff_max1 > 250 mm`).
+    - **Dal 3o frame invalido consecutivo** (`fault_consec_frames = 3`) oppure dopo `15` frame bit-identici consecutivi (~`1 s @ 15 Hz`, `stuck_max_frames = 15`, sensore bloccato): alza `TOF_FLAG_SENSOR_FAULT` (`0x20`, `bit 0 = 0`, `bit 5 = 1`) e **non forza** `EMERGENCY_STOP` (`tof_action = CLEAR`, `tof_brake_mode = NONE`), demandando al supervisore H7 la transizione a `DEGRADED_L2` (o `FAULT_STOP` in combinazione con altri guasti).
+    - **Recovery:** dopo un guasto confermato (`0x20`), e sufficiente **1 frame valido** (`total_valid >= 4` e diverso dal frame precedente se era bloccato) per azzerare i contatori di guasto e tornare immediatamente a `bit 0 (VALID) = 1` (`0x01`).
 - **Ingressi (`log_format.md` Sez. 3.2):**
   - `z_mm[64]` (`uint16_t[64]`): distanze in `mm` (`65535` = non valida).
   - `valid_mask_lo`, `valid_mask_hi` (`uint32_t`): bitmask validita celle `z00..z31` e `z32..z63` (shift mascherato `idx0 & 31` per evitare UB C su `idx0 >= 32`).
@@ -54,8 +55,8 @@ Le 6 sequenze sintetiche in `models/matlab_stateflow/tof_zones/sample_logs/` ris
 | `tof_seq2_front_obstacle_15cm.csv` | 40 | Avvicinamento frontale `900 -> 110 mm`, Left libera (`1600 mm`), Right occupata (`320 mm`) | Trigger a frame `33` (`d_front = 133 mm <= 150 mm`), `flags = 0x11`, `action = TURN_LEFT (1)`, `brake = EMERGENCY (2)` | PASS |
 | `tof_seq3_lateral_and_blocked.csv` | 45 | Solo Left (`<=150 mm`) -> Front+Left bloccati (Right libera) -> tutti e 3 bloccati | Frame 1..15: `CLEAR` + `VALID\|OBS_LEFT`; 16..30: `TURN_RIGHT (2)`; 31..45: `EMERGENCY_STOP (3)` | PASS |
 | `tof_seq4_cliff_step_25cm.csv` | 35 | Pavimento piano (`170 mm`) -> scalino (`480 mm`) -> vuoto profondo (`65535`, `valid=0`) | Pre: `flags = 0x01`; scalino e vuoto: `flags = 0x09 (VALID\|CLIFF)`, `action = EMERGENCY_STOP (3)`, `brake = EMERGENCY (2)` | PASS |
-| `tof_seq5_sensor_fault_recovery.csv` | 60 | 2 frame invalidi isolati (`< 3`) -> 9 invalidi consecutivi (`>= 3`) -> recovery -> 20 frame identici (stuck `>= 15`) -> recovery | Isolati: `0x00`; 3+ invalidi: `0x20 (FAULT)`; stuck: `0x20 (FAULT)`; recovery: `0x01`; `action = CLEAR (0)` e `brake = NONE (0)` in tutto lo scenario (decisione `DEGRADED_L2` demandata a H7) | PASS |
-| `tof_seq6_low_contact_and_empty_side.csv` | 30 | 1 pixel basso ignorato -> ostacolo basso `100 mm` su righe `6..7` -> contatto `5 mm` (`< 10 mm`) -> Front+Right bloccati e Left con `0` celle valide | Basso: `front = 102 mm` + `TURN_LEFT`; contatto: `front = 6 mm` + `TURN_LEFT`; Left vuoto (`4000 mm`, `0` celle): `EMERGENCY_STOP (3)` | PASS |
+| `tof_seq5_sensor_fault_recovery.csv` | 60 | 2 frame sparsi con 3 celle pavimento (`< 4`) -> 9 frame vuoti (`valid_mask=0`) -> recovery -> 20 frame identici (`stuck >= 15`) -> recovery | Sparsi: hold `0x01 (CLEAR)`; vuoti 1..2: `0x09 (VALID\|CLIFF)` + `EMERGENCY_STOP`; vuoti 3..9 e stuck: `0x20 (FAULT)` + `CLEAR`/`NONE` (decide H7); recovery in 1 frame: `0x01` | PASS |
+| `tof_seq6_low_contact_and_empty_side.csv` | 45 | 1 pixel basso ignorato -> ostacolo basso `100 mm` su righe `6..7` -> contatto `5 mm` (`< 10 mm`) -> Left con `0` celle valide -> parita Left==Right (`1200 mm`) -> bordo tavolo `< 4` celle valide | Basso: `front = 102 mm` + `TURN_LEFT`; contatto: `front = 6 mm` + `TURN_LEFT`; Left vuoto: `EMERGENCY_STOP (3)`; parita: `TURN_RIGHT (2)`; cliff `< 4` celle: `0x09 (VALID\|CLIFF)` + `EMERGENCY_STOP (3)` | PASS |
 
 Grafici salvati in `models/matlab_stateflow/tof_zones/figures/`:
 - `diagram_rover_tof_zones.png`
@@ -67,12 +68,12 @@ Grafici salvati in `models/matlab_stateflow/tof_zones/figures/`:
 
 ## 3. Verifica Software-in-the-Loop (SIL), MISRA-C e Cross-Compilazione STM32H7
 
-### 3.1 Test SIL (240 frame, 1680 controlli esatti su 7 uscite)
+### 3.1 Test SIL (255 frame, 1785 controlli esatti su 7 uscite)
 
 Comando: `make -C tests/unit/sil_tof_zones clean test misra`
 
 ```text
-[SIL] rover_tof_zones : 240/240 PASS (bit-exact su 7 uscite)
+[SIL] rover_tof_zones : 255/255 PASS (bit-exact su 7 uscite)
 [SIL] ESITO GLOBALE: PASS (codice C rientrante equivalente a Simulink)
 ```
 
@@ -87,12 +88,12 @@ Comando: `arm-none-eabi-gcc -mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard -mth
 
 - **Compilazione:** **0 warning, 0 errori**.
 - **Footprint oggetto (`arm-none-eabi-size`):**
-  - `.text` (Flash): **`1372 B`** (`1.34 KB`)
+  - `.text` (Flash): **`1544 B`** (`1.51 KB`)
   - `.data` (RAM inizializzata): **`0 B`**
-  - `.bss` (RAM statica globale): **`0 B`** (funzione 100% rientrante senza stato globale; stato per istanza `RT_MODEL_rover_tof_zones_T` + `DW_rover_tof_zones_T` = **`148 B`** allocati dal chiamante)
+  - `.bss` (RAM statica globale): **`0 B`** (funzione 100% rientrante senza stato globale; compilata anche con `-Wdouble-promotion -Wconversion` a **0 warning**)
 
 ### 3.4 Regressione Suite Esistenti
 
 - `make -C tests/unit test`: **30/30 PASS**.
-- `make -C tests/unit/g4 test`: **146/146 PASS**.
+- `make -C tests/unit/g4 test`: **154/154** (`test_g4_host`) + **78/78** (`test_sr04`) PASS.
 - `make -C tests/unit/sil_g4_supervisor test`: **610/610 PASS**.
