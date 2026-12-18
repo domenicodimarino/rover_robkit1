@@ -26,18 +26,28 @@ SRCS     := test_g4_host.c \
             $(APP_PURE_SRCS) \
             ../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo/g4_safety_demo.c
 
-TARGET   := build/test_g4_host
+SR04_SRCS := test_sr04.c \
+             ../../../firmware/stm32_g4/App/Src/sr04.c \
+             ../../../firmware/stm32_g4/App/Src/g4_sonar_sched.c
+
+TARGET      := build/test_g4_host
+SR04_TARGET := build/test_sr04
 
 .PHONY: all test misra clean
 
-all: $(TARGET)
+all: $(TARGET) $(SR04_TARGET)
 
 $(TARGET): $(SRCS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(SRCS) -o $(TARGET)
 
-test: $(TARGET)
+$(SR04_TARGET): $(SR04_SRCS) hal_stub/stm32g4xx_hal.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Ihal_stub $(SR04_SRCS) -o $(SR04_TARGET)
+
+test: $(TARGET) $(SR04_TARGET)
 	./$(TARGET)
+	./$(SR04_TARGET)
 
 misra:
 	$(CPPCHECK) --addon=misra --std=c11 --enable=style,warning,performance,portability \
@@ -48,9 +58,11 @@ misra:
 		--suppress=misra-c2012-2.4 \
 		--suppress=misra-c2012-2.5 \
 		--suppress=misra-c2012-8.7 \
+		--suppress=misra-c2012-21.1:hal_stub/stm32g4xx_hal.h \
 		-I../../../firmware/common/inc \
 		-I../../../firmware/stm32_g4/App/Inc \
-		$(APP_PURE_SRCS)
+		-Ihal_stub \
+		$(APP_PURE_SRCS) ../../../firmware/stm32_g4/App/Src/sr04.c
 
 clean:
 	rm -rf build
