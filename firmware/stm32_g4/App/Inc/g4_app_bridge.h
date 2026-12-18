@@ -100,7 +100,8 @@ typedef struct {
     bool                           local_estop_hw;     /**< Pulsante fisico E-Stop locale G4 attivo. */
     bool                           remote_estop_h7;    /**< Ricevuto 0x10 ESTOP_H7 (latched). */
     bool                           remote_estop_esp32; /**< Ricevuto 0x12 ESTOP_ESP32 (latched). */
-    bool                           isolated_by_h7;     /**< Ricevuto 0x18 ISOLATE_H7 verso G4 (latched). */
+    bool                           isolated_by_h7;     /**< Flag diagnostico RX 0x18 ISOLATE_H7 verso G4 (non inibisce TX, Spec. Sez. 4.5). */
+    bool                           temp_sensor_hw_fault; /**< Guasto HW ADC TMP36 fuori range [100..3995] (bit 7 sensor_fault_mask). */
 
     ExtY_g4_supervisor_T           last_out;           /**< Ultime uscite prodotte da g4_supervisor. */
     bool                           has_sup_out;        /**< True dopo almeno un passo del supervisore. */
@@ -257,6 +258,18 @@ bool g4_app_bridge_is_h7_alive(const g4_app_bridge_t *ctx, uint32_t now_ms);
  * @return true se ESP32 ha inviato un frame valido entro 100 ms, false altrimenti.
  */
 bool g4_app_bridge_is_esp32_alive(const g4_app_bridge_t *ctx, uint32_t now_ms);
+
+/**
+ * @brief Indica se H7 ha inviato una richiesta 0x18 ISOLATE_H7 con bersaglio G4.
+ *
+ * Flag puramente diagnostico per il task FreeRTOS/logging: per Spec. Sez. 4.5 G4 non si
+ * auto-inibisce su 0x18 (l'arbitraggio spetta all'ESP32; tx_inhibited scatta solo dopo
+ * 3 deadline miss consecutivi locali, Spec. Sez. 4.8).
+ *
+ * @param ctx Puntatore al contesto del ponte applicativo.
+ * @return true se e stato ricevuto 0x18 ISOLATE_H7 verso G4, false altrimenti.
+ */
+bool g4_app_bridge_is_isolated_by_h7(const g4_app_bridge_t *ctx);
 
 #ifdef __cplusplus
 }

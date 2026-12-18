@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <string.h>
 
-/** @brief Bit 0..6 di g4_supervisor_U.sensor_fault_mask (allineati a build_g4_supervisor.m). */
+/** @brief Bit 0..7 di g4_supervisor_U.sensor_fault_mask (allineati a build_g4_supervisor.m). */
 #define G4_SF_BIT_SONAR_FRONT   (0x0001U)
 #define G4_SF_BIT_SONAR_LEFT    (0x0002U)
 #define G4_SF_BIT_SONAR_RIGHT   (0x0004U)
@@ -22,6 +22,11 @@
 #define G4_SF_BIT_IMU           (0x0010U)
 #define G4_SF_BIT_ENC_LEFT      (0x0020U)
 #define G4_SF_BIT_ENC_RIGHT     (0x0040U)
+#define G4_SF_BIT_TEMP_SENSOR   (0x0080U)
+
+/** @brief Fascia grezza ADC valida per il TMP36 (fuori fascia = corto GND o aperto 3.3 V). */
+#define G4_TMP36_HW_MIN_RAW     (100U)
+#define G4_TMP36_HW_MAX_RAW     (3995U)
 
 /** @brief Limite scala permille joystick [-1000..+1000]. */
 #define G4_JOY_PERMILLE_LIMIT   (1000)
@@ -215,6 +220,7 @@ static bool pack_tx_frame(const g4_app_bridge_t *ctx,
             case ROVER_G4_SONAR_TEMP_FRAME_ID: {
                 struct rover_g4_sonar_temp_t msg;
                 (void)memset(&msg, 0, sizeof(msg));
+                /* TODO: popolare da uscita dedicata quando esposta da g4_supervisor */
                 msg.moving_obs_state = 0U;
                 msg.sudden_obs_flags = ctx->sonar.sudden_obs_flags;
                 msg.sonar_health = ctx->sonar.sonar_health;
@@ -416,6 +422,9 @@ void g4_app_bridge_update_env(g4_app_bridge_t *ctx,
 {
     if (ctx != NULL) {
         g4_env_monitor_update(&ctx->env, joy_x_raw, joy_y_raw, tmp36_raw, batt_raw, dt_ms);
+        /* Solo guasto HW ADC (corto/aperto), non le soglie termiche 45/55 C gia gestite dal supervisore */
+        ctx->temp_sensor_hw_fault = ((tmp36_raw < G4_TMP36_HW_MIN_RAW) ||
+                                     (tmp36_raw > G4_TMP36_HW_MAX_RAW));
     }
 }
 
@@ -449,6 +458,17 @@ bool g4_app_bridge_is_esp32_alive(const g4_app_bridge_t *ctx, uint32_t now_ms)
     }
 
     return alive;
+}
+
+bool g4_app_bridge_is_isolated_by_h7(const g4_app_bridge_t *ctx)
+{
+    bool iso = false;
+
+    if (ctx != NULL) {
+        iso = ctx->isolated_by_h7;
+    }
+
+    return iso;
 }
 
 bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
@@ -574,7 +594,10 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
             out_u->g0_fault_flags = 0U;
         }
 
-        /* Ambiente locale G4 (batteria + TMP36) */
+        /* Ambiente locale G4 (batteria + TMP36; bit 7 solo per guasto HW ADC TMP36) */
+        if (ctx->temp_sensor_hw_fault) {
+            sf_mask |= G4_SF_BIT_TEMP_SENSOR;
+        }
         out_u->batt_pct = ctx->env.batt_pct;
         out_u->temp_deci_c = ctx->env.temp_deci_c;
         out_u->sensor_fault_mask = sf_mask;
@@ -617,6 +640,8 @@ bool g4_app_bridge_apply_supervisor_out(g4_app_bridge_t *ctx,
         if (!ctx->mode.tx_inhibited) {
             if ((out->estop_req != 0U) || (out->op_mode == (uint8_t)ROVER_MODE_STOP)) {
                 g4_stop_reason_t reason = G4_STOP_FAULT_CRITICAL;
+                bool remote_only = (ctx->remote_estop_h7 || ctx->remote_estop_esp32) &&
+                                   (!ctx->local_estop_hw);
                 if (ctx->local_estop_hw) {
                     reason = G4_STOP_BTN_ESTOP;
                 } else if (ctx->remote_estop_h7 || ctx->remote_estop_esp32) {
@@ -625,21 +650,22 @@ bool g4_app_bridge_apply_supervisor_out(g4_app_bridge_t *ctx,
                     /* guasto grave locale/classificatore */
                 }
                 g4_mode_enter_stop(&ctx->mode, reason);
-                if (!ctx->estop_tx_sent) {
+                /* Evita eco 0x11 ESTOP_G4 sul bus se lo stop e stato originato da H7 o ESP32 */
+                if ((!ctx->estop_tx_sent) && (!remote_only)) {
                     ctx->pending_estop_tx = true;
                 }
             } else if (out->op_mode == (uint8_t)ROVER_MODE_DEGRADED_L2) {
-                (void)g4_mode_enter_degraded(&ctx->mode,
-                                             ROVER_MODE_DEGRADED_L2,
-                                             (out->h7_isolated != 0U));
+                (void)g4_mode_sync_supervisor(&ctx->mode,
+                                              ROVER_MODE_DEGRADED_L2,
+                                              (out->h7_isolated != 0U));
             } else if (out->op_mode == (uint8_t)ROVER_MODE_DEGRADED_L1) {
-                (void)g4_mode_enter_degraded(&ctx->mode,
-                                             ROVER_MODE_DEGRADED_L1,
-                                             (out->h7_isolated != 0U));
+                (void)g4_mode_sync_supervisor(&ctx->mode,
+                                              ROVER_MODE_DEGRADED_L1,
+                                              (out->h7_isolated != 0U));
             } else if (out->op_mode == (uint8_t)ROVER_MODE_NORMAL) {
-                if (ctx->mode.mode == ROVER_MODE_INIT) {
-                    (void)g4_mode_start_normal(&ctx->mode);
-                }
+                (void)g4_mode_sync_supervisor(&ctx->mode,
+                                              ROVER_MODE_NORMAL,
+                                              (out->h7_isolated != 0U));
             } else {
                 /* INIT */
             }

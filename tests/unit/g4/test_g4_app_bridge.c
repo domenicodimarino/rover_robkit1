@@ -155,6 +155,10 @@ static void test_defensive_nulls(void)
     ExtY_g4_supervisor_T y;
     g4_app_bridge_t b;
 
+    (void)memset(&f, 0, sizeof(f));
+    (void)memset(&u, 0, sizeof(u));
+    (void)memset(&y, 0, sizeof(y));
+
     g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_init(NULL, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_set_selftest_ok(NULL, true);
@@ -174,6 +178,7 @@ static void test_defensive_nulls(void)
     EXPECT_TRUE(!g4_app_bridge_next_tx(&b, 0U, NULL, NULL), "next_tx NULL frame");
     EXPECT_TRUE(!g4_app_bridge_is_h7_alive(NULL, 0U), "is_h7_alive NULL");
     EXPECT_TRUE(!g4_app_bridge_is_esp32_alive(NULL, 0U), "is_esp32_alive NULL");
+    EXPECT_TRUE(!g4_app_bridge_is_isolated_by_h7(NULL), "is_isolated_by_h7 NULL");
 }
 
 static void test_nominal_loop_sign_and_pacing(void)
@@ -436,7 +441,7 @@ static void test_remote_events_and_g0_encoder_fault(void)
     EXPECT_EQ_INT((int)g4_supervisor_Y.degraded_level, 2, "enc_L -> DEGRADED_L2");
     EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 100, "DEGRADED_L2 -> 100 mm/s");
 
-    /* 0x18 ISOLATE_H7 con target G4 */
+    /* 0x18 ISOLATE_H7 con target G4: flag diagnostico (non inibisce TX, Spec. Sez. 4.5) */
     (void)memset(&iso_msg, 0, sizeof(iso_msg));
     (void)memset(&f, 0, sizeof(f));
     iso_msg.target_board = (uint8_t)ROVER_BOARD_G4;
@@ -445,9 +450,10 @@ static void test_remote_events_and_g0_encoder_fault(void)
     (void)rover_isolate_h7_pack(f.data, &iso_msg, ROVER_CAN_DLC);
     (void)rover_msg_tx_finalize(f.data, &s_iso);
     EXPECT_EQ_INT(g4_app_bridge_on_can_rx(&b, &f, 50U), G4_CAN_RX_OK, "RX 0x18 ISOLATE_H7");
-    EXPECT_TRUE(b.isolated_by_h7, "isolated_by_h7 == true");
+    EXPECT_TRUE(g4_app_bridge_is_isolated_by_h7(&b), "is_isolated_by_h7 == true");
+    EXPECT_TRUE(!b.mode.tx_inhibited, "0x18 non inibisce TX G4");
 
-    /* 0x10 ESTOP_H7 -> porta G4 in FAULT_STOP immediato */
+    /* 0x10 ESTOP_H7 -> porta G4 in FAULT_STOP immediato SENZA eco 0x11 ESTOP_G4 sul bus */
     (void)memset(&estop_msg, 0, sizeof(estop_msg));
     (void)memset(&f, 0, sizeof(f));
     estop_msg.reason = 2U;
@@ -462,6 +468,61 @@ static void test_remote_events_and_g0_encoder_fault(void)
     (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
     EXPECT_EQ_INT((int)g4_supervisor_Y.fsm_state, 3, "ESTOP_H7 -> FAULT_STOP");
     EXPECT_EQ_INT((int)g4_supervisor_Y.estop_req, 1, "estop_req == 1");
+    EXPECT_TRUE(!b.pending_estop_tx, "ESTOP remoto non genera eco 0x11 ESTOP_G4");
+    {
+        rover_can_frame_t tx_after_remote;
+        EXPECT_TRUE(g4_app_bridge_next_tx(&b, 60U, &tx_after_remote, NULL), "TX periodico continua");
+        EXPECT_TRUE(tx_after_remote.id != ROVER_ESTOP_G4_FRAME_ID, "nessun eco 0x11 dopo ESTOP_H7");
+    }
+}
+
+static void test_degraded_recovery_and_tmp36_hw_fault(void)
+{
+    g4_app_bridge_t b;
+    uint8_t s_cmd = 1U;
+    uint8_t s_tof = 1U;
+    uint8_t s_att = 1U;
+    uint8_t s_joy = 1U;
+    uint8_t s_g0 = 1U;
+    uint32_t k;
+
+    reset_supervisor();
+    g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
+    g4_app_bridge_set_selftest_ok(&b, true);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+
+    /* 1. Entra in OPERATIONAL */
+    for (k = 1U; k <= 3U; k++) {
+        uint32_t t = k * 20U;
+        feed_nominal_can(&b, t, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+        (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
+        g4_supervisor_step();
+        (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    }
+    EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "avvio NORMAL");
+
+    /* 2. Guasto HW TMP36 (ADC corto a GND = 0) -> bit 7 in sensor_fault_mask -> DEGRADED_L1 */
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 0U, 3310U, 10U);
+    feed_nominal_can(&b, 80U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+    (void)g4_app_bridge_build_supervisor_in(&b, 80U, &g4_supervisor_U);
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0080U) != 0U, "TMP36 ADC=0 setta bit 7");
+    g4_supervisor_step();
+    (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_DEGRADED_L1, "TMP36 HW fault -> DEGRADED_L1");
+    EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_DEGRADED_L1, "mode sync DEGRADED_L1");
+
+    /* 3. Ripristino TMP36 (raw = 931 -> ~25 C) + 55 cicli puliti (1.1 s) -> recovery DEGRADED -> NORMAL! */
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    for (k = 5U; k <= 60U; k++) {
+        uint32_t t = k * 20U;
+        feed_nominal_can(&b, t, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+        (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
+        g4_supervisor_step();
+        (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    }
+    EXPECT_EQ_INT((int)(g4_supervisor_U.sensor_fault_mask & 0x0080U), 0, "TMP36 sano azzera bit 7");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_NORMAL, "supervisor torna NORMAL dopo 1 s");
+    EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "ctx->mode sincronizzato su NORMAL dopo recovery");
 }
 
 int main(void)
@@ -472,6 +533,7 @@ int main(void)
     test_h7_isolation_no_double_fault_and_isolate_tx();
     test_estop_bypass_and_fail_silent();
     test_remote_events_and_g0_encoder_fault();
+    test_degraded_recovery_and_tmp36_hw_fault();
 
     (void)printf("Unit test g4_app_bridge host: %lu asserzioni eseguite, %lu fallite.\n",
                  (unsigned long)g_tests_run,
