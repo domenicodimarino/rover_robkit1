@@ -59,12 +59,14 @@ extern "C" {
 /** @brief Temperatura usata finche' non arriva il primo 0x39 [gradi C]. */
 #define H7_CAN_TEMP_DEFAULT_C           (25.0F)
 
-/* Bit di H7_ATTITUDE_TOF.tof_flags (0x31), come li legge il supervisore G4. */
+/* Bit di H7_ATTITUDE_TOF.tof_flags (0x31), come li produce il modello T24
+ * (rover_tof_params.m) e li legge il supervisore G4. */
 #define H7_TOF_FLAG_OK                  ((uint8_t)(1U << 0U)) /**< ToF funzionante. */
 #define H7_TOF_FLAG_OBS_LEFT            ((uint8_t)(1U << 1U)) /**< Ostacolo vicino a sinistra. */
 #define H7_TOF_FLAG_OBS_RIGHT           ((uint8_t)(1U << 2U)) /**< Ostacolo vicino a destra. */
 #define H7_TOF_FLAG_CLIFF               ((uint8_t)(1U << 3U)) /**< Vuoto o scalino. */
 #define H7_TOF_FLAG_OBS_FRONT           ((uint8_t)(1U << 4U)) /**< Ostacolo vicino davanti. */
+#define H7_TOF_FLAG_SENSOR_FAULT        ((uint8_t)(1U << 5U)) /**< Guasto ToF confermato (modello T24). */
 
 /**
  * @brief Modo del rover, con gli stessi valori dell'enum H7Mode del modello.
