@@ -105,7 +105,19 @@ function results = run_g4_supervisor_simulations()
     assert(out3.v_cmd_mms(80) == 0 && out3.w_cmd_mrads(80) == 1200 && out3.brake_mode(80) == 0, ...
         'S3: da fermo ruota verso lato sinistro libero (+1200 mrad/s)');
     assert(out3.v_cmd_mms(130) == 200 && out3.w_cmd_mrads(130) == 0, 'S3: riprende marcia dopo fronte libero');
-    fprintf('[PASS] Scenario 3: Ostacolo improvviso <700 mm (emergenza -> rotazione SX +1200 mrad/s -> ripresa)\n');
+
+    % S3b: parita di spazio laterale (1800 == 1800) -> sceglie DESTRA (-1200 mrad/s, Spec. Sez. 4.3)
+    N3b = 60;
+    in3b = make_default_inputs(N3b, ts);
+    in3b.joy_y(:)             = int16(800);
+    in3b.sonar_front_mm(10:40)= uint16(600);
+    in3b.sonar_left_mm(10:40) = uint16(1800);
+    in3b.sonar_right_mm(10:40)= uint16(1800);
+    out3b = run_one_sim(model_name, in3b, ts);
+    assert(out3b.v_cmd_mms(20) == 0 && out3b.w_cmd_mrads(20) == -1200 && out3b.brake_mode(20) == 0, ...
+        'S3b: a parita di spazio laterale deve ruotare a DESTRA (-1200 mrad/s, Spec. Sez. 4.3)');
+    assert(out3b.v_cmd_mms(50) == 200 && out3b.w_cmd_mrads(50) == 0, 'S3b: riprende marcia a fronte libero');
+    fprintf('[PASS] Scenario 3: Ostacolo improvviso <700 mm (SX libero + parita a DESTRA -1200 mrad/s -> ripresa)\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 4: Ostacolo in movimento (1500..3000 mm, L -> F in 15 cicli)
@@ -136,7 +148,7 @@ function results = run_g4_supervisor_simulations()
         out4.v_cmd_mms(55), out4.w_cmd_mrads(55));
 
     % -------------------------------------------------------------------------
-    % SCENARIO 5: Rotazione 180 deg (CLICK_180) + Retromarcia diretta (REV_COMBO)
+    % SCENARIO 5: Rotazione 180 deg (CLICK_180) + Retromarcia diretta con levetta indietro (Spec. Sez. 4.4)
     % -------------------------------------------------------------------------
     N5 = 160; % 3.2 s
     in5 = make_default_inputs(N5, ts);
@@ -145,16 +157,17 @@ function results = run_g4_supervisor_simulations()
     % k=15..19: impulso CLICK_180 (bit2 = 4) da fermo -> 80 cicli a +2000 mrad/s
     in5.joy_buttons(15:19)    = uint8(4);
     in5.h7_cmd_w_mrads(15:96) = int16(2000);
-    % k=110..150: REV_COMBO (bit4 = 16) + stick indietro (-1000) -> -100 mm/s
-    in5.joy_buttons(110:150)  = uint8(16);
+    % k=110..150: sola levetta indietro (-1000, joy_buttons=0, senza combo) -> -100 mm/s (NO 180 deg!)
+    in5.joy_buttons(110:150)  = uint8(0);
     in5.joy_y(110:150)        = int16(-1000);
     in5.h7_cmd_v_mms(110:150) = int16(-100);
     out5 = run_one_sim(model_name, in5, ts);
 
     assert(out5.v_cmd_mms(40) == 0 && out5.w_cmd_mrads(40) == 2000, 'S5: rotazione 180 deg attiva');
     assert(out5.w_cmd_mrads(102) == 0, 'S5: rotazione 180 deg terminata dopo 80 cicli');
-    assert(out5.v_cmd_mms(130) == -100 && out5.brake_mode(130) == 0, 'S5: retromarcia diretta -100 mm/s');
-    fprintf('[PASS] Scenario 5: Rotazione 180 deg (80 cicli a 2000 mrad/s) + REV_COMBO (-100 mm/s)\n');
+    assert(out5.v_cmd_mms(130) == -100 && out5.w_cmd_mrads(130) == 0 && out5.brake_mode(130) == 0, ...
+        'S5: levetta indietro senza combo -> retromarcia diretta -100 mm/s (Spec. Sez. 4.4)');
+    fprintf('[PASS] Scenario 5: Rotazione 180 deg (solo CLICK_180) + retromarcia con levetta indietro (-100 mm/s)\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 6: Boot senza joypad (resta MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch
@@ -215,8 +228,8 @@ function results = run_g4_supervisor_simulations()
     in7a.h7_alive(30:70) = uint8(0);
     % k=71..170: H7 torna viva, ma DEVE restare isolata (Spec. Sez. 4.5)!
     in7a.h7_alive(71:end) = uint8(1);
-    % k=110..140: prova retromarcia REV_COMBO in DEGRADED -> vietata (v=0)
-    in7a.joy_buttons(110:140) = uint8(16);
+    % k=110..140: prova retromarcia con levetta indietro in DEGRADED -> vietata (v=0)
+    in7a.joy_buttons(110:140) = uint8(0);
     in7a.joy_y(110:140)       = int16(-1000);
     % k=160..190: ostacolo a 950 mm in DEGRADED -> EMERGENCY (non dolce!)
     in7a.joy_buttons(160:190) = uint8(0);
@@ -267,7 +280,40 @@ function results = run_g4_supervisor_simulations()
     assert(out7d.fsm_state(190) == 2 && out7d.op_mode(190) == 3 && out7d.degraded_level(190) == 2 && out7d.v_cmd_mms(190) == 100, ...
         'S7d: batteria bassa + temperatura alta (2 guasti eterogenei) -> DEGRADED_L2 (100 mm/s)');
 
-    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso) + DEGRADED_L2 (encoder, ToF singolo, batt+temp eterogenei)\n');
+    % Sub-run 7e: guida AUTONOMA in DEGRADED -> frena <= 1000 mm, ruota verso lato libero (parita DX), riparte (Spec. Sez. 4.6)
+    N7e = 110; % 2.2 s
+    in7e = make_default_inputs(N7e, ts);
+    in7e.joy_buttons(5:7)       = uint8(8); % CLICK_AUTO -> AUTONOMOUS
+    in7e.h7_alive(10:20)        = uint8(0); % isola H7 -> DEGRADED_L1 (120 mm/s)
+    in7e.v_left_mms(20:45)      = int16(120);
+    in7e.v_right_mms(20:45)     = int16(120);
+    in7e.sonar_front_mm(30:75)  = uint16(900);  % ostacolo <= 1000 mm in AUTONOMOUS DEGRADED
+    in7e.sonar_left_mm(30:75)   = uint16(1800); % parita 1800 == 1800 -> sceglie DESTRA (-1200 mrad/s)
+    in7e.sonar_right_mm(30:75)  = uint16(1800);
+    in7e.v_left_mms(46:end)     = int16(0);     % si ferma a k=46 -> inizia rotazione sul posto
+    in7e.v_right_mms(46:end)    = int16(0);
+    in7e.sonar_front_mm(76:end) = uint16(2200); % fronte libero -> riparte a 120 mm/s
+    out7e = run_one_sim(model_name, in7e, ts);
+    assert(out7e.fsm_state(25) == 2 && out7e.drive_mode(25) == 1 && out7e.v_cmd_mms(25) == 120, ...
+        'S7e: AUTONOMOUS DEGRADED_L1 viaggia a 120 mm/s');
+    assert(out7e.v_cmd_mms(38) == 0 && out7e.brake_mode(38) == 2, ...
+        'S7e: ostacolo <= 1000 mm in AUTONOMOUS DEGRADED -> frenata emergenza finche in moto');
+    assert(out7e.v_cmd_mms(60) == 0 && out7e.w_cmd_mrads(60) == -1200 && out7e.brake_mode(60) == 0, ...
+        'S7e: da fermo in AUTONOMOUS DEGRADED ruota verso lato libero (parita DX -1200 mrad/s)');
+    assert(out7e.v_cmd_mms(90) == 120 && out7e.w_cmd_mrads(90) == 0 && out7e.brake_mode(90) == 0, ...
+        'S7e: a fronte libero in AUTONOMOUS DEGRADED riparte a 120 mm/s');
+
+    % Sub-run 7f: piu sonar guasti contano come 1 guasto unico (Spec. Sez. 4.6 + PR #40 -> DEGRADED_L1, non L2)
+    N7f = 50;
+    in7f = make_default_inputs(N7f, ts);
+    in7f.joy_y(:)                 = int16(1000);
+    in7f.sensor_fault_mask(10:40) = uint16(6); % sonar SX + sonar DX guasti, ToF buono
+    in7f.sonar_valid_mask(10:40)  = uint8(1);  % solo front valido
+    out7f = run_one_sim(model_name, in7f, ts);
+    assert(out7f.fsm_state(25) == 2 && out7f.degraded_level(25) == 1 && out7f.v_cmd_mms(25) == 120, ...
+        'S7f: 2 sonar guasti con ToF buono contano come 1 guasto -> DEGRADED_L1 (120 mm/s)');
+
+    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso, multi-sonar=1 fault) + DEGRADED_L2 + AUTO DEGRADED rotazione\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10%/2 s, E-Stop HW) + Consenso diagnostico H7<->G4
@@ -340,14 +386,15 @@ function results = run_g4_supervisor_simulations()
     assert(out8e.fsm_state(195) == 2, 'S8e: batt 27%% in banda isteresi resta DEGRADED');
     assert(out8e.fsm_state(380) == 1 && out8e.op_mode(380) == 1, 'S8e: batt >= 30%% per 2 s + 1 s -> OPERATIONAL');
 
-    % 8f: Rover cieco con H7 isolata + sonar anteriore perso -> FAULT_STOP (fault_code=6)
+    % 8f: Rover cieco con H7 isolata + sonar laterale SX perso (non solo frontale!) -> FAULT_STOP (fault_code=6)
     N8f = 50;
     in8f = make_default_inputs(N8f, ts);
     in8f.h7_alive(10:20) = uint8(0); % isola H7 dopo 5 cicli (k=14)
-    in8f.sonar_valid_mask(25:end) = uint8(6); % perde sonar anteriore (bit0=0) con H7 gia isolata
+    in8f.sonar_valid_mask(25:end) = uint8(5); % perde sonar SX (bit1=0, frontale ancora OK!) con H7 gia isolata
     out8f = run_one_sim(model_name, in8f, ts);
     assert(out8f.fsm_state(20) == 2 && out8f.h7_isolated(20) == 1, 'S8f: H7 isolata -> DEGRADED_L1');
-    assert(out8f.fsm_state(30) == 3 && out8f.fault_code(30) == 6 && out8f.estop_req(30) == 1, 'S8f: H7 isolata + sonar F KO -> rover cieco FAULT_STOP');
+    assert(out8f.fsm_state(30) == 3 && out8f.fault_code(30) == 6 && out8f.estop_req(30) == 1, ...
+        'S8f: H7 isolata + qualsiasi sonar KO (SX) -> rover cieco FAULT_STOP (Spec. Sez. 4.6)');
 
     % 8g: Monitor consenso attivo anche durante frenata ostacolo (G4 frena, H7 comanda v>0 -> loggato, NO FAULT_STOP)
     N8g = 50;
@@ -371,17 +418,17 @@ function results = run_g4_supervisor_simulations()
     assert(out8h.h7_disagree_cnt(17) == 3 && out8h.fsm_state(25) == 1 && out8h.h7_isolated(25) == 0 && out8h.estop_req(25) == 0, ...
         'S8h: disaccordo durante emergenza ToF solo diagnostico (NO FAULT_STOP, NO isolamento)');
 
-    % 8i: 3 guasti non gravi eterogenei (1 sensore + H7 isolata + batteria bassa) -> FAULT_STOP (fault_code=7)
+    % 8i: 3 guasti non gravi eterogenei (IMU + H7 isolata + batteria bassa) -> FAULT_STOP (fault_code=7)
     N8i = 150; % 3.0 s
     in8i = make_default_inputs(N8i, ts);
-    in8i.sensor_fault_mask(10:end) = uint16(2);  % 1 sensore guasto (sonar SX bit1)
-    in8i.h7_alive(10:20)           = uint8(0);   % + H7 isolata al ciclo 14 -> 2 guasti non gravi (DEGRADED)
+    in8i.sensor_fault_mask(10:end) = uint16(16); % 1 sensore guasto (IMU bit4, non acceca il rover)
+    in8i.h7_alive(10:20)           = uint8(0);   % + H7 isolata al ciclo 14 -> 2 guasti non gravi (DEGRADED_L2)
     in8i.batt_pct(30:end)          = uint8(24);  % + batteria <= 25% per 2 s (k=30..129) -> 3o guasto non grave!
     out8i = run_one_sim(model_name, in8i, ts);
     assert(out8i.fsm_state(128) == 2 && out8i.op_mode(128) == 3 && out8i.degraded_level(128) == 2 && out8i.estop_req(128) == 0, ...
-        'S8i: con 2 guasti non gravi eterogenei (sonar SX + H7 isolata) e in DEGRADED_L2');
+        'S8i: con 2 guasti non gravi eterogenei (IMU + H7 isolata) e in DEGRADED_L2');
     assert(out8i.fsm_state(129) == 3 && out8i.estop_req(129) == 1 && out8i.fault_code(129) == 7, ...
-        'S8i: 3 guasti non gravi eterogenei (sonar + H7 + batt bassa) -> FAULT_STOP (fault_code=7)');
+        'S8i: 3 guasti non gravi eterogenei (IMU + H7 + batt bassa) -> FAULT_STOP (fault_code=7)');
 
     fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti non gravi eterogenei + consenso diagnostico\n');
 
@@ -546,7 +593,7 @@ function export_fig2(out4, out5, out6, in6, out_png)
     yyaxis right;
     stairs(out5.t, double(out5.w_cmd_mrads), 'm-', 'LineWidth', 1.5);
     ylabel('\omega_{cmd} [mrad/s]'); ylim([-200 2300]);
-    title('Scenario 5: Rotazione 180 deg da Fermo (CLICK\_180) + Retromarcia Diretta (REV\_COMBO -100 mm/s)');
+    title('Scenario 5: Rotazione 180 deg da Fermo (CLICK\_180) + Retromarcia Diretta (Levetta Indietro -100 mm/s)');
     legend('v_{cmd}', '\omega_{cmd}', 'Location', 'northeast');
     grid on;
 
