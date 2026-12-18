@@ -18,7 +18,7 @@
 #define ROVER_WHEEL_RADIUS_M            (0.0325F)
 #define ROVER_WHEEL_BASE_MM             (135U)
 #define ROVER_WHEEL_BASE_M              (0.135F)
-#define ROVER_ENCODER_TICKS_PER_REV     (1092U)       /**< 3 impulsi/giro motore * 4 fronti * riduttore 1:91 (confermato su kit) */
+#define ROVER_ENCODER_TICKS_PER_REV     (1092U)       /**< 1092 tick/giro ruota confermati su kit (3 impulsi * 4 fronti * riduttore ~1:91 dedotto; UM3457 riporta 1:45 teorico) */
 #define ROVER_ENCODER_M_PER_TICK        (0.00018700F) /**< 2*pi*0.0325 / 1092 [m/tick] */
 
 /* ==================== 2. Limiti di velocita, rotazione e rampe ==================== */
