@@ -1,15 +1,23 @@
 # Specifiche di progetto – Mini Rover
 
-**Versione 1.3 – bozza da approvare in gruppo**
+**Versione 1.4 – bozza da approvare in gruppo**
 
-Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa è nel documento *Suddivisione dei compiti*.
+Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo decide il gruppo: ogni board ha un autore (H7, G4, G0, ESP32).
+
+**Correzioni della v1.4 (18/12, dopo la revisione della PR #40)**
+- Tabella dei messaggi (4.7) completa: aggiunti 0x012 e 0x041; ID della G4 separati (0x038 distanze, 0x039 stato dei sonar e temperatura, 0x03B batteria e diagnostica).
+- Tabella dei guasti (4.6): G0 muto, rail 6 V del G0 fuori range, tutti e due gli encoder guasti (decisioni del 17/12).
+- Una sola definizione di "rover cieco".
+- La SD non può condividere la SPI con il controller CAN (sez. 4.7).
+- Tabella dei task (4.8) allineata ai task reali; i task della H7 sono in `docs/specs/h7_task_freertos.md`.
+- Joypad scelto (8BitDo Ultimate 2C, BLE), cartelle del repository aggiornate, tolti i rimandi a documenti non pubblicati.
 
 **Novità della v1.3**
 - Comandi da un **joypad Bluetooth collegato all'ESP32** (non più joystick e pulsanti su G4): il rover si può guidare a mano anche se muore G4 o H7 (punto aperto 12).
 - Pulsante del joypad: 1 click = giro di 180° e poi avanti, 2 click = guida autonoma on/off. Niente pulsante rosso.
 - In caso di disaccordo tra H7 e G4 decide **sempre** H7: G4 ed ESP32 non possono fermare il rover.
 - Guasto grave → stop definitivo; guasto non grave → modalità degradata a velocità ridotta, **senza fermarsi**.
-- Rover cieco (nessun sensore che vede davanti) → stop definitivo. ESP32 persa → stop definitivo.
+- Rover cieco (ToF non disponibile e almeno un sonar non disponibile, oppure ToF non disponibile e G4 persa) → stop definitivo. ESP32 persa → stop definitivo.
 - Joypad perso o guasto → il rover passa in guida autonoma. All'accensione resta in manuale, fermo, finché il joypad non si è collegato la prima volta (17/12).
 - Tre guasti non gravi di qualunque tipo → stop, non solo tre sensori (17/12).
 - Nuova sezione 4.10: il modello di H7 (classificatore dei guasti, supervisore INIT / OPERATIONAL / DEGRADED / FAULT_STOP, chart separati collegati da segnali) e cosa sa la H7.
@@ -169,7 +177,7 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
 **Impostazioni dei modelli Simulink:**
 - niente `double` in nessun modello, tutto in `single`;
 - G0 (Cortex-M0+, senza unità per i numeri con la virgola, 36 KB di RAM):
-  - i calcoli in `single` vengono emulati in software: il tempo si misura con il WCET (A4);
+  - i calcoli in `single` vengono emulati in software: il tempo si misura con il WCET;
   - se il ciclo da 10 ms non basta, PID e odometria passano in virgola fissa;
 - Embedded Coder con il target generico ERT:
   - solo tempo discreto, nessun tempo assoluto;
@@ -240,12 +248,12 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
 | Notazione del modello | Stateflow **a grafico**: stati annidati, eventi, `after`/`duration` | Stateflow **a grafico flat**: un solo livello, nessun `after`/`duration`, contatori espliciti |
 | Calcoli | numeri decimali (`single`) | numeri interi `int16`/`int32` (distanze in mm, velocità in mm/s, angoli in mrad) |
 | Generazione del codice | Embedded Coder con funzioni rientranti, ottimizzazione `-O2` | Embedded Coder con funzioni non rientranti e dati statici, ottimizzazione `-Os` |
-| Autore | P1 | P2 |
+| Autore | autore della H7 | autore della G4 |
 
 **Il punto in comune è Embedded Coder.** La traccia chiede espressamente Stateflow ed Embedded Coder, quindi lo usano tutte e due le board. Il rischio di un errore del generatore che colpisca entrambe si riduce così:
 - algoritmi diversi, notazione diversa, aritmetica diversa e impostazioni di generazione diverse, che producono codice C con struttura diversa;
 - per ogni board si confronta il codice generato con il modello sugli stessi ingressi (prova SIL);
-- per H7 e G4 insieme si confrontano le decisioni sugli stessi dati registrati (test B10).
+- per H7 e G4 insieme si confrontano le decisioni sugli stessi dati registrati (prova di confronto H7–G4).
 
 Per il resto le due board non hanno niente in comune oltre al formato dei messaggi. I due autori non si scambiano modelli finché non hanno finito.
 
@@ -257,7 +265,7 @@ Per il resto le due board non hanno niente in comune oltre al formato dei messag
 
 **Board che si blocca.** Se una board non manda messaggi validi per 100 ms:
 - l'altra passa in modalità degradata e continua, in manuale con il joypad o in guida autonoma (se muore G4, H7 guida in autonoma con il solo ToF, sez. 4.10);
-- l'ESP32, dopo 150 ms, passa al comando dell'altra board (con velocità limitata);
+- l'ESP32, dopo 150 ms, passa al comando dell'altra board (che, in degradata, limita già la velocità);
 - l'ESP32, se non riceve niente da nessuna delle due per 200 ms, ferma i motori;
 - il G0, se non riceve niente dall'ESP32 per 250 ms, ferma i motori da solo.
 
@@ -266,13 +274,13 @@ Una board esclusa resta esclusa fino allo spegnimento, anche se si riavvia.
 ### 4.6 Guasti e modalità degradata
 **Regola generale.**
 - **Guasto grave** → il rover si ferma e resta fermo fino allo spegnimento.
-- **Rover cieco** (nessun sensore che vede gli ostacoli davanti) → come un guasto grave.
+- **Rover cieco** (ToF non disponibile e almeno un sonar non disponibile, oppure ToF non disponibile e G4 persa) → come un guasto grave.
 - **Guasto non grave** → il rover passa in **modalità degradata** e continua a muoversi a velocità ridotta, **senza fermarsi**. Per ora, in prova, si torna in modalità normale se il guasto sparisce (sez. 4.10).
 - **Batteria bassa o temperatura alta** → come un guasto non grave: il rover passa in modalità degradata, e la velocità ridotta della degradata soddisfa la richiesta della traccia (ESD-22). Quando la batteria torna ≥ 30% per 2 s o la temperatura ≤ 40 °C per 3 s la causa sparisce (isteresi, per non rimbalzare).
 
 **Velocità ridotte:**
 - **Livello 1:** 0,12 m/s, in modalità degradata (qualunque sia la causa).
-- **Livello 2:** 0,10 m/s, con due guasti non gravi o un guasto che riduce i sensori (ToF, encoder). Più in basso gli encoder danno troppo pochi impulsi per un controllo stabile: a 0,08 m/s sarebbero circa 2 impulsi ogni 10 ms. Il valore si conferma con le prove EDC.
+- **Livello 2:** 0,10 m/s, con due guasti non gravi o un guasto che riduce i sensori (ToF, encoder). Con 1092 impulsi per giro della ruota, a 0,10 m/s sono circa 5 impulsi ogni 10 ms; più in basso il controllo diventa meno stabile. Il valore minimo si conferma con le prove EDC.
 - **Stop:** con tre guasti non gravi di qualunque tipo (sensori, sonar, batteria bassa, temperatura alta, G4 persa, autotest), o quando il rover diventa cieco.
 
 In modalità degradata:
@@ -287,15 +295,17 @@ In modalità degradata:
 | G4 morta + ToF guasto | grave (cieco) | combinazione dei due casi | stop |
 | ToF guasto + almeno un sonar guasto | grave (cieco) | diagnosi dei sensori | stop |
 | ESP32 morta | grave | nessun messaggio valido per 100 ms | stop: i comandi non arrivano più al G0 (che comunque ferma i motori dopo 250 ms) |
+| G0 muto (ESP32 viva) | grave | 0x040 assente da 250 ms, o mai arrivato entro 2 s dall'accensione | stop |
+| Rail 6 V del G0 fuori range | grave | bit 7 di `g0_fault_flags` (0x040) | stop |
 | H7 e G4 morte | grave | ESP32 e G0 non ricevono comandi | stop |
 | Un motore non risponde | grave | ruota ferma anche se comandata, per 0,3 s | stop |
 | Driver motori in errore | grave | segnale di guasto del driver | stop |
 | Motori fermi senza errore del driver | grave | nessuna ruota si muove per 0,5 s | stop |
-| Un encoder guasto | non grave | la ruota gira (lo confermano l'altro encoder e il giroscopio) ma l'encoder non conta | degradata, livello 2 |
+| Un encoder guasto | non grave | la ruota gira (lo confermano l'altro encoder e il giroscopio) ma l'encoder non conta | degradata, livello 2. Tutti e due gli encoder guasti → grave (come motore guasto), stop |
 | IMU guasta | non grave | non risponde, dati bloccati o impossibili, le due IMU non concordano | degradata, livello 1 |
 | Magnetometro (bussola) guasto | non grave | non risponde o dà valori bloccati | degradata, livello 1 |
 | ToF guasto (sonar buoni) | non grave | non risponde o dà valori bloccati | degradata, livello 2 |
-| Un sonar guasto (ToF buono) | non grave | non risponde o dà valori bloccati | degradata, livello 1 o 2. La H7 lo sa dal flag "sonar OK" di G4 |
+| Un sonar guasto (ToF buono) | non grave | non risponde o dà valori bloccati | degradata, livello 1 (livello 2 se c'è anche un altro guasto non grave). La H7 lo sa dal flag "sonar OK" di G4 |
 | Joypad perso o guasto | – | Bluetooth scollegato, oppure valore impossibile per 100 ms | guida autonoma (sez. 4.1) |
 | Temperatura ≥ 45 °C per 3 s | non grave | sensore su G4, valore mandato sul CAN | degradata, finché non torna ≤ 40 °C per 3 s |
 | Temperatura ≥ 55 °C per 5 s | grave | sensore su G4 | stop |
@@ -312,12 +322,14 @@ Tutti i messaggi sono descritti **una sola volta** nel file `firmware/common/rov
 | ID | Messaggio | Chi lo manda | Ogni |
 |---|---|---|---|
 | 0x010 / 0x011 | Stop di emergenza (guasto grave della board che sta comandando) | H7 / G4 | quando serve |
+| 0x012 | Stop dell'ESP32 (tutte e due le board mute o escluse) | ESP32 | quando serve |
 | 0x018 / 0x019 | Richiesta di escludere l'altra board | H7 / G4 | quando serve |
 | 0x020 / 0x021 | Comando di guida (velocità, rotazione, tipo di frenata) | H7 / G4 | 20 ms |
 | 0x030–0x033 | Dati dei sensori di H7 | H7 | 20 ms |
-| 0x038, 0x039, 0x03B | Dati dei sensori di G4: distanze dei tre sonar, temperatura (valore), flag "sonar OK" (tutti e tre i sonar funzionano) | G4 | 20 ms |
+| 0x038 / 0x039 / 0x03B | Dati di G4: distanze dei 3 sonar / stato dei sonar (flag "sonar OK") e temperatura / batteria e diagnostica | G4 | 20 ms |
 | 0x03A | Comandi del joypad (levetta, click, joypad collegato e valido) | ESP32 | 20 ms |
 | 0x040 | Velocità delle ruote e stato del G0 | ESP32 | 20 ms |
+| 0x041 | IMU del G0 e tensione del rail 6 V | ESP32 | 50 ms |
 | 0x050 | Odometria del G0 | ESP32 | 100 ms |
 | 0x058 | Stato dell'ESP32 | ESP32 | 100 ms |
 
@@ -328,13 +340,13 @@ Tutti i messaggi sono descritti **una sola volta** nel file `firmware/common/rov
   - H7 li legge appena arrivano, tramite interrupt;
   - i due buffer lavorano in cascata.
 
-  Se nelle prove (B1) si perdono comunque messaggi, i dati dei sensori si mandano ogni 40 ms, cioè alla frequenza dei sonar, invece che ogni 20 ms.
-- **UART tra H7 e G4:** porta una copia dei dati dei sensori. Se un messaggio CAN arriva rovinato si usa la copia. Se si guasta la UART, il sistema continua.
+  Se nelle prove sul banco si perdono comunque messaggi, i dati dei sensori si mandano ogni 40 ms, cioè alla frequenza dei sonar, invece che ogni 20 ms.
+- **UART tra H7 e G4:** porta una copia del comando di guida e dei dati dei sensori ogni 20 ms, e degli stop e delle richieste di esclusione quando servono. Se un messaggio CAN arriva rovinato si usa la copia. Se si guasta la UART, il sistema continua.
 - **UART tra ESP32 e G0:** comandi verso il G0 e telemetria indietro, con CRC.
 - **Prima del CAN (banco EDC):** mentre si cabla il bus CAN, H7 può parlare temporaneamente col G0 attraverso il cavo originale del kit usando lo stesso formato `rover.dbc`, così si provano i controlli EDC senza bloccare il lavoro.
-- **SD su H7:** condivide la SPI con il controller CAN. Può tenerla al massimo 0,3 ms per volta, altrimenti si perdono messaggi CAN.
-  - La scheda SD può restare occupata 5–20 ms a ogni scrittura di un blocco. Il task SD non la aspetta tenendo la SPI: invia i 512 byte, libera la SPI e controlla al ciclo successivo se la scrittura è finita.
-  - Se nonostante questo il limite non si rispetta, il logging (che è opzionale) si toglie.
+- **SD su H7 (opzionale):** **non** può condividere la SPI con il controller CAN. A 4 Mbit/s un blocco da 512 byte tiene il bus per più di 1 ms, e una SD non permette di rilasciare il CS a metà blocco: si perderebbero messaggi CAN.
+  - La SD si usa solo con una periferica dedicata (SDMMC o un'altra SPI su pin liberi), e il task SD non aspetta la fine della scrittura (la scheda può restare occupata 5–20 ms per blocco).
+  - Se non c'è una periferica libera, il logging si toglie e nelle prove i dati vanno sulla UART di debug.
 
 ### 4.8 Task e tempi (RTSA)
 - **Priorità:** più alta ai task con periodo più breve; lo stop di emergenza ha la priorità più alta di tutti.
@@ -347,10 +359,10 @@ Tutti i messaggi sono descritti **una sola volta** nel file `firmware/common/rov
 
 | Scheda | Task principali |
 |---|---|
-| H7 | Stop (a evento) · ToF (quando c'è un nuovo dato, circa 15 Hz) · Sensori IMU e bussola 20 ms → Supervisione 20 ms → Trasmissione 20 ms · Degradata 20 ms · Diagnostica 100 ms · SD 200 ms |
+| H7 | Stop (a evento) · CAN (interrupt + ogni 4 ms) · Sensori IMU, bussola e batteria 20 ms → Supervisione 20 ms → Degradata 20 ms (solo in degradata) · ToF (nuovo dato, circa 15 Hz) · UART di riserva 20 ms · Diagnostica 100 ms · SD 200 ms (solo con periferica dedicata). Periodi, deadline e priorità in `docs/specs/h7_task_freertos.md` |
 | G4 | Stop (a evento) · Temperatura 10 ms · Sonar 40 ms · Supervisione 20 ms → Trasmissione 20 ms · Degradata 20 ms · Diagnostica 100 ms |
-| G0 | Sicurezza (a evento) · PID e rampe 10 ms · IMU e odometria 20 ms · Telemetria 20 ms |
-| ESP32 | Ricezione CAN e inoltro (a evento) · Joypad Bluetooth 20 ms · Controllo timeout 10 ms · Stato 100 ms |
+| G0 | Sicurezza (a evento) · PID e rampe 10 ms · Ricezione comandi dall'ESP32 · IMU e odometria 20 ms · Telemetria 20 ms · Diagnostica 100 ms |
+| ESP32 | Stop (a evento) · Ricezione CAN e inoltro al G0 ogni 4 ms · Controllo timeout 10 ms · Degradata 20 ms · Stato 100 ms · Joypad Bluetooth 20 ms (timer BTstack sul Core 0) |
 
 ### 4.9 Licenze
 - File scritti da noi: GPL-3.0-or-later (la traccia chiede GPLv2 o successiva).
@@ -409,7 +421,7 @@ Il modello di H7 rappresenta **solo lo stato interno della H7**: usa solo inform
 
 **Cause di FAULT_STOP nel classificatore:** batteria ≤ 10% per 2 s, temperatura ≥ 55 °C per 5 s, ESP32 persa, motore o driver guasti, rover cieco (ToF guasto e sonar non disponibili o G4 persa; i sonar si valutano dopo il primo messaggio di G4), tre guasti non gravi di qualunque tipo.
 
-Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra).
+Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra), tranne "G4 persa", che resta fino allo spegnimento (sez. 4.5).
 
 **GUIDA**
 - si parte da MANUAL e ci si resta finché il joypad non si è collegato almeno una volta;
@@ -436,13 +448,13 @@ Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra).
 
 | Informazione | Da dove arriva | Chi la usa |
 |---|---|---|
-| Distanze dei tre sonar | G4 (0x038, 0x039, 0x03B) | SICUREZZA / OSTACOLI |
-| Flag "sonar OK" (tutti e tre funzionano) | G4 (0x038, 0x039, 0x03B) | classificatore (sonar guasto non grave, rover cieco) |
-| Temperatura (valore) | G4 (0x038, 0x039, 0x03B) | classificatore (≥ 45 °C non grave, ≥ 55 °C grave) |
+| Distanze dei tre sonar | G4 (0x038) | SICUREZZA / OSTACOLI |
+| Flag "sonar OK" (tutti e tre funzionano) | G4 (0x039) | classificatore (sonar guasto non grave, rover cieco) |
+| Temperatura (valore) | G4 (0x039) | classificatore (≥ 45 °C per 3 s non grave, ≥ 55 °C per 5 s grave) |
 | Distanze del ToF, scalino | sensore H7 | SICUREZZA / OSTACOLI |
 | Inclinazione (pitch, roll) | IMU H7 | SICUREZZA / OSTACOLI |
 | Guasto di ToF, magnetometro, IMU | diagnosi dei sensori H7 | classificatore (non grave) |
-| Livello della batteria | ADC H7 | classificatore (≤ 25% non grave, ≤ 10% per 2 s grave) |
+| Livello della batteria | ADC H7 | classificatore (≤ 25% per 2 s non grave, ≤ 10% per 2 s grave) |
 | Encoder, motore, driver | G0 (0x040) | classificatore (encoder non grave, motore e driver gravi) |
 | G4 / ESP32 rispondono | messaggi validi negli ultimi 100 ms | classificatore (G4 persa non grave, ESP32 persa grave) |
 | Autotest dei sensori finito | H7 all'accensione | classificatore (fine di INIT; non concluso entro 2 s → non grave) |
@@ -458,8 +470,8 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 |---|---|---|
 | Sonar | da scegliere dopo una prova a 3 m su un pannello 30×30 cm. Candidati: US-100 o HC-SR04P (funzionano a 3,3 V, quindi niente partitore sull'uscita ECHO verso G4); l'HC-SR04 classico spesso non arriva a 3 m | portata reale e apertura del cono |
 | Temperatura | TMP36 (funziona a 3,3 V) | – |
-| Joypad | joypad Bluetooth collegato all'ESP32 | modello da scegliere: compatibilità con lo stack Bluetooth dell'ESP32 (Classic o BLE) |
-| Transceiver CAN | SN65HVD230 (3,3 V) su tutte le schede | i moduli MCP2515 economici sono a 5 V |
+| Joypad | **scelto:** 8BitDo Ultimate 2C, Bluetooth LE, collegato all'ESP32 con Bluepad32 (`third_party/bluepad32`) | – |
+| Transceiver CAN | SN65HVD230 (3,3 V) previsto su tutte le schede | nelle prove sono stati usati moduli a 5 V (MCP2551 sulla G4, modulo MCP2515 sulla H7): da sostituire o adattare |
 | Batteria | 4×AA o LiPo 2S con step-down | serve per la tabella tensione → percentuale. Il partitore già presente sul G0 legge al massimo 7,26 V: va bene per il rail a 6 V o per 4×AA, non per una LiPo 2S collegata direttamente (8,4 V) |
 | Strumenti | secondo ST-LINK, analizzatore logico, sniffer CAN, Tracealyzer, Visual Paradigm, Fritzing | licenza Embedded Coder in MATLAB |
 | Generatori | `cantools` (open source) | verificare in MATLAB (`ver`) che ci sia Embedded Coder. Fixed-Point Designer non è indispensabile: G4 usa interi nativi `int16`/`int32` con unità scelte (mm, mm/s, mrad) |
@@ -481,18 +493,30 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 11. Trattandosi di un unico rover, confermate che il PID di basso livello delle ruote resta sul G0 (10 ms) per tutte le consegne (RTSA, EDC ed ESD), mentre la diversità di livello 2 tra H7 e G4 copre la supervisione, la gestione ostacoli/guasti e il controllo di direzione?
 12. La traccia (REQ-OBB-01) chiede un joystick collegato a G4. Va bene un joypad Bluetooth collegato all'ESP32, che manda i comandi sul CAN a H7 e G4? Così la guida manuale resta possibile anche se muore G4. Se non va bene, si aggiunge un joystick su G4 e il joypad resta come comando di riserva.
 
+**Punti ancora in discussione nel gruppo** (non decisi in questo documento):
+- velocità in guida autonoma: la massima permessa (0,25 m/s) o un valore più basso (la G4 oggi usa 0,18 m/s);
+- 0,25 m/s come velocità massima, da confermare con le prove a terra;
+- finestra di tempo per riconoscere un ostacolo in movimento;
+- sonar guasti contati uno per uno o come un unico guasto;
+- misura della velocità delle ruote: tempo tra due impulsi o impulsi in una finestra fissa;
+- arbitro dell'ESP32 e lettura del joypad scritti a mano in C invece che in Stateflow;
+- i due punti aperti da Alessandro nella revisione della PR #21.
+
 ---
 
 ## 7. Organizzazione del repository
 
 ```
-firmware/common/      rover.dbc (messaggi), parametri (rover_params.h), cantools/ (codec generato)
+firmware/common/      rover.dbc (messaggi), parametri (inc/rover_params.h), cantools/ (codec generato),
+                      inc/rover_msg.h + src/rover_msg.c (numero di sequenza e CRC)
 firmware/stm32_h7/    firmware H7 + EmbeddedCoder/
 firmware/stm32_g4/    firmware G4 + EmbeddedCoder/
 firmware/stm32_g0/    firmware G0 + EmbeddedCoder/
 firmware/esp32/       firmware ESP32 + EmbeddedCoder/
 firmware/esp32_sim/   simulatore dei messaggi CAN per i test
-models/               modelli Simulink/Stateflow (models/matlab_stateflow/h7/ = modello H7), UML (Visual Paradigm)
+models/               modelli Simulink/Stateflow (matlab_stateflow/), UML (uml/)
+tools/                strumenti: identificazione dei motori (motor_id), analisi RTSA (rtsa_schedulability)
+third_party/          librerie esterne (bluepad32 per il joypad)
 tests/                test di unità e di integrazione con i risultati
 hardware/             Fritzing, foto e video del cablaggio
 docs/                 specifiche, documenti RTSA ed EDC, manuali
