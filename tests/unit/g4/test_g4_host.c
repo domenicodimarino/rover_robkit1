@@ -336,7 +336,27 @@ static void test_g4_sonar_sched(void)
     ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_RIGHT));
     g4_sonar_sched_record(&s, G4_SONAR_ID_RIGHT, true, 1500U, false, 600U);
     ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT) != 0U);
-    ASSERT_EQ_INT(255, g4_sonar_sched_front_age_ms(&s, 1000U));
+    /* 10 letture consecutive in spazio aperto (OPEN_SPACE) su FRONT -> sensore SANO (no DEGRADED!) */
+    for (uint8_t i = 0U; i < 10U; i++) {
+        g4_sonar_sched_record_status(&s, G4_SONAR_ID_FRONT, G4_SONAR_READ_OPEN_SPACE,
+                                     0U, false, 650U + (uint32_t)i * 40U);
+    }
+    ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_FRONT_BIT) != 0U);
+    ASSERT_EQ_INT(0, s.consec_timeout[G4_SONAR_ID_FRONT]);
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_FRONT));
+    ASSERT_EQ_INT(0, s.sudden_obs_flags & G4_SUDDEN_FRONT_BIT);
+    ASSERT_EQ_INT(10, g4_sonar_sched_front_age_ms(&s, 1020U));
+
+    /* 5 guasti HW consecutivi su RIGHT -> fault, poi recupero anche tramite OPEN_SPACE */
+    for (uint8_t i = 0U; i < G4_SONAR_FAULT_CONSEC_TO; i++) {
+        g4_sonar_sched_record_status(&s, G4_SONAR_ID_RIGHT, G4_SONAR_READ_HW_FAULT,
+                                     G4_SONAR_TIMEOUT_MM, false, 1100U + (uint32_t)i * 40U);
+    }
+    ASSERT_EQ_INT(0, s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT);
+    g4_sonar_sched_record_status(&s, G4_SONAR_ID_RIGHT, G4_SONAR_READ_OPEN_SPACE, 0U, false, 1400U);
+    ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT) != 0U);
+    ASSERT_EQ_INT(0, s.consec_timeout[G4_SONAR_ID_RIGHT]);
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_RIGHT));
 }
 
 /* =========================================================================

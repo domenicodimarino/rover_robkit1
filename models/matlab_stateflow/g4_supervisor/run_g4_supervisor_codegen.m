@@ -226,8 +226,10 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.sonar_front_mm(:) = uint16(3500);
     inp.sonar_left_mm(:)  = uint16(3500);
     inp.sonar_right_mm(:) = uint16(3500);
-    % Primi 4 cicli senza joypad connesso -> DEVE restare MANUAL (non parte autonomo al boot)
+    % Primi 4 cicli senza joypad connesso -> DEVE restare MANUAL e ignorare stick/click
     inp.joy_health(1:4)   = uint8(0);
+    inp.joy_y(2:3)        = int16(800);
+    inp.joy_buttons(2:3)  = uint8(4); % CLICK_180 ignorato se joy_health != 1
     inp.joy_y(5:25)       = int16(800);
     inp.h7_cmd_v_mms(5:25)= int16(200);
     inp.v_left_mms(5:25)  = int16(200);
@@ -242,8 +244,9 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.joy_buttons(26:40)   = uint8(16);
     inp.joy_y(26:40)         = int16(-1000);
     inp.h7_cmd_v_mms(26:40)  = int16(-100);
-    % Perdita joypad dopo connessione (joy_ever_seen=1) -> AUTONOMOUS + ToF cliff + pitch
-    inp.joy_health(42:55)    = uint8(0);
+    % Perdita joypad dopo connessione (joy_ever_seen=1) -> AUTONOMOUS + click ignorato anche con joy_health=1 + ToF cliff + pitch
+    inp.joy_health(42:47)    = uint8(0);
+    inp.joy_buttons(49:51)   = uint8(4); % CLICK_180 in AUTONOMOUS con joy_health=1 -> ignorato (Spec. Sez. 4.1)
     inp.h7_cmd_v_mms(42:55)  = int16(180);
     inp.tof_flags(56:62)     = uint8(9); % cliff
     inp.h7_cmd_v_mms(56:70)  = int16(0);
@@ -256,10 +259,12 @@ function [inp, out] = build_sil_episode_3(model_name, ts)
     inp = base_inp(N, ts);
     inp.joy_y(:)        = int16(1000);
     inp.h7_cmd_v_mms(:) = int16(250);
-    % Guasto encoder -> DEGRADED_L2 (100 mm/s), poi rientra dopo 50 cicli
+    % Guasto ToF singolo (k=3..4) e poi encoder (k=5..15) -> DEGRADED_L2 (100 mm/s), poi rientra dopo 50 cicli
+    inp.sensor_fault_mask(3:4)  = uint16(8);
+    inp.tof_flags(3:4)          = uint8(32);
     inp.sensor_fault_mask(5:15) = uint16(32);
-    inp.h7_cmd_v_mms(5:64)      = int16(100);
-    inp.h7_mode(5:64)           = uint8(2); % H7Mode::DEGRADED = 2 (omogeneo a fsm_state)
+    inp.h7_cmd_v_mms(3:64)      = int16(100);
+    inp.h7_mode(3:64)           = uint8(2); % H7Mode::DEGRADED = 2 (omogeneo a fsm_state)
     % Poi H7 silente >= 100 ms (6 cicli) -> DEGRADED_L1 (120 mm/s) permanente
     inp.h7_alive(70:75)         = uint8(0);
     inp.h7_alive(76:80)         = uint8(1);

@@ -161,11 +161,15 @@ function results = run_g4_supervisor_simulations()
     % -------------------------------------------------------------------------
     N6 = 160; % 3.2 s
     in6 = make_default_inputs(N6, ts);
-    in6.joy_health(1:10)   = uint8(0); % all'avvio joypad non ancora connesso -> DEVE restare MANUAL (v=0)!
+    in6.joy_health(1:10)   = uint8(0); % all'avvio joypad non ancora connesso -> DEVE restare MANUAL (v=0, w=0)!
+    in6.joy_y(4:7)         = int16(800); % levetta con joy_health != 1 deve essere ignorata
+    in6.joy_buttons(5:7)   = uint8(4);   % CLICK_180 con joy_health != 1 deve essere ignorato
     in6.h7_cmd_v_mms(1:14) = int16(0);
     % k=11..64: joy_health = 1 (joypad connesso -> joy_ever_seen = 1)
     % k=15..18: CLICK_AUTO (bit3=8) -> AUTONOMOUS (180 mm/s)
     in6.joy_buttons(15:18)  = uint8(8);
+    % k=22..25: CLICK_180 (bit2=4) in AUTONOMOUS da fermo -> DEVE essere ignorato (Spec. Sez. 4.1)
+    in6.joy_buttons(22:25)  = uint8(4);
     in6.h7_cmd_v_mms(15:44) = int16(180);
     % k=45..48: secondo CLICK_AUTO -> torna MANUAL (joy_y=0 -> v=0)
     in6.joy_buttons(45:48)  = uint8(8);
@@ -187,8 +191,10 @@ function results = run_g4_supervisor_simulations()
     in6.h7_cmd_v_mms(156:160) = int16(180);
     out6 = run_one_sim(model_name, in6, ts);
 
-    assert(out6.drive_mode(8) == 0 && out6.v_cmd_mms(8) == 0, 'S6: all''avvio senza joypad deve restare MANUAL (v=0)');
-    assert(out6.drive_mode(30) == 1 && out6.v_cmd_mms(30) == 180, 'S6: AUTONOMOUS via CLICK_AUTO');
+    assert(all(out6.drive_mode(1:10) == 0) && all(out6.v_cmd_mms(1:10) == 0) && all(out6.w_cmd_mrads(1:10) == 0), ...
+        'S6: con joy_health!=1 all''avvio resta MANUAL e ignora levetta/click');
+    assert(out6.drive_mode(30) == 1 && out6.v_cmd_mms(30) == 180 && all(out6.w_cmd_mrads(22:35) == 0), ...
+        'S6: AUTONOMOUS via CLICK_AUTO e CLICK_180 ignorato in AUTONOMOUS (Spec. Sez. 4.1)');
     assert(out6.drive_mode(55) == 0 && out6.v_cmd_mms(55) == 0, 'S6: ritorno MANUAL via CLICK_AUTO');
     assert(out6.drive_mode(75) == 1 && out6.estop_req(75) == 0, 'S6: joypad perso dopo connessione -> AUTONOMOUS senza E-Stop');
     assert(out6.brake_mode(98) == 2 && out6.v_cmd_mms(98) == 0, 'S6: ToF <= 150 mm -> EMERGENCY');
@@ -238,7 +244,30 @@ function results = run_g4_supervisor_simulations()
     assert(out7b.fsm_state(50) == 2 && out7b.op_mode(50) == 3 && out7b.v_cmd_mms(50) == 100 && out7b.h7_disagree_cnt(50) == 0, ...
         'S7b: encoder fault -> DEGRADED_L2 100 mm/s, h7_mode=2 omogeneo a fsm_state=2 (0 disaccordo)');
     assert(out7b.fsm_state(150) == 1 && out7b.op_mode(150) == 1 && out7b.v_cmd_mms(150) == 250, 'S7b: recupero OPERATIONAL dopo 1 s');
-    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 isolata permanente) + DEGRADED_L2 (encoder 100 mm/s + recupero 1 s)\n');
+
+    % Sub-run 7c: guasto ToF da solo -> DEGRADED_L2 (100 mm/s, Spec. Sez. 4.6)
+    N7c = 80; % 1.6 s
+    in7c = make_default_inputs(N7c, ts);
+    in7c.joy_y(:)                 = int16(1000);
+    in7c.sensor_fault_mask(15:60) = uint16(8); % bit3 = ToF fault singolo
+    in7c.tof_flags(15:60)         = uint8(32); % bit0=0 (non valido), bit5=sensor_fault
+    out7c = run_one_sim(model_name, in7c, ts);
+    assert(out7c.fsm_state(30) == 2 && out7c.op_mode(30) == 3 && out7c.degraded_level(30) == 2 && out7c.v_cmd_mms(30) == 100, ...
+        'S7c: ToF guasto da solo -> DEGRADED_L2 (100 mm/s, Spec. Sez. 4.6)');
+
+    % Sub-run 7d: 2 guasti non gravi eterogenei (batteria bassa + temperatura alta) -> DEGRADED_L2
+    N7d = 220; % 4.4 s
+    in7d = make_default_inputs(N7d, ts);
+    in7d.joy_y(:)             = int16(1000);
+    in7d.batt_pct(10:end)     = uint8(24);  % batt <= 25% per 2 s (k=10..109) -> L1 al ciclo 109
+    in7d.temp_deci_c(30:end)  = int16(460); % temp >= 45 C per 3 s (k=30..179) -> L2 al ciclo 179
+    out7d = run_one_sim(model_name, in7d, ts);
+    assert(out7d.fsm_state(130) == 2 && out7d.op_mode(130) == 2 && out7d.degraded_level(130) == 1 && out7d.v_cmd_mms(130) == 120, ...
+        'S7d: solo batteria bassa -> DEGRADED_L1 (120 mm/s)');
+    assert(out7d.fsm_state(190) == 2 && out7d.op_mode(190) == 3 && out7d.degraded_level(190) == 2 && out7d.v_cmd_mms(190) == 100, ...
+        'S7d: batteria bassa + temperatura alta (2 guasti eterogenei) -> DEGRADED_L2 (100 mm/s)');
+
+    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso) + DEGRADED_L2 (encoder, ToF singolo, batt+temp eterogenei)\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10%/2 s, E-Stop HW) + Consenso diagnostico H7<->G4
@@ -349,8 +378,8 @@ function results = run_g4_supervisor_simulations()
     in8i.h7_alive(10:20)           = uint8(0);   % + H7 isolata al ciclo 14 -> 2 guasti non gravi (DEGRADED)
     in8i.batt_pct(30:end)          = uint8(24);  % + batteria <= 25% per 2 s (k=30..129) -> 3o guasto non grave!
     out8i = run_one_sim(model_name, in8i, ts);
-    assert(out8i.fsm_state(128) == 2 && out8i.estop_req(128) == 0, ...
-        'S8i: con 2 guasti non gravi (sonar SX + H7 isolata) resta DEGRADED');
+    assert(out8i.fsm_state(128) == 2 && out8i.op_mode(128) == 3 && out8i.degraded_level(128) == 2 && out8i.estop_req(128) == 0, ...
+        'S8i: con 2 guasti non gravi eterogenei (sonar SX + H7 isolata) e in DEGRADED_L2');
     assert(out8i.fsm_state(129) == 3 && out8i.estop_req(129) == 1 && out8i.fault_code(129) == 7, ...
         'S8i: 3 guasti non gravi eterogenei (sonar + H7 + batt bassa) -> FAULT_STOP (fault_code=7)');
 
