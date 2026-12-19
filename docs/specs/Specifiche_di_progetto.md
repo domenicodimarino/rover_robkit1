@@ -1,8 +1,13 @@
 # Specifiche di progetto – Mini Rover
 
-**Versione 1.4 – bozza da approvare in gruppo**
+**Versione 1.5 – bozza da approvare in gruppo**
 
 Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo decide il gruppo: ogni board ha un autore (H7, G4, G0, ESP32).
+
+**Correzioni della v1.5 (19/12)**
+- La traccia è **una sola** (`Traccia del Progetto RTSA.pdf`): la terza consegna è quella della sua sez. 5.3 (AES), che qui prima era chiamata ESD con una traccia a parte.
+- Tolte le date di consegna: si può consegnare anche a marzo.
+- Joypad sull'ESP32 al posto del joystick su G4: **approvato dal professore** (chiude il punto 12).
 
 **Correzioni della v1.4 (18/12, dopo la revisione della PR #40)**
 - Tabella dei messaggi (4.7) completa: aggiunti 0x012 e 0x041; ID della G4 separati (0x038 distanze, 0x039 stato dei sonar e temperatura, 0x03B batteria e diagnostica).
@@ -13,7 +18,7 @@ Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo dec
 - Joypad scelto (8BitDo Ultimate 2C, BLE), cartelle del repository aggiornate, tolti i rimandi a documenti non pubblicati.
 
 **Novità della v1.3**
-- Comandi da un **joypad Bluetooth collegato all'ESP32** (non più joystick e pulsanti su G4): il rover si può guidare a mano anche se muore G4 o H7 (punto aperto 12).
+- Comandi da un **joypad Bluetooth collegato all'ESP32** (non più joystick e pulsanti su G4): il rover si può guidare a mano anche se muore G4 o H7 (approvato dal professore, sez. 6 punto 12).
 - Pulsante del joypad: 1 click = giro di 180° e poi avanti, 2 click = guida autonoma on/off. Niente pulsante rosso.
 - In caso di disaccordo tra H7 e G4 decide **sempre** H7: G4 ed ESP32 non possono fermare il rover.
 - Guasto grave → stop definitivo; guasto non grave → modalità degradata a velocità ridotta, **senza fermarsi**.
@@ -31,11 +36,15 @@ Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo dec
 
 Il rover e la sua architettura sono **unici**: da un solo sistema si estraggono le tre consegne richieste dai corsi.
 
-| Consegna | Data | Traccia | Contenuto del pacchetto |
-|---|---|---|---|
-| **EDC** | **18 gennaio** | `Traccia del Progetto RTSA.pdf` (sez. 5 e 5.2) | Identificazione motori, algoritmi di controllo digitale, percezione ToF/IMU e simulazioni |
-| **RTSA** | **26 gennaio** | `Traccia del Progetto RTSA.pdf` (sez. 5 e 5.1) | Architettura FreeRTOS (task, periodi, WCET, schedulabilità, cambi di modo) con stub |
-| **ESD** | **9 febbraio** | `Traccia Embedded Systems Design.PDF` | Il sistema completo e integrato su tutte e quattro le schede |
+La traccia è una sola, `Traccia del Progetto RTSA.pdf`; la sua sez. 5 definisce le tre consegne.
+
+| Consegna | Sezione della traccia | Contenuto del pacchetto |
+|---|---|---|
+| **RTSA** | 5 e 5.1 | Architettura FreeRTOS (task, periodi, WCET, schedulabilità, cambi di modo) con stub |
+| **EDC** | 5 e 5.2 | Identificazione motori, algoritmi di controllo digitale, percezione ToF/IMU e simulazioni |
+| **AES** | 5 e 5.3 | Il sistema completo e integrato su tutte e quattro le schede |
+
+Le date non sono vincolanti: si può consegnare anche a marzo, quindi il lavoro si ordina per dipendenze e non per scadenze.
 
 Per ogni consegna servono un documento dedicato e un pacchetto di codice con **solo** i moduli di quell'esame.
 
@@ -44,7 +53,7 @@ Per ogni consegna servono un documento dedicato e un pacchetto di codice con **s
 **Cosa consegnare**
 - **RTSA:** documento (task, WCET, analisi di schedulabilità, cambi di modo, misure) e progetti FreeRTOS con stub.
 - **EDC:** documento (identificazione, sintesi dei controllori, parametri motivati, simulazioni) e librerie di controllo, con modelli e codice generato indicato come tale.
-- **ESD:**
+- **AES:**
   - documento di specifiche;
   - modelli UML (Visual Paradigm) e progetto MATLAB Stateflow, con la configurazione di Embedded Coder;
   - repository con codice documentato con Doxygen e licenza su ogni file;
@@ -95,12 +104,12 @@ Per ogni consegna servono un documento dedicato e un pacchetto di codice con **s
 
 ## 3. Requisiti e come li soddisfiamo
 
-### 3.1 Traccia ESD
+### 3.1 Requisiti della traccia (sez. 3 e 4)
 O = obbligatorio, S = a scelta, Op = opzionale (lo facciamo).
 
 | # | Requisito | Tipo | Come lo soddisfiamo |
 |---|---|---|---|
-| 1 | Comandi da joystick su G4 | O | joypad Bluetooth collegato all'ESP32, che manda i comandi sul CAN a H7 e G4. **Diverso dalla traccia, che vuole il joystick su G4: da confermare (punto aperto 12)** |
+| 1 | Comandi da joystick su G4 | O | joypad Bluetooth collegato all'ESP32, che manda i comandi sul CAN a H7 e G4. La traccia vuole il joystick su G4: variante **approvata dal professore** (sez. 6, punto 12) |
 | 2 | Levetta + 1 o 2 pulsanti | S | levetta analogica del joypad + 1 pulsante |
 | 3 | Significato della levetta | S | inclinazione = velocità e direzione, centro = fermo |
 | 4 | Uso dei pulsanti | S | 1 click = giro di 180° e poi avanti; 2 click = guida autonoma on/off (sez. 4.1) |
@@ -123,11 +132,11 @@ O = obbligatorio, S = a scelta, Op = opzionale (lo facciamo).
 | 21 | Degradata se muore una board | O | la board rimasta comanda da sola il G0 a velocità ridotta (sez. 4.5 e 4.6) |
 | 22 | Velocità ridotta su allarme temperatura o batteria | O | batteria bassa o temperatura alta portano in modalità degradata, che ha la velocità ridotta (sez. 4.6) |
 
-Malfunzionamenti da gestire (traccia ESD): una board guasta, entrambe, un driver motore, entrambi, un encoder, l'accelerometro, comandi non ricevuti, motori che non rispondono, temperatura troppo alta. Vedi sez. 4.6.
+Malfunzionamenti da gestire (traccia, sez. 4): una board guasta, entrambe, un driver motore, entrambi, un encoder, l'accelerometro, comandi non ricevuti, motori che non rispondono, temperatura troppo alta. Vedi sez. 4.6.
 
-La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli, automa Stateflow, ciclo acquisizione → elaborazione → attuazione, gestione degli errori, task e schedulazione. Sono tutti nelle sezioni seguenti.
+La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni, protocolli, automa Stateflow, ciclo acquisizione → elaborazione → attuazione, gestione degli errori, task e schedulazione. Sono tutti nelle sezioni seguenti.
 
-### 3.2 Traccia RTSA – consegna RTSA
+### 3.2 Consegna RTSA (traccia sez. 5.1)
 - Task, periodi, deadline e priorità **su ogni scheda** (anche ESP32).
 - Stima dei tempi di esecuzione peggiori (WCET).
 - Task per la modalità degradata e per lo stop di emergenza; come si fermano e si riprendono gli altri task.
@@ -135,7 +144,7 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
 - Verifica di schedulabilità sulla carta e misura sulla scheda.
 - Codice FreeRTOS con "stub" che simulano il carico al posto degli algoritmi.
 
-### 3.3 Traccia RTSA – consegna EDC
+### 3.3 Consegna EDC (traccia sez. 5.2)
 - Identificazione del motore dalla risposta al gradino: G(s) = K/(τs+1).
 - PID discreto in C, periodo 10 ms, anti-windup, errore a regime ≤ 1%.
 - Modello uniciclo e odometria; Heading PID con MotionEC.
@@ -171,7 +180,7 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
 
 **Regole sul codice generato:**
 - si rigenera sempre dal modello e non si modifica a mano;
-- sta solo in una cartella con il nome dello strumento che lo genera (`EmbeddedCoder/` o `cantools/`), con un'intestazione che dice da quale modello e con quale strumento è stato generato (richiesta esplicita della traccia ESD);
+- sta solo in una cartella con il nome dello strumento che lo genera (`EmbeddedCoder/` o `cantools/`), con un'intestazione che dice da quale modello e con quale strumento è stato generato (richiesta esplicita della traccia);
 - i modelli si provano prima in simulazione in Simulink, poi si confronta il codice generato con il modello sugli stessi ingressi (prova SIL di Embedded Coder).
 
 **Impostazioni dei modelli Simulink:**
@@ -210,7 +219,7 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
   | Calcoli | `single` | interi `int16`/`int32` (mm/s, mrad) |
 
 - Gli assi della bussola LIS2MDL sono ruotati di 180° rispetto al rover: si corregge nella lettura.
-- Il PID è modellato in Simulink e generato con Embedded Coder. La traccia EDC dice "scrivere in C il PID": se il docente lo chiede scritto a mano (punto aperto 8), si aggiunge la versione a mano, che è di poche righe, e la versione generata serve per il confronto.
+- Il PID è modellato in Simulink e generato con Embedded Coder. La traccia, per la EDC, dice "scrivere in C il PID": se il docente lo chiede scritto a mano (punto aperto 8), si aggiunge la versione a mano, che è di poche righe, e la versione generata serve per il confronto.
 
 ### 4.3 Ostacoli
 - I sonar si leggono a turno: frontale, sinistro, frontale, destro (40 ms ciascuno).
@@ -228,7 +237,7 @@ La traccia ESD chiede anche di definire: stato globale e partizioni, protocolli,
 
 - **Finestra per l'ostacolo in movimento:** minimo 160 ms (un giro completo dei sonar), massimo da circa 1,5 s (a 1,5 m) a circa 3 s (a 3 m). Il massimo si calcola dall'apertura del cono del sonar scelto e da una velocità minima dell'ostacolo di 0,5 m/s.
 - Mentre il rover ruota, il riconoscimento degli ostacoli improvvisi o in movimento è sospeso, perché la rotazione fa "spostare" anche gli ostacoli fermi.
-- La regola dei 75 cm vale per il sonar nella direzione in cui si sta andando e per l'ostacolo in movimento che si sta evitando. La traccia ESD dice "entro i 75 cm dal sensore" parlando dell'ostacolo in movimento. Applicarla a qualunque sonar fermerebbe il rover vicino a ogni parete laterale. Si conferma con il docente (punto aperto 1).
+- La regola dei 75 cm vale per il sonar nella direzione in cui si sta andando e per l'ostacolo in movimento che si sta evitando. La traccia dice "entro i 75 cm dal sensore" parlando dell'ostacolo in movimento. Applicarla a qualunque sonar fermerebbe il rover vicino a ogni parete laterale. Si conferma con il docente (punto aperto 1).
 - Il ToF si legge quando segnala un nuovo dato (circa 15 volte al secondo in modalità 8×8), non a ogni ciclo da 20 ms.
 
 ### 4.4 Retromarcia
@@ -276,7 +285,7 @@ Una board esclusa resta esclusa fino allo spegnimento, anche se si riavvia.
 - **Guasto grave** → il rover si ferma e resta fermo fino allo spegnimento.
 - **Rover cieco** (ToF non disponibile e almeno un sonar non disponibile, oppure ToF non disponibile e G4 persa) → come un guasto grave.
 - **Guasto non grave** → il rover passa in **modalità degradata** e continua a muoversi a velocità ridotta, **senza fermarsi**. Per ora, in prova, si torna in modalità normale se il guasto sparisce (sez. 4.10).
-- **Batteria bassa o temperatura alta** → come un guasto non grave: il rover passa in modalità degradata, e la velocità ridotta della degradata soddisfa la richiesta della traccia (ESD-22). Quando la batteria torna ≥ 30% per 2 s o la temperatura ≤ 40 °C per 3 s la causa sparisce (isteresi, per non rimbalzare).
+- **Batteria bassa o temperatura alta** → come un guasto non grave: il rover passa in modalità degradata, e la velocità ridotta della degradata soddisfa la richiesta della traccia (requisito 22 della sez. 3.1). Quando la batteria torna ≥ 30% per 2 s o la temperatura ≤ 40 °C per 3 s la causa sparisce (isteresi, per non rimbalzare).
 
 **Velocità ridotte:**
 - **Livello 1:** 0,12 m/s, in modalità degradata (qualunque sia la causa).
@@ -334,7 +343,7 @@ Tutti i messaggi sono descritti **una sola volta** nel file `firmware/common/rov
 | 0x058 | Stato dell'ESP32 | ESP32 | 100 ms |
 
 - Il bus è occupato circa al 16%.
-- **Perché i dati dei sensori stanno sul CAN e non sulla UART:** la traccia ESD chiede che le board comunichino su CAN. La UART diretta resta una copia di riserva.
+- **Perché i dati dei sensori stanno sul CAN e non sulla UART:** la traccia chiede che le board comunichino su CAN. La UART diretta resta una copia di riserva.
 - **Nessun messaggio perso sul controller CAN di H7** (MCP2515, solo 2 buffer di ricezione):
   - ogni scheda distribuisce i propri messaggi nei 20 ms, uno ogni 4 ms, invece di mandarli tutti insieme;
   - H7 li legge appena arrivano, tramite interrupt;
@@ -490,8 +499,8 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 8. Il PID può essere generato con Embedded Coder o deve essere scritto a mano in C?
 9. ~~Lo stop di G4 quando H7 "sbaglia" è compatibile con la regola "H7 ha la precedenza"?~~ **Deciso:** G4 non può fermare il rover; in caso di disaccordo decide sempre H7 (sez. 4.5).
 10. Per la diversità di livello 2 va bene usare Embedded Coder su tutte e due le board, con algoritmi, aritmetica e impostazioni di generazione diversi (sez. 4.5)?
-11. Trattandosi di un unico rover, confermate che il PID di basso livello delle ruote resta sul G0 (10 ms) per tutte le consegne (RTSA, EDC ed ESD), mentre la diversità di livello 2 tra H7 e G4 copre la supervisione, la gestione ostacoli/guasti e il controllo di direzione?
-12. La traccia (REQ-OBB-01) chiede un joystick collegato a G4. Va bene un joypad Bluetooth collegato all'ESP32, che manda i comandi sul CAN a H7 e G4? Così la guida manuale resta possibile anche se muore G4. Se non va bene, si aggiunge un joystick su G4 e il joypad resta come comando di riserva.
+11. Trattandosi di un unico rover, confermate che il PID di basso livello delle ruote resta sul G0 (10 ms) per tutte le consegne (RTSA, EDC e AES), mentre la diversità di livello 2 tra H7 e G4 copre la supervisione, la gestione ostacoli/guasti e il controllo di direzione?
+12. ~~La traccia (REQ-OBB-01) chiede un joystick collegato a G4. Va bene un joypad Bluetooth collegato all'ESP32?~~ **Deciso:** il professore approva il joypad sull'ESP32, che manda i comandi sul CAN a H7 e G4. La guida manuale resta possibile anche se muore G4.
 
 **Punti ancora in discussione nel gruppo** (non decisi in questo documento):
 - velocità in guida autonoma: la massima permessa (0,25 m/s) o un valore più basso (la G4 oggi usa 0,18 m/s);
