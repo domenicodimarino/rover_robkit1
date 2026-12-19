@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 16:12:00 2026
+ * C/C++ source code generated on : Sat Dec 19 15:54:37 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -283,7 +283,7 @@ void g4_supervisor_step(void)
   } else if ((click_auto != 0) && ((qY != 0U) ||
               ((g4_supervisor_U.sonar_valid_mask & 7U) != 7U)) &&
              (((g4_supervisor_U.sensor_fault_mask & 8U) != 0U) ||
-              ((g4_supervisor_U.tof_flags & 1U) == 0U) ||
+              ((g4_supervisor_U.tof_flags & 32U) != 0U) ||
               (g4_supervisor_DW.h7_iso_latch != 0))) {
     bit_i = 1U;
     g4_supervisor_Y.fault_code = 6U;
@@ -692,10 +692,15 @@ void g4_supervisor_step(void)
           g4_supervisor_DW.avoid_dir = 0;
           g4_supervisor_DW.sudden_pending = 0U;
           if (deg_obs_front) {
-            /* Outport: '<Root>/brake_mode' */
-            g4_supervisor_Y.brake_mode = 2U;
-            g4_supervisor_DW.enc_int_acc = 0;
-            run_normal_path = false;
+            if ((g4_supervisor_U.v_left_mms + g4_supervisor_U.v_right_mms > 30) ||
+                (w_ref == 0)) {
+              /* Outport: '<Root>/brake_mode' */
+              g4_supervisor_Y.brake_mode = 2U;
+              g4_supervisor_DW.enc_int_acc = 0;
+              run_normal_path = false;
+            } else if (abs_vr > 0) {
+              abs_vr = 0;
+            }
           }
         } else {
           if (deg_obs_front) {
@@ -825,7 +830,10 @@ void g4_supervisor_step(void)
           }
         }
 
-        if (front_ok && (g4_supervisor_U.sonar_front_mm < 700)) {
+        if ((g4_supervisor_DW.drv_mode == 0) && (abs_vr < 0)) {
+          g4_supervisor_DW.sudden_pending = 0U;
+          g4_supervisor_DW.avoid_dir = 0;
+        } else if (front_ok && (g4_supervisor_U.sonar_front_mm < 700)) {
           g4_supervisor_DW.turn_180_cnt = 0U;
           g4_supervisor_DW.mov_steer_cnt = 0U;
           g4_supervisor_DW.sudden_pending = 1U;
@@ -885,7 +893,8 @@ void g4_supervisor_step(void)
         }
 
         if (guard1) {
-          if (front_ok && (g4_supervisor_U.sonar_front_mm <= 750)) {
+          if (front_ok && (g4_supervisor_U.sonar_front_mm <= 750) && (abs_vr >=
+               0)) {
             /* Outport: '<Root>/brake_mode' */
             g4_supervisor_Y.brake_mode = 2U;
             g4_supervisor_DW.enc_int_acc = 0;

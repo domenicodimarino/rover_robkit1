@@ -329,7 +329,37 @@ function results = run_g4_supervisor_simulations()
     assert(out7g.v_cmd_mms(36) == 120 && out7g.w_cmd_mrads(36) == 0, ...
         'S7g: riparte a 120 mm/s a fronte libero');
 
-    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso, multi-sonar=1 fault) + DEGRADED_L2 + AUTO DEGRADED rotazione\n');
+    % Sub-run 7h: Regressioni review PR #43:
+    %   1) Sonar SX KO + 3 cicli tof_flags=0x00 (frame non valido, NO SENSOR_FAULT bit5) -> resta DEGRADED_L1, NO FAULT_STOP
+    %   2) DEGRADED MANUAL da fermo (e in rotazione sul posto) con ostacolo <= 1000 mm -> blocca v>0 ma lascia ruotare
+    %   3) OPERATIONAL MANUAL con ostacolo frontale 600 mm + levetta indietro -> retromarcia di disimpegno consentita (-100 mm/s)
+    N7h = 60;
+    in7h = make_default_inputs(N7h, ts);
+    % k=5..14: OPERATIONAL MANUAL, ostacolo frontale 600 mm + retromarcia (joy_y=-1000) -> v=-100, brake=0
+    in7h.sonar_front_mm(5:14)    = uint16(600);
+    in7h.joy_y(5:14)             = int16(-1000);
+    in7h.h7_cmd_v_mms(5:14)      = int16(-100);
+    % k=20..50: Sonar SX guasto (DEGRADED_L1), con 3 cicli tof_flags=0x00 (k=25..27) -> NO rover_blind!
+    in7h.sensor_fault_mask(20:50)= uint16(2); % bit1 = sonar_L KO
+    in7h.sonar_valid_mask(20:50) = uint8(5);  % F + R validi, L KO
+    in7h.tof_flags(25:27)        = uint8(0);  % 3 frame ToF non validi (bit0=0, bit5=0)
+    % k=32..45: DEGRADED MANUAL con ostacolo frontale 900 mm, stick avanti+SX (joy_y=800, joy_x=-500)
+    in7h.sonar_front_mm(32:45)   = uint16(900);
+    in7h.joy_y(32:45)            = int16(800);
+    in7h.joy_x(32:45)            = int16(-500); % w_ref = +1000 mrad/s
+    in7h.v_left_mms(36:45)       = int16(-67);  % simula rover gia in rotazione sul posto (v_sum=0)
+    in7h.v_right_mms(36:45)      = int16(67);
+    out7h = run_one_sim(model_name, in7h, ts);
+    assert(out7h.fsm_state(10) == 1 && out7h.v_cmd_mms(10) == -100 && out7h.brake_mode(10) == 0, ...
+        'S7h: in OPERATIONAL MANUAL la retromarcia con ostacolo frontale 600 mm deve essere consentita');
+    assert(out7h.fsm_state(26) == 2 && out7h.degraded_level(26) == 1 && out7h.estop_req(26) == 0 && out7h.fault_code(26) == 10, ...
+        'S7h: sonar KO + tof_flags=0x00 (senza bit5 SENSOR_FAULT) deve restare DEGRADED_L1 (fc=10), NO rover_blind');
+    assert(out7h.fsm_state(34) == 2 && out7h.v_cmd_mms(34) == 0 && out7h.w_cmd_mrads(34) == 1000 && out7h.brake_mode(34) == 0, ...
+        'S7h: in DEGRADED MANUAL da fermo con ostacolo <=1000 mm blocca v>0 ma permette rotazione sul posto');
+    assert(out7h.fsm_state(40) == 2 && out7h.v_cmd_mms(40) == 0 && out7h.w_cmd_mrads(40) == 1000 && out7h.brake_mode(40) == 0, ...
+        'S7h: in DEGRADED MANUAL durante rotazione sul posto (v_L=-67, v_R=+67) continua a ruotare senza frenarsi');
+
+    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso, multi-sonar=1 fault) + DEGRADED_L2 + AUTO/MAN DEGRADED + ToF invalid\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10%/2 s, E-Stop HW) + Consenso diagnostico H7<->G4

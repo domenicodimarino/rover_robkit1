@@ -84,7 +84,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (695 campioni su 7 episodi)
+    % 2. Generazione vettori SIL multi-episodio (755 campioni su 8 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -96,9 +96,11 @@ function run_g4_supervisor_codegen()
     [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % Multi-sonar=1 fault + 3 guasti non gravi (IMU+H7+batt) -> FAULT_STOP
     [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
     [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
+    [in_e8, out_e8] = build_sil_episode_8(model_name, ts); % Review PR #43: retro con ostacolo 600 mm + sonar KO + ToF invalid 0x00 + rotazione DEGRADED MANUAL
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7}, {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -332,6 +334,26 @@ function [inp, out] = build_sil_episode_7(model_name, ts)
     inp.sonar_front_mm(8:18)    = uint16(900);
     inp.sonar_left_mm(8:18)     = uint16(2000);
     inp.tof_flags(8:18)         = uint8(1);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_8(model_name, ts)
+    N = 60;
+    inp = base_inp(N, ts);
+    % k=5..14: OPERATIONAL MANUAL, ostacolo 600 mm + retromarcia -> v=-100, brake=0
+    inp.sonar_front_mm(5:14)     = uint16(600);
+    inp.joy_y(5:14)              = int16(-1000);
+    inp.h7_cmd_v_mms(5:14)       = int16(-100);
+    % k=20..50: Sonar SX KO + 3 cicli tof_flags=0x00 (senza SENSOR_FAULT bit5) -> resta DEGRADED_L1, NO FAULT_STOP
+    inp.sensor_fault_mask(20:50) = uint16(2);
+    inp.sonar_valid_mask(20:50)  = uint8(5);
+    inp.tof_flags(25:27)         = uint8(0);
+    % k=32..45: DEGRADED MANUAL con ostacolo 900 mm, stick avanti+SX -> v=0, w=+1000 (anche durante rotazione)
+    inp.sonar_front_mm(32:45)    = uint16(900);
+    inp.joy_y(32:45)             = int16(800);
+    inp.joy_x(32:45)             = int16(-500);
+    inp.v_left_mms(36:45)        = int16(-67);
+    inp.v_right_mms(36:45)       = int16(67);
     out = sim_episode(model_name, inp);
 end
 
