@@ -28,8 +28,9 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "sr04.h"
+#include "g4_can.h"
 #include "g4_rtsa_tasks.h"
+#include "g4_uart_backup.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -50,7 +51,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static sr04_t ultrasonic;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -101,12 +102,7 @@ int main(void)
   MX_FDCAN1_Init();
   MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
-  ultrasonic.trig_port    = SONAR_FRONT_TRIG_GPIO_Port;
-  ultrasonic.trig_pin     = SONAR_FRONT_TRIG_Pin;
-  ultrasonic.echo_htim    = &htim1;
-  ultrasonic.echo_channel = TIM_CHANNEL_1;
-  ultrasonic.offset_mm    = SR04_DEFAULT_OFFSET_MM;
-  sr04_init(&ultrasonic);
+
   /* USER CODE END 2 */
 
   /* Init scheduler */
@@ -178,15 +174,46 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
-  if ((htim->Instance == TIM1) && (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1))
-  {
-    sr04_read_distance(&ultrasonic);
-  }
+  g4_rtsa_on_tim_ic_isr(htim);
 }
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
   g4_rtsa_on_button_isr(GPIO_Pin);
+}
+
+void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
+{
+  g4_can_on_rx_fifo0_callback(hfdcan, RxFifo0ITs);
+}
+
+void HAL_FDCAN_ErrorStatusCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t ErrorStatusITs)
+{
+  g4_can_on_error_status_callback(hfdcan, ErrorStatusITs);
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART3)
+  {
+    g4_uart_backup_on_rx_cplt();
+  }
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART3)
+  {
+    g4_uart_backup_on_tx_cplt();
+  }
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == USART3)
+  {
+    g4_uart_backup_on_error();
+  }
 }
 /* USER CODE END 4 */
 
