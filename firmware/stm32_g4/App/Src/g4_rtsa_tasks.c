@@ -811,6 +811,63 @@ static void task_sonar_fn(void *arg)
 }
 
 /**
+ * @brief Stampa una riga compatta di diagnostica G4 su LPUART1 (usata a 1 Hz e su ingresso STOP).
+ */
+static void g4_print_diag_line(void)
+{
+    g4_can_stats_t c_st;
+    g4_uart_stats_t u_st;
+    g4_mode_state_t m_st;
+    bool h7_ok = false;
+    uint8_t sonar_h = 0U;
+    uint8_t fault_code = 0U;
+    int16_t temp_dc = 0;
+    uint8_t batt_pct = 0U;
+    uint32_t now_ms = g4_now_ms();
+
+    g4_mode_init(&m_st);
+    g4_can_get_stats(&c_st);
+    (void)g4_uart_backup_get_stats(&u_st);
+    if (s_mode_mutex != NULL) {
+        if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
+            m_st = s_mode_state;
+            h7_ok = g4_app_bridge_is_h7_alive(&s_bridge, now_ms);
+            sonar_h = s_bridge.sonar.sonar_health;
+            fault_code = s_bridge.last_out.fault_code;
+            temp_dc = s_bridge.env.temp_deci_c;
+            batt_pct = s_bridge.env.batt_pct;
+            (void)xSemaphoreGive(s_mode_mutex);
+        }
+    }
+
+    g4_uart_puts("[G4] t=");
+    g4_uart_put_u32(now_ms);
+    g4_uart_puts(" mode=");
+    g4_uart_puts(g4_mode_to_str(m_st.mode));
+    g4_uart_puts(" fc=");
+    g4_uart_put_u32((uint32_t)fault_code);
+    g4_uart_puts(" h7=");
+    g4_uart_put_u32(h7_ok ? 1U : 0U);
+    g4_uart_puts(" iso=");
+    g4_uart_put_u32(m_st.h7_isolated ? 1U : 0U);
+    g4_uart_puts(" can_tx=");
+    g4_uart_put_u32(c_st.tx_frames);
+    g4_uart_puts(" can_rx=");
+    g4_uart_put_u32(c_st.rx_frames_ok);
+    g4_uart_puts(" crc_err=");
+    g4_uart_put_u32(c_st.rx_err_crc);
+    g4_uart_puts(" uart_rx=");
+    g4_uart_put_u32(u_st.rx_frames_ok);
+    g4_uart_puts(" sonar_h=");
+    g4_uart_put_u32((uint32_t)sonar_h);
+    g4_uart_puts(" t_dc=");
+    g4_uart_put_i32((int32_t)temp_dc);
+    g4_uart_puts(" batt=");
+    g4_uart_put_u32((uint32_t)batt_pct);
+    g4_uart_puts("\r\n");
+}
+
+/**
  * @brief Task 7 (prio 12, T = 100 ms): servizio recovery Bus-Off CAN e diagnostica LPUART1 (1 Hz).
  */
 static void task_diag_fn(void *arg)
@@ -818,7 +875,8 @@ static void task_diag_fn(void *arg)
     const uint32_t period_us = G4_PERIOD_DIAG_MS * G4_US_PER_MS;
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t expected_release_us = g4_now_us();
-    uint32_t print_div = 0U;
+    uint32_t print_div = G4_DIAG_PRINT_DIV - 1U;
+    bool stop_logged = false;
     bool was_blocked = true;
 
     (void)arg;
@@ -826,11 +884,16 @@ static void task_diag_fn(void *arg)
     for (;;) {
         EventBits_t bits = g4_wait_mode_bits(G4_EVT_NON_STOP_BIT, 0U);
         if ((bits & G4_EVT_NON_STOP_BIT) == 0U) {
+            if (((bits & G4_EVT_STOP_BIT) != 0U) && (!stop_logged)) {
+                g4_print_diag_line();
+                stop_logged = true;
+            }
             was_blocked = true;
             bits = g4_wait_mode_bits(G4_EVT_NON_STOP_BIT, portMAX_DELAY);
         }
 
         if ((bits & G4_EVT_NON_STOP_BIT) != 0U) {
+            stop_logged = false;
             if (was_blocked) {
                 last_wake = xTaskGetTickCount();
                 expected_release_us = g4_now_us();
@@ -853,51 +916,8 @@ static void task_diag_fn(void *arg)
 
                 print_div += 1U;
                 if (print_div >= G4_DIAG_PRINT_DIV) {
-                    g4_can_stats_t c_st;
-                    g4_uart_stats_t u_st;
-                    g4_mode_state_t m_st;
-                    bool h7_ok = false;
-                    uint8_t sonar_h = 0U;
-                    int16_t temp_dc = 0;
-                    uint8_t batt_pct = 0U;
-                    uint32_t now_ms = g4_now_ms();
-
                     print_div = 0U;
-                    g4_mode_init(&m_st);
-                    g4_can_get_stats(&c_st);
-                    (void)g4_uart_backup_get_stats(&u_st);
-                    if (s_mode_mutex != NULL) {
-                        if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
-                            m_st = s_mode_state;
-                            h7_ok = g4_app_bridge_is_h7_alive(&s_bridge, now_ms);
-                            sonar_h = s_bridge.sonar.sonar_health;
-                            temp_dc = s_bridge.env.temp_deci_c;
-                            batt_pct = s_bridge.env.batt_pct;
-                            (void)xSemaphoreGive(s_mode_mutex);
-                        }
-                    }
-
-                    g4_uart_puts("[G4] mode=");
-                    g4_uart_puts(g4_mode_to_str(m_st.mode));
-                    g4_uart_puts(" h7=");
-                    g4_uart_put_u32(h7_ok ? 1U : 0U);
-                    g4_uart_puts(" iso=");
-                    g4_uart_put_u32(m_st.h7_isolated ? 1U : 0U);
-                    g4_uart_puts(" can_tx=");
-                    g4_uart_put_u32(c_st.tx_frames);
-                    g4_uart_puts(" can_rx=");
-                    g4_uart_put_u32(c_st.rx_frames_ok);
-                    g4_uart_puts(" crc_err=");
-                    g4_uart_put_u32(c_st.rx_err_crc);
-                    g4_uart_puts(" uart_rx=");
-                    g4_uart_put_u32(u_st.rx_frames_ok);
-                    g4_uart_puts(" sonar_h=");
-                    g4_uart_put_u32((uint32_t)sonar_h);
-                    g4_uart_puts(" t_dc=");
-                    g4_uart_put_i32((int32_t)temp_dc);
-                    g4_uart_puts(" batt=");
-                    g4_uart_put_u32((uint32_t)batt_pct);
-                    g4_uart_puts("\r\n");
+                    g4_print_diag_line();
                 }
             }
         }
@@ -1653,6 +1673,14 @@ bool g4_rtsa_tasks_start(void)
         can_ok = g4_can_init(&hfdcan1, G4_CAN_MODE_NORMAL, g4_can_rx_isr_cb);
         uart_ok = g4_uart_backup_init(G4_UART_MODE_NORMAL);
         g4_app_bridge_set_selftest_ok(&s_bridge, can_ok && uart_ok && adc_ok);
+
+        g4_uart_puts("[G4] boot can=");
+        g4_uart_put_u32(can_ok ? 1U : 0U);
+        g4_uart_puts(" uart=");
+        g4_uart_put_u32(uart_ok ? 1U : 0U);
+        g4_uart_puts(" adc=");
+        g4_uart_put_u32(adc_ok ? 1U : 0U);
+        g4_uart_puts("\r\n");
     }
 #else
     g4_stub_calibrate();
