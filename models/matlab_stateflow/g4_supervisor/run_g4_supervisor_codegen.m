@@ -84,7 +84,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (755 campioni su 8 episodi)
+    % 2. Generazione vettori SIL multi-episodio (810 campioni su 9 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -97,10 +97,11 @@ function run_g4_supervisor_codegen()
     [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
     [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
     [in_e8, out_e8] = build_sil_episode_8(model_name, ts); % Review PR #43: retro con ostacolo 600 mm + sonar KO + ToF invalid 0x00 + rotazione DEGRADED MANUAL
+    [in_e9, out_e9] = build_sil_episode_9(model_name, ts); % Rifiniture v1.4: retro bloccata in avanzamento + rotazione asimmetrica + ToF bit5 + doppio encoder grave
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8}, ...
-        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -354,6 +355,32 @@ function [inp, out] = build_sil_episode_8(model_name, ts)
     inp.joy_x(32:45)             = int16(-500);
     inp.v_left_mms(36:45)        = int16(-67);
     inp.v_right_mms(36:45)       = int16(67);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_9(model_name, ts)
+    N = 55;
+    inp = base_inp(N, ts);
+    % k=5..12: ostacolo 650 mm + stick indietro: frena in emergenza finche avanza (+240), poi retro -100 da fermo
+    inp.sonar_front_mm(5:12)     = uint16(650);
+    inp.joy_y(5:12)              = int16(-1000);
+    inp.v_left_mms(5:8)          = int16(240);
+    inp.v_right_mms(5:8)         = int16(240);
+    % k=15..22: ostacolo statico 740 mm + stick indietro: frena in emergenza finche avanza (+240), poi retro -100
+    inp.sonar_front_mm(15:22)    = uint16(740);
+    inp.joy_y(15:22)             = int16(-1000);
+    inp.v_left_mms(15:18)        = int16(240);
+    inp.v_right_mms(15:18)       = int16(240);
+    % k=25..34: tof_flags bit5=0x20 standalone -> DEGRADED_L2 + rotazione asimmetrica (-50/+90, sum=40<=60)
+    inp.tof_flags(25:34)         = uint8(32);
+    inp.joy_y(25:28)             = int16(1000);
+    inp.sonar_front_mm(29:34)    = uint16(900);
+    inp.joy_y(29:34)             = int16(800);
+    inp.joy_x(29:34)             = int16(-500);
+    inp.v_left_mms(29:34)        = int16(-50);
+    inp.v_right_mms(29:34)       = int16(90);
+    % k=40..55: entrambi gli encoder guasti (mask 96) -> FAULT_STOP grave (fault_code=5)
+    inp.sensor_fault_mask(40:55) = uint16(96);
     out = sim_episode(model_name, inp);
 end
 

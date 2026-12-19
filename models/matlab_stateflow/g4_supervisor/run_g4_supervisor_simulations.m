@@ -359,7 +359,52 @@ function results = run_g4_supervisor_simulations()
     assert(out7h.fsm_state(40) == 2 && out7h.v_cmd_mms(40) == 0 && out7h.w_cmd_mrads(40) == 1000 && out7h.brake_mode(40) == 0, ...
         'S7h: in DEGRADED MANUAL durante rotazione sul posto (v_L=-67, v_R=+67) continua a ruotare senza frenarsi');
 
-    fprintf('[PASS] Scenario 7: DEGRADED_L1 (H7 iso, multi-sonar=1 fault) + DEGRADED_L2 + AUTO/MAN DEGRADED + ToF invalid\n');
+    % Sub-run 7i: Rifiniture v1.4 post-PR #43:
+    %   1) In moto avanti (+240 mm/s) con ostacolo 650/740 mm e levetta tirata indietro -> EMERGENCY BRAKE finche v_L+v_R > 30, poi retro -100
+    %   2) Rotazione sul posto DEGRADED MANUAL asimmetrica (v_L=-50, v_R=+90 -> somma 40 <= 60) -> non frena
+    %   3) tof_flags=0x20 da solo (sensor_fault_mask=0) -> DEGRADED_L2 (100 mm/s)
+    %   4) Entrambi gli encoder guasti (sensor_fault_mask=96) -> FAULT_STOP grave (fault_code=5)
+    N7i = 55;
+    in7i = make_default_inputs(N7i, ts);
+    % k=5..8: in moto avanti (+240/+240), ostacolo 650 mm + levetta indietro -> DEVE frenare (v=0, brake=2)
+    in7i.sonar_front_mm(5:12)    = uint16(650);
+    in7i.joy_y(5:12)             = int16(-1000);
+    in7i.v_left_mms(5:8)         = int16(240);
+    in7i.v_right_mms(5:8)        = int16(240);
+    % k=9..12: fermo (0/0) -> ora consente retro -100, brake=0
+    % k=15..18: in moto avanti (+240/+240), ostacolo statico 740 mm + levetta indietro -> DEVE frenare (v=0, brake=2)
+    in7i.sonar_front_mm(15:22)   = uint16(740);
+    in7i.joy_y(15:22)            = int16(-1000);
+    in7i.v_left_mms(15:18)       = int16(240);
+    in7i.v_right_mms(15:18)      = int16(240);
+    % k=25..34: tof_flags=0x20 (senza sensor_fault_mask bit3) -> DEGRADED_L2 (100 mm/s)
+    %           + rotazione asimmetrica DEGRADED MANUAL (-50/+90 -> sum=40 <= 60) con ostacolo 900 mm
+    in7i.tof_flags(25:34)        = uint8(32);
+    in7i.joy_y(25:28)            = int16(1000);
+    in7i.sonar_front_mm(29:34)   = uint16(900);
+    in7i.joy_y(29:34)            = int16(800);
+    in7i.joy_x(29:34)            = int16(-500);
+    in7i.v_left_mms(29:34)       = int16(-50);
+    in7i.v_right_mms(29:34)      = int16(90);
+    % k=40..55: entrambi gli encoder guasti (bit5+bit6=96) -> FAULT_STOP (fault_code=5)
+    in7i.sensor_fault_mask(40:55)= uint16(96);
+    out7i = run_one_sim(model_name, in7i, ts);
+    assert(out7i.v_cmd_mms(7) == 0 && out7i.brake_mode(7) == 2, ...
+        'S7i: a +240 mm/s con ostacolo 650 mm e levetta indietro deve frenare in emergenza');
+    assert(out7i.v_cmd_mms(11) == -100 && out7i.brake_mode(11) == 0, ...
+        'S7i: una volta fermo a 650 mm la retromarcia di disimpegno (-100) e consentita');
+    assert(out7i.v_cmd_mms(17) == 0 && out7i.brake_mode(17) == 2, ...
+        'S7i: a +240 mm/s con ostacolo 740 mm e levetta indietro deve frenare in emergenza');
+    assert(out7i.v_cmd_mms(21) == -100 && out7i.brake_mode(21) == 0, ...
+        'S7i: una volta fermo a 740 mm la retromarcia di disimpegno (-100) e consentita');
+    assert(out7i.fsm_state(27) == 2 && out7i.degraded_level(27) == 2 && out7i.v_cmd_mms(27) == 100, ...
+        'S7i: tof_flags bit5=0x20 standalone deve classificare DEGRADED_L2 (100 mm/s)');
+    assert(out7i.fsm_state(32) == 2 && out7i.v_cmd_mms(32) == 0 && out7i.w_cmd_mrads(32) == 1000 && out7i.brake_mode(32) == 0, ...
+        'S7i: rotazione sul posto asimmetrica (-50/+90, sum=40<=60) in DEGRADED MANUAL continua senza frenare');
+    assert(out7i.fsm_state(42) == 3 && out7i.estop_req(42) == 1 && out7i.fault_code(42) == 5, ...
+        'S7i: entrambi gli encoder guasti (mask 96) -> guasto grave FAULT_STOP (fault_code=5)');
+
+    fprintf('[PASS] Scenario 7: DEGRADED_L1/L2 + AUTO/MAN DEGRADED + ToF bit5 + retro in moto + doppio encoder grave\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 8: FAULT_STOP (Temp 55 C/5 s, Batt <=10%/2 s, E-Stop HW) + Consenso diagnostico H7<->G4
