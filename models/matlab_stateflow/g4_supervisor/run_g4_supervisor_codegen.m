@@ -84,19 +84,23 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (610 campioni su 5 episodi)
+    % 2. Generazione vettori SIL multi-episodio (755 campioni su 8 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
 
-    [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso
-    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Boot senza joypad + movimento + REV_COMBO + AUTO/ToF/Cliff
-    [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + DEGRADED_L1 H7 iso
+    [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso (parita DX)
+    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Boot senza joypad + movimento + retro levetta + AUTO/ToF/Cliff
+    [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + AUTO DEGRADED rotazione e ripartenza
     [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
-    [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % 3 guasti non gravi eterogenei (sonar + H7 iso + batt bassa) -> FAULT_STOP
+    [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % Multi-sonar=1 fault + 3 guasti non gravi (IMU+H7+batt) -> FAULT_STOP
+    [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
+    [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
+    [in_e8, out_e8] = build_sil_episode_8(model_name, ts); % Review PR #43: retro con ostacolo 600 mm + sonar KO + ToF invalid 0x00 + rotazione DEGRADED MANUAL
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5}, {out_e1, out_e2, out_e3, out_e4, out_e5});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -206,17 +210,17 @@ function [inp, out] = build_sil_episode_1(model_name, ts)
     inp.v_right_mms(6:15)     = int16(200);
     inp.v_right_mms(16:30)    = int16(165); % deriva ruota destra (L=135 mm)
     inp.h7_cmd_w_mrads(16:30) = int16(220);
-    % Ostacolo statico 950 mm -> SMOOTH, poi 650 mm improvviso -> EMERG -> svolta SX
+    % Ostacolo statico 950 mm -> SMOOTH, poi 650 mm improvviso -> EMERG -> svolta DX su parita 1900==1900 (Spec. Sez. 4.3)
     inp.sonar_front_mm(31:40)= uint16(950);
     inp.h7_cmd_v_mms(31:60)  = int16(0);
     inp.sonar_front_mm(41:60)= uint16(650);
     inp.sonar_left_mm(41:60) = uint16(1900);
-    inp.sonar_right_mm(41:60)= uint16(500);
+    inp.sonar_right_mm(41:60)= uint16(1900);
     inp.v_left_mms(41:48)    = int16(120);
     inp.v_right_mms(41:48)   = int16(120);
     inp.v_left_mms(49:end)   = int16(0);
     inp.v_right_mms(49:end)  = int16(0);
-    inp.h7_cmd_w_mrads(49:60)= int16(1200);
+    inp.h7_cmd_w_mrads(49:60)= int16(-1200);
     out = sim_episode(model_name, inp);
 end
 
@@ -240,8 +244,8 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.v_left_mms(16:25)    = int16(146);
     inp.v_right_mms(16:25)   = int16(254);
     inp.h7_cmd_w_mrads(16:25)= int16(800);
-    % REV_COMBO
-    inp.joy_buttons(26:40)   = uint8(16);
+    % Retromarcia diretta con sola levetta indietro (joy_buttons=0, Spec. Sez. 4.4)
+    inp.joy_buttons(26:40)   = uint8(0);
     inp.joy_y(26:40)         = int16(-1000);
     inp.h7_cmd_v_mms(26:40)  = int16(-100);
     % Perdita joypad dopo connessione (joy_ever_seen=1) -> AUTONOMOUS + click ignorato anche con joy_health=1 + ToF cliff + pitch
@@ -255,7 +259,7 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_3(model_name, ts)
-    N = 80;
+    N = 110;
     inp = base_inp(N, ts);
     inp.joy_y(:)        = int16(1000);
     inp.h7_cmd_v_mms(:) = int16(250);
@@ -265,9 +269,19 @@ function [inp, out] = build_sil_episode_3(model_name, ts)
     inp.sensor_fault_mask(5:15) = uint16(32);
     inp.h7_cmd_v_mms(3:64)      = int16(100);
     inp.h7_mode(3:64)           = uint8(2); % H7Mode::DEGRADED = 2 (omogeneo a fsm_state)
-    % Poi H7 silente >= 100 ms (6 cicli) -> DEGRADED_L1 (120 mm/s) permanente
+    % Poi AUTONOMOUS + H7 silente >= 100 ms (6 cicli) -> DEGRADED_L1 (120 mm/s) permanente
+    % + ostacolo <= 1000 mm -> emergenza, rotazione lato libero (parita DX) e ripartenza (Spec. Sez. 4.6)
+    inp.joy_buttons(68:69)      = uint8(8); % CLICK_AUTO -> AUTONOMOUS
     inp.h7_alive(70:75)         = uint8(0);
-    inp.h7_alive(76:80)         = uint8(1);
+    inp.h7_alive(76:110)        = uint8(1);
+    inp.v_left_mms(76:84)       = int16(120);
+    inp.v_right_mms(76:84)      = int16(120);
+    inp.sonar_front_mm(80:98)   = uint16(900);
+    inp.sonar_left_mm(80:98)    = uint16(1800);
+    inp.sonar_right_mm(80:98)   = uint16(1800);
+    inp.v_left_mms(85:110)      = int16(0);
+    inp.v_right_mms(85:110)     = int16(0);
+    inp.sonar_front_mm(99:110)  = uint16(2200);
     out = sim_episode(model_name, inp);
 end
 
@@ -287,11 +301,59 @@ function [inp, out] = build_sil_episode_4(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_5(model_name, ts)
-    N = 140;
+    N = 150;
     inp = base_inp(N, ts);
-    inp.sensor_fault_mask(5:end) = uint16(2);  % 1 sensore guasto (sonar SX)
-    inp.h7_alive(5:15)           = uint8(0);   % + H7 isolata -> 2 guasti non gravi (DEGRADED)
-    inp.batt_pct(25:end)         = uint8(24);  % + batt <= 25% per 2 s (k=25..124) -> 3 guasti -> FAULT_STOP
+    % k=5..14: 2 sonar guasti (L+R = 6) con ToF buono -> 1 guasto unico -> DEGRADED_L1 (Spec. Sez. 4.6 + PR #40)
+    inp.sensor_fault_mask(5:14)  = uint16(6);
+    inp.sonar_valid_mask(5:14)   = uint8(1);
+    % k=15..end: IMU guasta (bit4=16) + H7 isolata (k=15..25) -> 2 guasti non gravi (DEGRADED_L2)
+    % + batt <= 25% per 2 s (k=35..134) -> 3 guasti non gravi -> FAULT_STOP (fault_code=7)
+    inp.sensor_fault_mask(15:end)= uint16(16);
+    inp.h7_alive(15:25)          = uint8(0);
+    inp.batt_pct(35:end)         = uint8(24);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_6(model_name, ts)
+    N = 20;
+    inp = base_inp(N, ts);
+    % k=5..20: ToF guasto (bit3=8) + sonar laterale SX guasto (bit1=2, frontale OK) -> rover cieco FAULT_STOP (fault_code=6)
+    inp.sensor_fault_mask(5:20) = uint16(10);
+    inp.sonar_valid_mask(5:20)  = uint8(5);
+    inp.tof_flags(5:20)         = uint8(32);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_7(model_name, ts)
+    N = 25;
+    inp = base_inp(N, ts);
+    % AUTO DEGRADED: sonar SX sano (>1000 mm), sonar DX guasto con ToF OBS_RIGHT=0 -> DEVE scegliere SX (+1200 mrad/s)
+    inp.joy_buttons(3:4)        = uint8(8);
+    inp.sensor_fault_mask(5:25) = uint16(4);
+    inp.sonar_valid_mask(5:25)  = uint8(3);
+    inp.sonar_front_mm(8:18)    = uint16(900);
+    inp.sonar_left_mm(8:18)     = uint16(2000);
+    inp.tof_flags(8:18)         = uint8(1);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_8(model_name, ts)
+    N = 60;
+    inp = base_inp(N, ts);
+    % k=5..14: OPERATIONAL MANUAL, ostacolo 600 mm + retromarcia -> v=-100, brake=0
+    inp.sonar_front_mm(5:14)     = uint16(600);
+    inp.joy_y(5:14)              = int16(-1000);
+    inp.h7_cmd_v_mms(5:14)       = int16(-100);
+    % k=20..50: Sonar SX KO + 3 cicli tof_flags=0x00 (senza SENSOR_FAULT bit5) -> resta DEGRADED_L1, NO FAULT_STOP
+    inp.sensor_fault_mask(20:50) = uint16(2);
+    inp.sonar_valid_mask(20:50)  = uint8(5);
+    inp.tof_flags(25:27)         = uint8(0);
+    % k=32..45: DEGRADED MANUAL con ostacolo 900 mm, stick avanti+SX -> v=0, w=+1000 (anche durante rotazione)
+    inp.sonar_front_mm(32:45)    = uint16(900);
+    inp.joy_y(32:45)             = int16(800);
+    inp.joy_x(32:45)             = int16(-500);
+    inp.v_left_mms(36:45)        = int16(-67);
+    inp.v_right_mms(36:45)       = int16(67);
     out = sim_episode(model_name, inp);
 end
 
