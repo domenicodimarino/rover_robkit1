@@ -22,9 +22,17 @@
     #define BOARD_PIN_UART_G0_TX    (GPIO_NUM_6)  /**< Pin UART TX verso STM32G0 PB7 (USART1_RX su J1) */
     #define BOARD_PIN_UART_G0_RX    (GPIO_NUM_7)  /**< Pin UART RX da STM32G0 PB6 (USART1_TX su J1) */
     #define BOARD_PIN_WCET_PROBE    (GPIO_NUM_8)  /**< Pin sonda GPIO opzionale per misure WCET */
-    #define BOARD_PIN_LED_R         (GPIO_NUM_9)  /**< Pin canale rosso LED RGB di stato */
-    #define BOARD_PIN_LED_G         (GPIO_NUM_10) /**< Pin canale verde LED RGB di stato */
-    #define BOARD_PIN_LED_B         (GPIO_NUM_11) /**< Pin canale blu LED RGB di stato */
+    #ifdef CONFIG_BRIDGE_LED_WS2812
+        #if ((CONFIG_BRIDGE_LED_WS2812_GPIO >= 4) && (CONFIG_BRIDGE_LED_WS2812_GPIO <= 8)) || \
+            ((CONFIG_BRIDGE_LED_WS2812_GPIO >= 26) && (CONFIG_BRIDGE_LED_WS2812_GPIO <= 37))
+            #error "CONFIG_BRIDGE_LED_WS2812_GPIO non puo usare GPIO 4-8 (CAN/UART/WCET) o 26-37 (Flash/Octal PSRAM)"
+        #endif
+        #define BOARD_PIN_LED_WS2812 ((gpio_num_t)CONFIG_BRIDGE_LED_WS2812_GPIO) /**< Pin LED RGB WS2812 integrato */
+    #else
+        #define BOARD_PIN_LED_R     (GPIO_NUM_9)  /**< Pin canale rosso LED RGB discreto */
+        #define BOARD_PIN_LED_G     (GPIO_NUM_10) /**< Pin canale verde LED RGB discreto */
+        #define BOARD_PIN_LED_B     (GPIO_NUM_11) /**< Pin canale blu LED RGB discreto */
+    #endif
     #define BOARD_UART_G0_PORT      (UART_NUM_1)  /**< Periferica UART dedicata al collegamento G0 */
 #else
     #define BOARD_PIN_CAN_TX        (GPIO_NUM_21) /**< Pin TWAI TX verso SN65HVD230 */
@@ -32,9 +40,13 @@
     #define BOARD_PIN_UART_G0_TX    (GPIO_NUM_17) /**< Pin UART TX verso STM32G0 USART1 RX */
     #define BOARD_PIN_UART_G0_RX    (GPIO_NUM_16) /**< Pin UART RX da STM32G0 USART1 TX */
     #define BOARD_PIN_WCET_PROBE    (GPIO_NUM_25) /**< Pin sonda GPIO opzionale per misure WCET */
-    #define BOARD_PIN_LED_R         (GPIO_NUM_26) /**< Pin canale rosso LED RGB di stato */
-    #define BOARD_PIN_LED_G         (GPIO_NUM_27) /**< Pin canale verde LED RGB di stato */
-    #define BOARD_PIN_LED_B         (GPIO_NUM_14) /**< Pin canale blu LED RGB di stato */
+    #ifdef CONFIG_BRIDGE_LED_WS2812
+        #define BOARD_PIN_LED_WS2812 ((gpio_num_t)CONFIG_BRIDGE_LED_WS2812_GPIO) /**< Pin LED RGB WS2812 */
+    #else
+        #define BOARD_PIN_LED_R     (GPIO_NUM_26) /**< Pin canale rosso LED RGB discreto */
+        #define BOARD_PIN_LED_G     (GPIO_NUM_27) /**< Pin canale verde LED RGB discreto */
+        #define BOARD_PIN_LED_B     (GPIO_NUM_14) /**< Pin canale blu LED RGB discreto */
+    #endif
     #define BOARD_UART_G0_PORT      (UART_NUM_2)  /**< Periferica UART dedicata al collegamento G0 */
 #endif
 
