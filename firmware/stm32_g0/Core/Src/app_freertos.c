@@ -32,6 +32,10 @@
 #include "tim.h"
 #include "usart.h"
 #include "g0_deadline_check/g0_deadline_check.h"
+#include "g0_motor_driver/g0_motor_driver.h"
+#include "g0_imu/g0_imu.h"
+#include "i2c.h"
+#include "lsm6dsr_reg.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -76,13 +80,28 @@ typedef struct {
 /* Timeout dei comandi dell'ESP32 (250 ms), distinto dall'IWDG (200 ms, iwdg.c) */
 #define G0_COMM_TIMEOUT_MS    (ROVER_TIMEOUT_G0_WATCHDOG_MS)
 
-/* Carico simulato di ogni task [us], da sostituire con i tempi misurati */
+/* Carico simulato di ogni task [us] per la prova di schedulabilità (1 = acceso).
+   Spento, i tempi misurati sono quelli del solo lavoro vero */
+#define G0_CARICO_SIMULATO    (0)
+#if (G0_CARICO_SIMULATO != 0)
 #define G0_LOAD_SAFETY_US     (50U)
 #define G0_LOAD_MOTOR_US      (1500U)
 #define G0_LOAD_COMMRX_US     (200U)
 #define G0_LOAD_TELEM_US      (500U)
 #define G0_LOAD_IMU_ODO_US    (2000U)
 #define G0_LOAD_DIAG_US       (1000U)
+#else
+#define G0_LOAD_SAFETY_US     (0U)
+#define G0_LOAD_MOTOR_US      (0U)
+#define G0_LOAD_COMMRX_US     (0U)
+#define G0_LOAD_TELEM_US      (0U)
+#define G0_LOAD_IMU_ODO_US    (0U)
+#define G0_LOAD_DIAG_US       (0U)
+#endif
+
+/* Canale A del driver (ruota destra) con PHASE modulato su TIM17: serve sulla nostra
+   scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale */
+#define G0_CANALE_A_MODULATO  (1)
 
 /* Task periodici che devono essere attivi per rinfrescare l'IWDG */
 #define G0_ALIVE_BIT(id)      ((uint32_t)1U << (uint32_t)(id))
@@ -96,6 +115,15 @@ typedef struct {
 #define G0_REPORT_CYCLES      (G0_REPORT_PERIOD_MS / G0_PERIOD_DIAG_MS)
 #define G0_REPORT_LEN         (112U)
 #define G0_UART_TIMEOUT_MS    (50U)
+
+/* IMU LSM6DSR su I2C2 (SA0 a VDD) */
+#define G0_I2C_TIMEOUT_MS     (2U)
+/* Nuova configurazione dopo 5 cicli senza dati (100 ms); tentativi ogni 50 cicli (1 s) */
+#define G0_IMU_MAX_SENZA      (5U)
+#define G0_IMU_RIPROVA        (50U)
+/* Sblocco del bus: al massimo 9 impulsi su SCL, mezzo periodo 5 us (100 kHz) */
+#define G0_I2C_IMPULSI        (9U)
+#define G0_I2C_MEZZO_US       (5U)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -114,6 +142,17 @@ static volatile bool g0_fail_silent;
 static volatile TickType_t g0_fail_tick;
 static volatile TickType_t g0_safe_tick;
 static volatile TickType_t g0_odo_release;
+/* Duty con segno delle ruote [-1, 1], positivo = avanti; per ora scritto dal debugger,
+   che incrementa g0_duty_seq a ogni scrittura: fermo per 1 s, duty a zero */
+static volatile float g0_duty_r;
+static volatile float g0_duty_l;
+static volatile uint32_t g0_duty_seq;
+/* IMU: accesso ai registri per il driver ST; letture con dati nuovi, cicli senza, errori I2C */
+static stmdev_ctx_t g0_imu_ctx;
+static bool g0_imu_pronta;
+static uint32_t g0_imu_letture;
+static uint32_t g0_imu_senza;
+static uint32_t g0_imu_err_i2c;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -167,6 +206,13 @@ static bool g0_is_late(TickType_t release, uint32_t period_ms);
 static void g0_deadline_job(g0_task_id_t id, bool late);
 static void g0_report(void);
 static void g0_motors_off(void);
+static void g0_phase_a_stop(void);
+static void g0_motor_step(void);
+static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
+static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
+static bool g0_imu_init(void);
+static void g0_i2c_sblocca(void);
+static void g0_imu_leggi(void);
 /* USER CODE END FunctionPrototypes */
 
 void SafetyTask(void *argument);
@@ -219,9 +265,12 @@ void MX_FREERTOS_Init(void) {
   g0_iwdg_reset = (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != 0U) ? 1U : 0U;
   __HAL_RCC_CLEAR_RESET_FLAGS();
 #ifdef DEBUG
-  /* IWDG fermo con il core in pausa nel debugger */
+  /* IWDG fermo con il core in pausa nel debugger; TIM1 e TIM16 fermi con le uscite
+     disattivate, perché senza l'interrupt di TIM17 il canale A andrebbe a tensione piena */
   __HAL_RCC_DBGMCU_CLK_ENABLE();
   __HAL_DBGMCU_FREEZE_IWDG();
+  __HAL_DBGMCU_FREEZE_TIM1();
+  __HAL_DBGMCU_FREEZE_TIM16();
 #endif
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
   {
@@ -231,6 +280,13 @@ void MX_FREERTOS_Init(void) {
                                  &g0_dl[i].fail, &g0_dl[i].n_miss);
   }
   (void)HAL_TIM_Base_Start(&htim14);
+  g0_imu_initialize();
+  /* PWM a zero e driver in standby fino al primo passo di tMotor */
+  g0_motor_driver_initialize();
+  (void)HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
+  (void)HAL_TIM_PWM_Start(&htim16, TIM_CHANNEL_1);
+  (void)HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
+  (void)HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
   /* USER CODE END Init */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -320,6 +376,7 @@ void MotorTask(void *argument)
   for (;;)
   {
     uint16_t t0 = g0_task_begin(G0_T_MOTOR, true);
+    g0_motor_step();
     g0_busy_wait_us(t0, G0_LOAD_MOTOR_US);
     if ((!g0_fail_silent) &&
         (HAL_GPIO_ReadPin(SW1_GPIO_Port, SW1_Pin) == GPIO_PIN_RESET))
@@ -404,6 +461,7 @@ void ImuOdoTask(void *argument)
   for (;;)
   {
     uint16_t t0 = g0_task_begin(G0_T_IMU_ODO, true);
+    g0_imu_leggi();
     g0_busy_wait_us(t0, G0_LOAD_IMU_ODO_US);
     g0_task_end(G0_T_IMU_ODO, t0);
     g0_deadline_job(G0_T_IMU_ODO, g0_is_late(last, G0_PERIOD_IMU_ODO_MS));
@@ -459,8 +517,274 @@ void DiagTask(void *argument)
 static void g0_motors_off(void)
 {
   HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(MOT_REF_GPIO_Port, MOT_REF_Pin, GPIO_PIN_RESET);
+  g0_phase_a_stop();
   __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0U);
   __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, 0U);
+  HAL_GPIO_WritePin(MOT_L_PH_GPIO_Port, MOT_L_PH_Pin, GPIO_PIN_RESET);
+}
+
+/* Assert di FreeRTOS: motori fermi, poi si blocca tutto e l'IWDG resetta la scheda */
+void g0_assert_failed(void)
+{
+  taskDISABLE_INTERRUPTS();
+  g0_motors_off();
+  for (;;)
+  {
+  }
+}
+
+/* Registri dell'IMU su I2C2, per il driver ST (lsm6dsr_reg.c) */
+static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+  return (HAL_I2C_Mem_Write((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+                            I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
+}
+
+static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+{
+  return (HAL_I2C_Mem_Read((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+                           I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
+}
+
+/* Riconosce l'IMU e la configura come il driver ST (LSM6DSR_Init): 104 Hz, +-2 g, +-2000 dps.
+   Prima il banco dei registri utente: un'inizializzazione interrotta può averlo lasciato cambiato.
+   Si ferma al primo errore: con il bus bloccato ogni accesso costa un timeout I2C (2-3 ms),
+   e gli otto accessi della configurazione supererebbero il periodo di tImuOdo */
+static bool g0_imu_init(void)
+{
+  uint8_t id = 0U;
+  int32_t err;
+
+  g0_imu_ctx.write_reg = g0_imu_write;
+  g0_imu_ctx.read_reg = g0_imu_read;
+  g0_imu_ctx.handle = &hi2c2;
+  err = lsm6dsr_mem_bank_set(&g0_imu_ctx, LSM6DSR_USER_BANK);
+  if (err == 0)
+  {
+    err = lsm6dsr_device_id_get(&g0_imu_ctx, &id);
+  }
+  if ((err == 0) && (id != LSM6DSR_ID))
+  {
+    err = -1;
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_i3c_disable_set(&g0_imu_ctx, LSM6DSR_I3C_DISABLE);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_auto_increment_set(&g0_imu_ctx, PROPERTY_ENABLE);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_block_data_update_set(&g0_imu_ctx, PROPERTY_ENABLE);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_fifo_mode_set(&g0_imu_ctx, LSM6DSR_BYPASS_MODE);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_xl_full_scale_set(&g0_imu_ctx, LSM6DSR_2g);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_gy_full_scale_set(&g0_imu_ctx, LSM6DSR_2000dps);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_xl_data_rate_set(&g0_imu_ctx, LSM6DSR_XL_ODR_104Hz);
+  }
+  if (err == 0)
+  {
+    err = lsm6dsr_gy_data_rate_set(&g0_imu_ctx, LSM6DSR_GY_ODR_104Hz);
+  }
+  return (err == 0);
+}
+
+/* Bus I2C bloccato da un trasferimento interrotto (l'IMU tiene SDA basso aspettando
+   altri impulsi di clock): con I2C2 spento, impulsi su SCL finché SDA si libera, al
+   massimo 9, poi uno STOP. MX_I2C2_Init riporta i pin all'I2C */
+static void g0_i2c_sblocca(void)
+{
+  GPIO_InitTypeDef gpio = {0};
+  uint8_t n = 0U;
+
+  HAL_GPIO_WritePin(IMU_SCL_GPIO_Port, IMU_SCL_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(IMU_SDA_GPIO_Port, IMU_SDA_Pin, GPIO_PIN_SET);
+  gpio.Mode = GPIO_MODE_OUTPUT_OD;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_LOW;
+  gpio.Pin = IMU_SCL_Pin;
+  HAL_GPIO_Init(IMU_SCL_GPIO_Port, &gpio);
+  gpio.Pin = IMU_SDA_Pin;
+  HAL_GPIO_Init(IMU_SDA_GPIO_Port, &gpio);
+  g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+
+  while ((n < G0_I2C_IMPULSI) &&
+         (HAL_GPIO_ReadPin(IMU_SDA_GPIO_Port, IMU_SDA_Pin) == GPIO_PIN_RESET))
+  {
+    HAL_GPIO_WritePin(IMU_SCL_GPIO_Port, IMU_SCL_Pin, GPIO_PIN_RESET);
+    g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+    HAL_GPIO_WritePin(IMU_SCL_GPIO_Port, IMU_SCL_Pin, GPIO_PIN_SET);
+    g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+    n++;
+  }
+
+  /* STOP: SDA sale mentre SCL è alto */
+  HAL_GPIO_WritePin(IMU_SCL_GPIO_Port, IMU_SCL_Pin, GPIO_PIN_RESET);
+  g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+  HAL_GPIO_WritePin(IMU_SDA_GPIO_Port, IMU_SDA_Pin, GPIO_PIN_RESET);
+  g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+  HAL_GPIO_WritePin(IMU_SCL_GPIO_Port, IMU_SCL_Pin, GPIO_PIN_SET);
+  g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+  HAL_GPIO_WritePin(IMU_SDA_GPIO_Port, IMU_SDA_Pin, GPIO_PIN_SET);
+  g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_I2C_MEZZO_US);
+}
+
+/* Passo del modello generato (g0_imu) con i dati grezzi, se l'IMU ne ha di nuovi.
+   Dopo un errore I2C si sblocca il bus e si reinizializza la periferica (un timeout a metà
+   trasferimento la lascia occupata) e l'IMU si riconfigura; anche dopo G0_IMU_MAX_SENZA cicli senza dati */
+static void g0_imu_leggi(void)
+{
+  static uint8_t attesa;
+  static uint8_t senza;
+  lsm6dsr_status_reg_t st;
+  bool nuovo = false;
+  bool errore = false;
+
+  if (!g0_imu_pronta)
+  {
+    if (attesa == 0U)
+    {
+      g0_imu_pronta = g0_imu_init();
+      errore = !g0_imu_pronta;
+      attesa = G0_IMU_RIPROVA;
+    }
+    else
+    {
+      attesa--;
+    }
+  }
+  else if ((__HAL_I2C_GET_FLAG(&hi2c2, I2C_FLAG_BUSY) != RESET) ||
+           (lsm6dsr_status_reg_get(&g0_imu_ctx, &st) != 0))
+  {
+    errore = true;
+  }
+  else if ((st.xlda != 0U) && (st.gda != 0U))
+  {
+    errore = (lsm6dsr_acceleration_raw_get(&g0_imu_ctx, g0_imu_U.acc_raw) != 0) ||
+             (lsm6dsr_angular_rate_raw_get(&g0_imu_ctx, g0_imu_U.gyr_raw) != 0);
+    nuovo = !errore;
+  }
+  else
+  {
+    /* Dati non ancora pronti */
+  }
+
+  if (errore)
+  {
+    g0_imu_err_i2c++;
+    (void)HAL_I2C_DeInit(&hi2c2);
+    g0_i2c_sblocca();
+    MX_I2C2_Init();
+    g0_imu_pronta = false;
+  }
+  if (nuovo)
+  {
+    g0_imu_letture++;
+    senza = 0U;
+  }
+  else
+  {
+    g0_imu_senza++;
+    senza++;
+    if (senza >= G0_IMU_MAX_SENZA)
+    {
+      g0_imu_pronta = false;
+      senza = 0U;
+    }
+  }
+  g0_imu_U.nuovo = nuovo;
+  g0_imu_step();
+}
+
+/* TIM17 fermo, interrupt annullati, PHASE_A basso */
+static void g0_phase_a_stop(void)
+{
+  __HAL_TIM_DISABLE_IT(&htim17, TIM_IT_UPDATE | TIM_IT_CC1);
+  TIM17->CR1 &= ~TIM_CR1_CEN;
+  TIM17->SR = 0U;
+  HAL_NVIC_ClearPendingIRQ(TIM17_IRQn);
+  HAL_GPIO_WritePin(MOT_R_PH_GPIO_Port, MOT_R_PH_Pin, GPIO_PIN_RESET);
+}
+
+/* Passo del driver generato (g0_motor_driver): encoder in ingresso, registri in uscita */
+static void g0_motor_step(void)
+{
+  const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
+
+  g0_motor_driver_U.enable = !g0_fail_silent;
+  g0_motor_driver_U.duty_r = g0_duty_r;
+  g0_motor_driver_U.duty_l = g0_duty_l;
+  g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+  g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
+  g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
+  g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
+  g0_motor_driver_step();
+
+  /* In sezione critica: non si riaccendono i motori dopo il fermo di tSafety */
+  taskENTER_CRITICAL();
+  if (g0_fail_silent || (!y->stby))
+  {
+    g0_motors_off();
+  }
+  else
+  {
+    HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(MOT_REF_GPIO_Port, MOT_REF_Pin, y->ref ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    __HAL_TIM_SET_COMPARE(&htim16, TIM_CHANNEL_1, y->ccr_b);
+    HAL_GPIO_WritePin(MOT_L_PH_GPIO_Port, MOT_L_PH_Pin, y->ph_b ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    if (y->mod_a)
+    {
+      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, y->ccr_a);
+      __HAL_TIM_SET_COMPARE(&htim17, TIM_CHANNEL_1, y->ccr_ph_a);
+      if ((TIM17->CR1 & TIM_CR1_CEN) == 0U)
+      {
+        __HAL_TIM_SET_COUNTER(&htim17, 0U);
+        TIM17->SR = 0U;
+        __HAL_TIM_ENABLE_IT(&htim17, TIM_IT_UPDATE | TIM_IT_CC1);
+        __HAL_TIM_ENABLE(&htim17);
+      }
+      /* Livello di PHASE_A con il CCR1 nuovo, come nell'interrupt: vale anche per il
+         primo periodo e per un CCR1 sceso sotto il contatore */
+      if (TIM17->CNT < TIM17->CCR1)
+      {
+        MOT_R_PH_GPIO_Port->BSRR = MOT_R_PH_Pin;
+      }
+      else
+      {
+        MOT_R_PH_GPIO_Port->BRR = MOT_R_PH_Pin;
+      }
+    }
+    else
+    {
+      /* PWM normale o canale fermo. Da fermare: prima PWM_A a zero subito (CCR con
+         preload: si forza l'aggiornamento), poi PHASE_A */
+      __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, y->ccr_a);
+      if (y->ccr_a == 0U)
+      {
+        TIM1->EGR = TIM_EGR_UG;
+      }
+      if ((TIM17->CR1 & TIM_CR1_CEN) != 0U)
+      {
+        g0_phase_a_stop();
+      }
+      HAL_GPIO_WritePin(MOT_R_PH_GPIO_Port, MOT_R_PH_Pin, y->ph_a ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    }
+  }
+  taskEXIT_CRITICAL();
 }
 
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic)
@@ -562,6 +886,23 @@ static void g0_report(void)
                  (unsigned long)xTaskGetTickCount(), (unsigned long)g0_comm_timeouts,
                  (unsigned long)g0_iwdg_reset, (g0_fail_silent ? 1U : 0U),
                  (unsigned long)g0_fail_tick, (unsigned long)g0_safe_tick);
+  if ((len > 0) && ((uint32_t)len < sizeof(line)))
+  {
+    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
+  }
+
+  /* IMU: letture con dati nuovi, cicli senza, errori I2C, guasto, accelerazione [mm/s^2] e
+     velocità angolare [mrad/s] */
+  taskENTER_CRITICAL();
+  ExtY_g0_imu_T imu = g0_imu_Y;
+  uint32_t imu_n = g0_imu_letture;
+  uint32_t imu_s = g0_imu_senza;
+  uint32_t imu_e = g0_imu_err_i2c;
+  taskEXIT_CRITICAL();
+  len = snprintf(line, sizeof(line), "IMU nuove=%lu senza=%lu i2c=%lu G=%u a=%ld,%ld,%ld w=%ld,%ld,%ld\r\n",
+                 (unsigned long)imu_n, (unsigned long)imu_s, (unsigned long)imu_e, (imu.guasto ? 1U : 0U),
+                 (long)(imu.acc[0] * 1000.0F), (long)(imu.acc[1] * 1000.0F), (long)(imu.acc[2] * 1000.0F),
+                 (long)(imu.gyr[0] * 1000.0F), (long)(imu.gyr[1] * 1000.0F), (long)(imu.gyr[2] * 1000.0F));
   if ((len > 0) && ((uint32_t)len < sizeof(line)))
   {
     (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);

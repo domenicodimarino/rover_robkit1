@@ -5,6 +5,8 @@ function run_g0_codegen()
 %   i vettori di riferimento per la verifica SIL in tests/unit/:
 %     g0_filtro_test    -> sil_g0_filtro/
 %     g0_deadline_check -> sil_g0_deadline/
+%     g0_motor_driver   -> sil_g0_motor_driver/
+%     g0_imu            -> sil_g0_imu/
 %   I modelli non vengono modificati.
 %
 % Mini Rover STEVAL-ROBKIT1
@@ -16,6 +18,8 @@ repo   = fileparts(fileparts(fileparts(mdlDir)));
 ecRoot = fullfile(repo, 'firmware', 'stm32_g0', 'EmbeddedCoder');
 silDir = fullfile(repo, 'tests', 'unit', 'sil_g0_filtro');
 dlDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_deadline');
+mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
+imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -23,11 +27,23 @@ end
 if ~exist(fullfile(mdlDir, 'g0_deadline_check.slx'), 'file')
     build_g0_deadline_check();
 end
+if ~exist(fullfile(mdlDir, 'g0_motor_driver.slx'), 'file')
+    build_g0_motor_driver();
+end
+if ~exist(fullfile(mdlDir, 'g0_imu.slx'), 'file')
+    build_g0_imu();
+end
 if ~exist(silDir, 'dir')
     mkdir(silDir);
 end
 if ~exist(dlDir, 'dir')
     mkdir(dlDir);
+end
+if ~exist(mdDir, 'dir')
+    mkdir(mdDir);
+end
+if ~exist(imDir, 'dir')
+    mkdir(imDir);
 end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
@@ -49,7 +65,15 @@ casi = simula_deadline_check(mdlDir);
 genera_modello(mdlDir, work, ecRoot, 'g0_deadline_check');
 scrivi_vettori_deadline(fullfile(dlDir, 'sil_vectors.h'), casi);
 
-fprintf('Codice in %s, vettori SIL in %s e %s\n', ecRoot, silDir, dlDir);
+[um, ym] = simula_motor_driver(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_motor_driver');
+scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
+
+[ui, yi] = simula_imu(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_imu');
+scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
+
+fprintf('Codice in %s, vettori SIL in %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir);
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -211,4 +235,166 @@ if b
 else
     s = 'false';
 end
+end
+
+function [u, y] = simula_motor_driver(mdlDir)
+% Sequenza di prova (300 periodi): driver spento con duty non nullo, avvio,
+% duty oltre i limiti, sotto la soglia di zero e nei due versi, spegnimento e
+% riaccensione; encoder lenti e veloci, con il giro del contatore nei due versi;
+% contatore dei comandi fermo dal periodo 170: duty a zero dopo 250 ms; duty fuori
+% da [-1, 1]: motore fermo (il NaN si prova nel test C, Simulink non lo accetta
+% come ingresso). Canale A modulato, con il limite legato alla velocità in
+% frenata e inversione (periodi 75..99) e da ferma (dal periodo 160), tranne nei
+% periodi 100..159 con il PWM normale nei due versi.
+mdl = 'g0_motor_driver';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 300;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+u.enable = (k >= 5 & k < 110) | k >= 120;
+u.duty_r = single(0.5 * ones(n, 1));
+u.duty_r(k >= 20) = 1.5;
+u.duty_r(k >= 35) = -0.3;
+u.duty_r(k >= 50) = 0.005;
+u.duty_r(k >= 60) = -1.2;
+u.duty_r(k >= 75) = 0.02;
+u.duty_r(k >= 90) = single(min(-0.9 + 0.02 * (k(k >= 90) - 90), 0.6));
+u.duty_l = single(-0.4 * ones(n, 1));
+u.duty_l(k >= 25) = -2.0;
+u.duty_l(k >= 40) = 0.7;
+u.duty_l(k >= 55) = -0.009;
+u.duty_l(k >= 65) = 1.0;
+u.duty_l(k >= 80) = single(max(0.8 - 0.025 * (k(k >= 80) - 80), -0.6));
+
+% Passi dei contatori: lenti (0..3), veloci, inversione; avanti = conteggi che scendono
+pr = -mod(k, 4);
+pr(k >= 60) = -15;
+pr(k >= 100) = 7;
+pr(k >= 140) = 0;
+pl = 12 * ones(n, 1);
+pl(k >= 50) = 1;
+pl(k >= 70) = -40;
+pl(k >= 130) = -(mod(k(k >= 130), 3) == 0);
+u.enc_r = uint16(mod(20 + cumsum(pr), 65536));
+u.enc_l = uint16(mod(65500 + cumsum(pl), 65536));
+u.cmd_seq = uint16(mod(min(k, 170) + 65530, 65536));
+u.a_modulato = ~(k >= 100 & k < 160);
+
+ds = Simulink.SimulationData.Dataset;
+nomi = {'enable', 'duty_r', 'duty_l', 'enc_r', 'enc_l', 'cmd_seq', 'a_modulato'};
+for i = 1:numel(nomi)
+    ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
+end
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+uscite = {'stby', 'ref', 'ccr_a', 'ccr_ph_a', 'mod_a', 'ph_a', 'ccr_b', 'ph_b', ...
+          'ticks_r', 'ticks_l', 'vel_r', 'vel_l'};
+for i = 1:numel(uscite)
+    y.(uscite{i}) = out.yout.getElement(i).Values.Data;
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_motor_driver(file, u, y)
+n = numel(u.enable);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_motor_driver.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_MOTOR_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    bool enable;\n    float duty_r;\n    float duty_l;\n' ...
+              '    uint16_t enc_r;\n    uint16_t enc_l;\n    uint16_t cmd_seq;\n    bool a_modulato;\n' ...
+              '    bool stby;\n    bool ref;\n    uint16_t ccr_a;\n    uint16_t ccr_ph_a;\n' ...
+              '    bool mod_a;\n    bool ph_a;\n    uint16_t ccr_b;\n    bool ph_b;\n' ...
+              '    int16_t ticks_r;\n    int16_t ticks_l;\n    float vel_r;\n    float vel_l;\n' ...
+              '} sil_motor_sample_t;\n\n']);
+fprintf(fid, 'static const sil_motor_sample_t SIL_MOTOR_VECTORS[SIL_MOTOR_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { %s, %s, %s, %uU, %uU, %uU, %s, %s, %s, %uU, %uU, %s, %s, %uU, %s, %d, %d, %s, %s },\n', ...
+            bool_c(u.enable(k)), letterale_float(u.duty_r(k)), letterale_float(u.duty_l(k)), ...
+            u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(u.a_modulato(k)), ...
+            bool_c(y.stby(k)), bool_c(y.ref(k)), ...
+            y.ccr_a(k), y.ccr_ph_a(k), bool_c(y.mod_a(k)), bool_c(y.ph_a(k)), ...
+            y.ccr_b(k), bool_c(y.ph_b(k)), ...
+            y.ticks_r(k), y.ticks_l(k), letterale_float(y.vel_r(k)), letterale_float(y.vel_l(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_imu(mdlDir)
+% Sequenza di prova (150 letture): dati con rumore, 3 letture fallite (nessun
+% guasto), 7 letture fallite (guasto alla quinta), dati bloccati per 30
+% letture (guasto alla venticinquesima), poi di nuovo dati buoni.
+mdl = 'g0_imu';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 150;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+rumore = mod(k * 7, 5) - 2;
+u.acc_raw = int16([120 + rumore, -80 - rumore, 16390 + 3 * rumore]);
+u.gyr_raw = int16([5 + rumore, -3 + mod(k, 3), 2 * rumore + 400 * (k >= 120)]);
+u.acc_raw(81:111, :) = repmat(u.acc_raw(81, :), 31, 1);
+u.gyr_raw(81:111, :) = repmat(u.gyr_raw(81, :), 31, 1);
+u.nuovo = true(n, 1);
+u.nuovo(31:33) = false;
+u.nuovo(51:57) = false;
+
+ds = Simulink.SimulationData.Dataset;
+ds = ds.addElement(timeseries(u.acc_raw, t), 'acc_raw');
+ds = ds.addElement(timeseries(u.gyr_raw, t), 'gyr_raw');
+ds = ds.addElement(timeseries(u.nuovo, t), 'nuovo');
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+y.acc    = squeeze(out.yout.getElement(1).Values.Data);
+y.gyr    = squeeze(out.yout.getElement(2).Values.Data);
+y.guasto = logical(out.yout.getElement(3).Values.Data);
+if size(y.acc, 1) ~= n
+    y.acc = y.acc';
+    y.gyr = y.gyr';
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_imu(file, u, y)
+n = numel(u.nuovo);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_imu.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_IMU_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    int16_t acc_raw[3];\n    int16_t gyr_raw[3];\n    bool nuovo;\n' ...
+              '    float acc[3];\n    float gyr[3];\n    bool guasto;\n} sil_imu_sample_t;\n\n']);
+fprintf(fid, 'static const sil_imu_sample_t SIL_IMU_VECTORS[SIL_IMU_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { { %d, %d, %d }, { %d, %d, %d }, %s, { %s, %s, %s }, { %s, %s, %s }, %s },\n', ...
+            u.acc_raw(k, :), u.gyr_raw(k, :), bool_c(u.nuovo(k)), ...
+            letterale_float(y.acc(k, 1)), letterale_float(y.acc(k, 2)), letterale_float(y.acc(k, 3)), ...
+            letterale_float(y.gyr(k, 1)), letterale_float(y.gyr(k, 2)), letterale_float(y.gyr(k, 3)), ...
+            bool_c(y.guasto(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
 end
