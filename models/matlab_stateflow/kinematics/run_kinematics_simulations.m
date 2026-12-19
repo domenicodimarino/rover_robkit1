@@ -196,7 +196,7 @@ function res = run_case(p, label, v_cmd_val, w_cmd_val, t_end, test_reset)
                    (abs(th_sim(reset_idx)) < 1e-6);
     end
 
-    % Criteri di accettazione (errori dovuti alla sola quantizzazione 0.378 mm/tick)
+    % Criteri di accettazione (errori dovuti alla sola quantizzazione 0.187 mm/tick)
     pass = (err_inv_kin < 1e-4) && (err_fwd_kin < 1e-4) && ...
            (max_pos_err_mm < 5.0) && (max_th_err_deg < 0.5) && ...
            wrap_ok && reset_ok;
