@@ -504,6 +504,14 @@ static void test_tx_payload(void)
     check((a.pitch_cdeg == -2001) && (a.roll_cdeg == 150) && (a.tof_flags == 9U) && (a.imu_status == 3U), "0x31");
     check((i.heading_cdeg == 35999U) && (i.yaw_rate_mrads == -1234) && (i.accel_x_mg == 980), "0x32");
     check((h.batt_mv == 7400U) && (h.batt_pct == 55U) && (h.fault_flags == 0xA55AU), "0x33");
+
+    /* ToF guasto confermato: il bit 5 arriva alla G4 cosi' come lo da' il modello T24. */
+    o.tof_flags = H7_TOF_FLAG_SENSOR_FAULT | H7_TOF_FLAG_CLIFF;
+    (void)memset(&s, 0, sizeof(s));
+    h7_can_link_set_outputs(&c, &o, 100U);
+    run_tx(&c, 100U, 120U, &s);
+    (void)rover_h7_attitude_tof_unpack(&a, s.f[2].data, 8U);
+    check((a.tof_flags == 0x28U) && ((a.tof_flags & H7_TOF_FLAG_SENSOR_FAULT) != 0U), "0x31 con ToF guasto");
 }
 
 static void test_stop_and_isolate(void)
