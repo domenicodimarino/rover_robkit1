@@ -401,6 +401,49 @@ g4_uart_rx_status_t g4_app_bridge_on_uart_byte(g4_app_bridge_t *ctx,
     return st;
 }
 
+bool g4_app_bridge_on_uart_frame(g4_app_bridge_t *ctx,
+                                 const rover_can_frame_t *frame,
+                                 uint32_t now_ms)
+{
+    bool accepted = false;
+
+    if ((ctx != NULL) && (frame != NULL)) {
+        if ((frame->dlc == ROVER_CAN_DLC) &&
+            g4_uart_link_is_rx_allowed(ctx->uart_link.mode, frame->id)) {
+            ctx->uart_link.stats.rx_frames_ok++;
+            ctx->uart_link.stats.last_rx_ok_ms = now_ms;
+            ctx->uart_link.stats.has_rx_ok = true;
+
+            switch (frame->id) {
+                case ROVER_ESTOP_H7_FRAME_ID:
+                case ROVER_ISOLATE_H7_FRAME_ID:
+                    decode_event_frame(ctx, frame);
+                    accepted = true;
+                    break;
+
+                case ROVER_H7_TOF_DIST_FRAME_ID:
+                case ROVER_H7_ATTITUDE_TOF_FRAME_ID:
+                case ROVER_H7_HEADING_IMU_FRAME_ID:
+                case ROVER_H7_HEALTH_FRAME_ID:
+                    ctx->uart_link.stats.rx_h7_sensor_ok++;
+                    decode_h7_frame(&ctx->h7_uart, frame, now_ms);
+                    accepted = true;
+                    break;
+
+                case ROVER_CMD_H7_FRAME_ID:
+                    decode_h7_frame(&ctx->h7_uart, frame, now_ms);
+                    accepted = true;
+                    break;
+
+                default:
+                    break;
+            }
+        }
+    }
+
+    return accepted;
+}
+
 void g4_app_bridge_record_sonar(g4_app_bridge_t *ctx,
                                 g4_sonar_id_t id,
                                 g4_sonar_read_status_t status,
