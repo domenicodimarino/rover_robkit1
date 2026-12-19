@@ -74,6 +74,37 @@ bool g4_mode_enter_degraded(g4_mode_state_t *st, rover_op_mode_t target, bool is
     return changed;
 }
 
+bool g4_mode_sync_supervisor(g4_mode_state_t *st, rover_op_mode_t target, bool isolate_h7)
+{
+    bool changed = false;
+
+    if ((st != NULL) && (st->mode != ROVER_MODE_STOP) && (!st->tx_inhibited)) {
+        bool valid_target = ((target == ROVER_MODE_NORMAL) || g4_mode_is_degraded(target));
+
+        if (valid_target) {
+            rover_op_mode_t effective = target;
+
+            if (isolate_h7 && (!st->h7_isolated)) {
+                st->h7_isolated = true;
+                changed = true;
+            }
+
+            if (st->h7_isolated && (effective == ROVER_MODE_NORMAL)) {
+                effective = ROVER_MODE_DEGRADED_L1;
+            }
+
+            if (st->mode != effective) {
+                st->mode = effective;
+                st->stop_reason = G4_STOP_NONE;
+                st->transitions += 1U;
+                changed = true;
+            }
+        }
+    }
+
+    return changed;
+}
+
 void g4_mode_enter_stop(g4_mode_state_t *st, g4_stop_reason_t reason)
 {
     if (st != NULL) {
