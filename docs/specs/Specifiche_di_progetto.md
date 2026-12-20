@@ -461,7 +461,7 @@ Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra),
 **SICUREZZA** (da fare): le reazioni all'ambiente: quelle della sez. 4.3 (sonar, ToF, scalino; in manuale dipendono anche dal comando della levetta) e l'inclinazione (stop in salita oltre +20°, frenata in discesa oltre −20°, sez. 3.3). Il chart sceglie solo il **comportamento** (frenata dolce, emergenza, rotazione, …); velocità e rotazione da mandare al G0 si calcolano in Simulink fuori dal chart.
 
 **Stato DEGRADED**: da definire. Le regole già decise:
-- guida manuale o autonoma come in OPERATIONAL; entrando in DEGRADED si conserva la sottomodalità;
+- guida manuale o autonoma, ed entrando in DEGRADED si conserva la sottomodalità; per gli ostacoli valgono le regole della degradata (sotto), non quelle di OPERATIONAL;
 - G4 morta: niente sonar, la guida autonoma usa il solo ToF; G4 morta con il ToF già guasto è un guasto grave (rover cieco);
 - livello 1, oppure 2 con due guasti non gravi o con ToF o encoder guasti (sez. 4.6);
 - nessuna retromarcia, frenata di emergenza entro 1 m, in autonoma rotazione verso un lato libero (sez. 4.6).
