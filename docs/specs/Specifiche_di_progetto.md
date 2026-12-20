@@ -1,8 +1,12 @@
 # Specifiche di progetto – Mini Rover
 
-**Versione 1.5 – bozza da approvare in gruppo**
+**Versione 1.6 – bozza da approvare in gruppo**
 
 Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo decide il gruppo: ogni board ha un autore (H7, G4, G0, ESP32).
+
+**Novità della v1.6 (20/12)**
+- **Ostacolo improvviso** (sez. 4.3): vale per tutti e tre i sonar; il rover ruota sul posto, senza avanzare, anche da fermo e con la levetta al centro (REQ-OBB-11 della traccia).
+- **Guida manuale con ostacoli** (sez. 4.3): se il comando va verso un ostacolo il rover lo ignora e si sposta verso un lato libero, restando in manuale; SICUREZZA riceve quindi anche il comando della levetta (sez. 4.10).
 
 **Correzioni della v1.5 (19/12)**
 - La traccia è **una sola** (`Traccia del Progetto RTSA.pdf`): la terza consegna è quella della sua sez. 5.3 (AES), che qui prima era chiamata ESD con una traccia a parte.
@@ -120,7 +124,7 @@ O = obbligatorio, S = a scelta, Op = opzionale (lo facciamo).
 | 9 | Ostacoli fino a 3 m, davanti e a ±45° | O | 3 sonar letti in sequenza |
 | 10 | Stop prima di toccare un ostacolo fermo | O | frenata dolce da 1 m, fermo a circa 85 cm |
 | 11 | Frenata dolce | Op | rampa a 0,35 m/s² |
-| 12 | Ostacolo improvviso < 70 cm: frenata di emergenza e rotazione verso un lato libero | O | sez. 4.3 |
+| 12 | Ostacolo improvviso < 70 cm: frenata di emergenza e rotazione verso un lato libero | O | su tutti e tre i sonar, anche da fermo (sez. 4.3) |
 | 13 | Da fermo non si avanza con un ostacolo davanti | O | avanzamento bloccato sotto 1 m |
 | 14 | Retromarcia da fermo = rotazione di 180° e poi avanti | Op | 1 click del pulsante del joypad (sez. 4.4) |
 | 15 | Combo per la retromarcia diretta | Op | non realizzato |
@@ -197,7 +201,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 
 ### 4.1 Comandi
 - **Joypad Bluetooth collegato all'ESP32.** L'ESP32 manda levetta, click e stato del collegamento sul CAN a H7 e G4. Così il rover si guida a mano anche se muore una delle due board.
-- **Levetta:** inclinazione in avanti/indietro = velocità, a destra/sinistra = rotazione. Zona morta ±5%.
+- **Levetta:** inclinazione in avanti/indietro = velocità, a destra/sinistra = rotazione. Zona morta ±5%. In presenza di ostacoli il comando può essere ignorato (sez. 4.3).
 - **Pulsante del joypad** (è l'unico pulsante usato):
   - **1 click** = marcia indietro girando di 180° e poi avanti (sez. 4.4);
   - **2 click** = guida autonoma on/off (sez. 4.10).
@@ -229,16 +233,27 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 |---|---|
 | Marcia avanti, ostacolo davanti a 1 m o meno | frenata dolce fino a fermo: il rover si ferma a circa 85 cm, prima di entrare nella fascia dei 75 cm |
 | Ostacolo a 75 cm o meno nella direzione di marcia, o ostacolo in movimento che si avvicina sotto 75 cm | frenata di emergenza |
-| Ostacolo **improvviso** sotto 70 cm: compare in un sonar già sotto 70 cm, oppure la distanza cala di oltre 30 cm tra due letture | frenata di emergenza, poi rotazione sul posto verso un lato libero (oltre 1 m); se sono liberi tutti e due, si sceglie quello con più spazio, e a parità il destro (scelta ripetibile, così le prove danno sempre lo stesso risultato); se nessuno è libero resta fermo |
-| Da fermo, ostacolo davanti sotto 1 m | non avanza (può ruotare) |
+| Ostacolo **improvviso** sotto 70 cm, in uno qualsiasi dei tre sonar: compare già sotto 70 cm, oppure la distanza cala di oltre 30 cm tra due letture | frenata di emergenza, poi rotazione sul posto, senza avanzare, verso un lato libero (oltre 1 m), anche da fermo e con qualunque comando della levetta; se sono liberi tutti e due, si sceglie quello con più spazio, e a parità il destro (scelta ripetibile, così le prove danno sempre lo stesso risultato); se nessuno è libero resta fermo |
+| Da fermo, ostacolo davanti sotto 1 m | non avanza (può ruotare; in manuale con la levetta in avanti vedi sotto) |
 | Ostacolo in movimento fra 1,5 e 3 m: visto da un sonar e poi da un altro entro una finestra di tempo | senza fermarsi, sterza verso il lato del **primo** sonar che l'ha visto |
 | ToF: ostacolo basso a 15 cm | frenata di emergenza e rotazione verso il lato libero |
 | ToF: vuoto oltre 25 cm (scalino) | frenata di emergenza |
 
 - **Finestra per l'ostacolo in movimento:** minimo 160 ms (un giro completo dei sonar), massimo da circa 1,5 s (a 1,5 m) a circa 3 s (a 3 m). Il massimo si calcola dall'apertura del cono del sonar scelto e da una velocità minima dell'ostacolo di 0,5 m/s.
 - Mentre il rover ruota, il riconoscimento degli ostacoli improvvisi o in movimento è sospeso, perché la rotazione fa "spostare" anche gli ostacoli fermi.
+- **Quanto ruotare:** almeno 45° verso il lato libero (l'angolo dei sonar laterali) e finché davanti ci sono più di 1 m. Finita la rotazione, le prime letture fanno da riferimento: un ostacolo già lì non conta di nuovo come improvviso.
 - La regola dei 75 cm vale per il sonar nella direzione in cui si sta andando e per l'ostacolo in movimento che si sta evitando. La traccia dice "entro i 75 cm dal sensore" parlando dell'ostacolo in movimento. Applicarla a qualunque sonar fermerebbe il rover vicino a ogni parete laterale. Si conferma con il docente (punto aperto 1).
 - Il ToF si legge quando segnala un nuovo dato (circa 15 volte al secondo in modalità 8×8), non a ogni ciclo da 20 ms.
+
+**Guida manuale con ostacoli** (solo in OPERATIONAL; il rover **resta in manuale**)
+1. Levetta in avanti con un ostacolo davanti entro 1 m: il rover frena come in tabella, ignora il comando e ruota sul posto verso un lato libero (scelto come per l'ostacolo improvviso).
+2. Quando davanti è libero torna il comando della levetta: se è ancora in avanti, il rover va avanti nella nuova direzione.
+3. Sterzata verso un lato con un ostacolo a meno di 50 cm (valore da tarare): si toglie solo la sterzata verso quel lato, il resto del comando resta.
+4. Un comando che non va verso un ostacolo si esegue, comprese rotazione sul posto e retromarcia.
+5. Nessun lato libero: il rover resta fermo; l'operatore può ruotare o arretrare.
+6. Levetta al centro e un ostacolo che si avvicina senza essere improvviso: il rover resta fermo.
+
+La rotazione della regola 1 si interrompe se l'operatore rilascia la levetta o cambia comando; quella per ostacolo improvviso no. Dietro non ci sono sensori, quindi la retromarcia non è protetta.
 
 ### 4.4 Retromarcia
 - 1 click del pulsante del joypad, da fermo → il rover ruota di 180° e poi va avanti, se davanti è libero.
@@ -293,6 +308,7 @@ Una board esclusa resta esclusa fino allo spegnimento, anche se si riavvia.
 - **Stop:** con tre guasti non gravi di qualunque tipo (sensori, sonar, batteria bassa, temperatura alta, G4 persa, autotest), o quando il rover diventa cieco.
 
 In modalità degradata:
+- le regole della guida manuale con ostacoli e la rotazione per ostacolo improvviso (sez. 4.3) non si applicano;
 - nessuna retromarcia;
 - frenata di emergenza appena si vede un ostacolo entro 1 m;
 - in **guida autonoma degradata**, dopo la frenata il rover **ruota sul posto per cercare un lato libero** e poi riparte. Il lato libero si sceglie con i sensori rimasti: i sonar laterali se G4 è viva, altrimenti le zone sinistra e destra del ToF (colonne 0–1 e 6–7). Se nessun lato è libero resta fermo.
@@ -413,7 +429,7 @@ Il modello di H7 rappresenta **solo lo stato interno della H7**: usa solo inform
 | CLASSIFICATORE GUASTI | sottosistema con i chart G4, ESP32, Autotest, Batteria, Temperatura e la funzione Regole che combina le cause | guasti dei sensori, `g4_msg_valid`, `g4_sonar_ok`, `esp_msg_valid`, `batt_pct`, `temp_c`, `selftest_done` → `grave_fault`, `minor_fault`, `init_done`, `g4_lost`, `n_sensor_faults` |
 | SUPERVISORE | chart del supervisore + blocco del livello di velocità | `grave_fault`, `minor_fault`, `init_done` → `h7_mode`, `speed_level` |
 | GUIDA | chart MANUAL ↔ AUTONOMOUS | `double_click`, `joypad_ok`, `h7_mode` → `drive_mode` |
-| SICUREZZA (da fare) | chart Ostacoli | distanze di sonar e ToF, inclinazione → tipo di reazione |
+| SICUREZZA (da fare) | chart Ostacoli | distanze di sonar e ToF, inclinazione, comando della levetta, `drive_mode`, `h7_mode` → tipo di reazione |
 
 **Regola di fondo: OPERATIONAL = tutto funziona.** Qualunque causa di degrado (sensore guasto, batteria bassa, temperatura alta, G4 persa, …) porta in DEGRADED, e la velocità ridotta dipende **solo dal modo**, non dalla causa:
 - INIT e FAULT_STOP → fermo (`speed_level` = 3);
@@ -442,7 +458,7 @@ Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra),
 - in MANUAL: levetta = velocità e rotazione; levetta indietro = retromarcia al massimo a 0,10 m/s; 1 click da fermo = giro di 180° e poi avanti, se davanti è libero (sez. 4.4) – da aggiungere;
 - in AUTONOMOUS (sez. 4.1): il rover va dritto alla velocità massima permessa; gli ostacoli li gestisce SICUREZZA, poi riparte dritto. Levetta e click singolo sono ignorati.
 
-**SICUREZZA** (da fare): le reazioni all'ambiente, uguali in manuale e in autonoma: le reazioni della sez. 4.3 (sonar, ToF, scalino) e l'inclinazione (stop in salita oltre +20°, frenata in discesa oltre −20°, sez. 3.3). Il chart sceglie solo il **comportamento** (frenata dolce, emergenza, rotazione, …); velocità e rotazione da mandare al G0 si calcolano in Simulink fuori dal chart.
+**SICUREZZA** (da fare): le reazioni all'ambiente: quelle della sez. 4.3 (sonar, ToF, scalino; in manuale dipendono anche dal comando della levetta) e l'inclinazione (stop in salita oltre +20°, frenata in discesa oltre −20°, sez. 3.3). Il chart sceglie solo il **comportamento** (frenata dolce, emergenza, rotazione, …); velocità e rotazione da mandare al G0 si calcolano in Simulink fuori dal chart.
 
 **Stato DEGRADED**: da definire. Le regole già decise:
 - guida manuale o autonoma come in OPERATIONAL; entrando in DEGRADED si conserva la sottomodalità;
@@ -467,7 +483,7 @@ Quando tutte le cause spariscono si torna in OPERATIONAL (in prova, vedi sopra),
 | Encoder, motore, driver | G0 (0x040) | classificatore (encoder non grave, motore e driver gravi) |
 | G4 / ESP32 rispondono | messaggi validi negli ultimi 100 ms | classificatore (G4 persa non grave, ESP32 persa grave) |
 | Autotest dei sensori finito | H7 all'accensione | classificatore (fine di INIT; non concluso entro 2 s → non grave) |
-| Levetta, click, joypad collegato e valido | ESP32 (0x03A) | GUIDA |
+| Levetta, click, joypad collegato e valido | ESP32 (0x03A) | GUIDA; la levetta anche SICUREZZA / OSTACOLI |
 
 La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar guasti sa solo quello che dice il flag "sonar OK".
 
