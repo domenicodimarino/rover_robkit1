@@ -93,10 +93,10 @@
 
 ### 3. `task_supervision` — modello della H7 (Compute)
 - **Fa**: `H7_Rover_Controller_step(&m, &u, &y)` (#21), con classificatore dei guasti, supervisore (modo e livello di velocità) e GUIDA (manuale / autonoma). Da aggiungere al modello:
-  - **SICUREZZA**: reazioni della tabella 4.3 a sonar e ToF, più pitch e roll (stop in salita oltre +20°, frenata in discesa oltre −20°);
+  - **SICUREZZA**: reazioni della sez. 4.3 a sonar e ToF (ostacolo improvviso su tutti e tre i sonar; in manuale anche in base alla levetta), più pitch e roll (stop in salita oltre +20°, frenata in discesa oltre −20°);
   - **Heading PID** (bussola + giroscopio).
 - **Ingressi:**
-  - da `task_can`: G4, ESP32, G0;
+  - da `task_can`: G4 (anche le distanze dei sonar), ESP32 (anche levetta e click, 0x03A), G0;
   - da `task_sensors`: guasti di IMU e magnetometro, batteria, autotest;
   - da `task_tof`: `tof_fault` e distanze.
 - **Uscite:**
@@ -115,7 +115,8 @@
   - velocità massima 0,12 m/s (livello 1) o 0,10 m/s (livello 2);
   - niente retromarcia;
   - frenata di emergenza appena c'è un ostacolo entro 1 m;
-  - in guida autonoma, dopo la frenata, ruota verso un lato libero: con i sonar laterali se la G4 è viva, altrimenti con le zone sinistra e destra del ToF.
+  - in guida autonoma, dopo la frenata, ruota verso un lato libero: con i sonar laterali se la G4 è viva, altrimenti con le zone sinistra e destra del ToF;
+  - le regole della guida manuale con ostacoli e la rotazione per ostacolo improvviso (spec 4.3) non si applicano.
 - Lo stato DEGRADED del modello è ancora da disegnare (4.10).
 
 ### 5. `task_tof` — matrice 8×8
