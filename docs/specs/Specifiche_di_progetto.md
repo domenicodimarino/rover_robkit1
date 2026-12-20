@@ -8,6 +8,7 @@ Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo dec
 - **Ostacolo improvviso** (sez. 4.3): vale per tutti e tre i sonar; il rover ruota sul posto, senza avanzare, anche da fermo e con la levetta al centro (REQ-OBB-11 della traccia).
 - **Guida manuale con ostacoli** (sez. 4.3): se il comando va verso un ostacolo il rover lo ignora e si sposta verso un lato libero, restando in manuale; SICUREZZA riceve quindi anche il comando della levetta (sez. 4.10).
 - **Regola MISRA** (sez. 4.0): tutto il codice che va sulle schede deve essere conforme a MISRA C:2012.
+- **Assetto e direzione con MotionFX** (sez. 4.2), al posto di MotionEC: usa anche il giroscopio. La traccia nomina MotionEC: da confermare con il docente (sez. 6, punto 13).
 
 **Correzioni della v1.5 (19/12)**
 - La traccia è **una sola** (`Traccia del Progetto RTSA.pdf`): la terza consegna è quella della sua sez. 5.3 (AES), che qui prima era chiamata ESD con una traccia a parte.
@@ -152,7 +153,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 ### 3.3 Consegna EDC (traccia sez. 5.2)
 - Identificazione del motore dalla risposta al gradino: G(s) = K/(τs+1).
 - PID discreto in C, periodo 10 ms, anti-windup, errore a regime ≤ 1%.
-- Modello uniciclo e odometria; Heading PID con MotionEC.
+- Modello uniciclo e odometria; Heading PID con MotionEC (noi usiamo MotionFX: sez. 6, punto 13).
 - Frenata dolce v(t) = v0 − a·t.
 - ToF in tre zone, arresto a 15 cm, rilevamento del vuoto (cliff) a 25 cm.
 - Pitch e roll dall'IMU di H7: stop in salita oltre +20°, frenata in discesa oltre −20°.
@@ -168,7 +169,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 | Cosa | Strumento | Codice generato |
 |---|---|---|
 | Clock, pin, periferiche, driver HAL, FreeRTOS (task, code, semafori) | STM32CubeMX | sì |
-| Driver dei sensori ST (ToF, bussola, IMU), MotionEC, FatFS | pacchetti software ST (X-CUBE-TOF1, X-CUBE-MEMS1, driver MEMS ST) | già pronti |
+| Driver dei sensori ST (ToF, bussola, IMU), MotionFX, FatFS | pacchetti software ST (X-CUBE-TOF1, X-CUBE-MEMS1, driver MEMS ST) | già pronti |
 | Tutti i messaggi CAN e UART | un file di descrizione dei messaggi (`rover.dbc`) | codifica e decodifica in C generate con `cantools` |
 | H7: supervisione, Heading PID, ToF a zone, assetto | Simulink + Stateflow **a grafico**, numeri `single` | Embedded Coder |
 | G4: supervisione, controllo della direzione su encoder | Simulink + Stateflow **a grafico flat** (un solo livello, contatori espliciti), numeri interi `int16`/`int32` | Embedded Coder |
@@ -227,7 +228,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 
   | | H7 | G4 |
   |---|---|---|
-  | Controllo di direzione | Heading PID su bussola + giroscopio (MotionEC) | anello sulla differenza di strada percorsa dalle due ruote (encoder dal G0), senza bussola |
+  | Controllo di direzione | Heading PID su bussola, giroscopio e accelerometro (MotionFX, che dà anche pitch e roll) | anello sulla differenza di strada percorsa dalle due ruote (encoder dal G0), senza bussola |
   | Calcoli | `single` | interi `int16`/`int32` (mm/s, mrad) |
 
 - Gli assi della bussola LIS2MDL sono ruotati di 180° rispetto al rover: si corregge nella lettura.
@@ -276,7 +277,7 @@ La rotazione della regola 1 si interrompe se l'operatore rilascia la levetta o c
 |---|---|---|
 | Processore | Cortex-M7 550 MHz | Cortex-M4 170 MHz |
 | Supervisione | completa: ToF, sonar (distanze ricevute da G4), bussola | reattiva a soglie: sonar più i dati di ToF, scalino e inclinazione ricevuti da H7 |
-| Controllo di direzione | Heading PID con bussola (MotionEC) | anello sulla differenza degli encoder, senza bussola (sez. 4.2) |
+| Controllo di direzione | Heading PID con bussola e giroscopio (MotionFX) | anello sulla differenza degli encoder, senza bussola (sez. 4.2) |
 | Notazione del modello | Stateflow **a grafico**: stati annidati, eventi, `after`/`duration` | Stateflow **a grafico flat**: un solo livello, nessun `after`/`duration`, contatori espliciti |
 | Calcoli | numeri decimali (`single`) | numeri interi `int16`/`int32` (distanze in mm, velocità in mm/s, angoli in mrad) |
 | Generazione del codice | Embedded Coder con funzioni rientranti, ottimizzazione `-O2` | Embedded Coder con funzioni non rientranti e dati statici, ottimizzazione `-Os` |
@@ -400,7 +401,7 @@ Tutti i messaggi sono descritti **una sola volta** nel file `firmware/common/rov
 ### 4.9 Licenze
 - File scritti da noi: GPL-3.0-or-later (la traccia chiede GPLv2 o successiva).
 - File generati da ST ed Espressif: restano con la loro licenza.
-- MotionEC è una libreria chiusa di ST: va aggiunta una nota di permesso nella licenza.
+- MotionFX è una libreria chiusa di ST: va aggiunta una nota di permesso nella licenza.
 
 ### 4.10 Modello di H7: supervisore e stati
 Il modello di H7 rappresenta **solo lo stato interno della H7**: usa solo informazioni che la H7 misura da sola o che le arrivano sul CAN. È diviso in tre parti, ognuna modellata e provata per conto suo:
@@ -519,12 +520,13 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 4. "Inversione" a 15 cm (EDC) significa retromarcia o cambiare direzione? (Proposta: ruotare sul posto, perché dietro non ci sono sensori.)
 5. ~~Se muore G4 non c'è più il joystick: va bene muovere il rover solo con i pulsanti di H7, o meglio collegare il joystick anche a H7?~~ **Deciso:** il joypad è sull'ESP32, quindi con G4 morta H7 si guida ancora a mano o in autonoma con il ToF (sez. 4.10).
 6. Il guasto "il sistema non accetta comandi" riguarda solo il joypad? (Proposta: joypad perso o guasto → guida autonoma, sez. 4.1.)
-7. Va bene la licenza GPL-3.0-or-later, con la nota per MotionEC?
+7. Va bene la licenza GPL-3.0-or-later, con la nota per MotionFX?
 8. Il PID può essere generato con Embedded Coder o deve essere scritto a mano in C?
 9. ~~Lo stop di G4 quando H7 "sbaglia" è compatibile con la regola "H7 ha la precedenza"?~~ **Deciso:** G4 non può fermare il rover; in caso di disaccordo decide sempre H7 (sez. 4.5).
 10. Per la diversità di livello 2 va bene usare Embedded Coder su tutte e due le board, con algoritmi, aritmetica e impostazioni di generazione diversi (sez. 4.5)?
 11. Trattandosi di un unico rover, confermate che il PID di basso livello delle ruote resta sul G0 (10 ms) per tutte le consegne (RTSA, EDC e AES), mentre la diversità di livello 2 tra H7 e G4 copre la supervisione, la gestione ostacoli/guasti e il controllo di direzione?
 12. ~~La traccia (REQ-OBB-01) chiede un joystick collegato a G4. Va bene un joypad Bluetooth collegato all'ESP32?~~ **Deciso:** il professore approva il joypad sull'ESP32, che manda i comandi sul CAN a H7 e G4. La guida manuale resta possibile anche se muore G4.
+13. La traccia (EDC) chiede la "Sensor Fusion MotionEC" per l'Heading PID. Vogliamo usare **MotionFX**, sempre di ST: unisce anche il giroscopio (MotionEC usa solo accelerometro e magnetometro) e dà anche pitch e roll. Va bene?
 
 **Punti ancora in discussione nel gruppo** (non decisi in questo documento):
 - velocità in guida autonoma: la massima permessa (0,25 m/s) o un valore più basso (la G4 oggi usa 0,18 m/s);
