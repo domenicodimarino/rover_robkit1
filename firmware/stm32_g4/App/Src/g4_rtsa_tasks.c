@@ -40,25 +40,23 @@
 #endif
 
 /** @brief Bit EventGroup attivo per task_supervision (NORMAL; in real mode anche INIT/STOP). */
-#define G4_EVT_NORMAL_BIT               ((EventBits_t)(1UL << 0U))
+#define G4_EVT_NORMAL_BIT               ((EventBits_t)0x01UL)
 /** @brief Bit EventGroup attivo esclusivamente in ROVER_MODE_DEGRADED_L1 / L2. */
-#define G4_EVT_DEGRADED_BIT             ((EventBits_t)(1UL << 1U))
+#define G4_EVT_DEGRADED_BIT             ((EventBits_t)0x02UL)
 /** @brief Bit EventGroup attivo in NORMAL o DEGRADED (in real mode anche INIT; 0 in STOP). */
-#define G4_EVT_NON_STOP_BIT             ((EventBits_t)(1UL << 2U))
+#define G4_EVT_NON_STOP_BIT             ((EventBits_t)0x04UL)
 /** @brief Bit EventGroup attivo esclusivamente in ROVER_MODE_STOP. */
-#define G4_EVT_STOP_BIT                 ((EventBits_t)(1UL << 3U))
+#define G4_EVT_STOP_BIT                 ((EventBits_t)0x08UL)
 /** @brief Bit EventGroup attivo per sensori locali (sonar, TMP36/VBAT) tranne fail-silent. */
-#define G4_EVT_SENSORS_BIT              ((EventBits_t)(1UL << 4U))
+#define G4_EVT_SENSORS_BIT              ((EventBits_t)0x10UL)
 /** @brief Maschera completa di tutti i bit dell'EventGroup di modo. */
-#define G4_EVT_ALL_MASK                 (G4_EVT_NORMAL_BIT | G4_EVT_DEGRADED_BIT | \
-                                         G4_EVT_NON_STOP_BIT | G4_EVT_STOP_BIT | \
-                                         G4_EVT_SENSORS_BIT)
+#define G4_EVT_ALL_MASK                 ((EventBits_t)0x1FUL)
 
 /** @brief Bitmask cause di stop pendenti (priorita: DEADLINE_MISS > BTN_ESTOP > BTN_STOP > CAN_ESTOP). */
-#define G4_STOP_MASK_DEADLINE_MISS      (1UL << 0U)
-#define G4_STOP_MASK_BTN_ESTOP          (1UL << 1U)
-#define G4_STOP_MASK_BTN_STOP           (1UL << 2U)
-#define G4_STOP_MASK_CAN_ESTOP          (1UL << 3U)
+#define G4_STOP_MASK_DEADLINE_MISS      (0x01U)
+#define G4_STOP_MASK_BTN_ESTOP          (0x02U)
+#define G4_STOP_MASK_BTN_STOP           (0x04U)
+#define G4_STOP_MASK_CAN_ESTOP          (0x08U)
 
 /** @brief Timeout attesa mutex di stato/bridge [ms]. */
 #define G4_MODE_MUTEX_TIMEOUT_MS        (5U)
@@ -129,19 +127,18 @@ static volatile uint32_t         s_stop_trigger_us     = 0U;
 static volatile uint32_t         s_tx_release_us       = 0U;
 static volatile uint32_t         s_sonar_slot_count    = 0U;
 
-static g4_rtsa_sample_t s_last_samples[G4_TASK_COUNT];
-static bool             s_sample_valid[G4_TASK_COUNT];
-
 #if (G4_RTSA_STUB_MODE == 0U)
 static g4_app_bridge_t   s_bridge;
 static sr04_t            s_sonars[G4_SONAR_COUNT];
 static volatile uint16_t s_adc_dma_buf[G4_ADC_DMA_CHANNELS];
-static g4_sonar_id_t     s_active_sonar_id  = G4_SONAR_ID_FRONT;
-static bool              s_has_active_sonar = false;
-static uint32_t          s_can_service_div  = 0U;
+static uint32_t          s_can_service_div = 0U;
+static rover_can_frame_t s_uart_estop_frame;
+static bool              s_uart_estop_pending = false;
 #else
-static uint32_t         s_loops_per_us   = 20U;
-static volatile uint8_t s_sonar_slot_idx = 0U;
+static g4_rtsa_sample_t  s_last_samples[G4_TASK_COUNT];
+static bool              s_sample_valid[G4_TASK_COUNT];
+static uint32_t          s_loops_per_us   = 20U;
+static volatile uint8_t  s_sonar_slot_idx = 0U;
 #endif
 
 /**
@@ -190,6 +187,7 @@ static uint32_t g4_now_us(void)
     uint32_t cycles_per_us = SystemCoreClock / G4_US_PER_SEC;
     uint32_t denom = (cycles_per_us > 0U) ? cycles_per_us : 1U;
     uint64_t total_cyc = 0ULL;
+    uint64_t us_64 = 0ULL;
 
     taskENTER_CRITICAL();
     {
@@ -201,10 +199,8 @@ static uint32_t g4_now_us(void)
     }
     taskEXIT_CRITICAL();
 
-    {
-        uint64_t us_64 = total_cyc / (uint64_t)denom;
-        return (uint32_t)us_64;
-    }
+    us_64 = total_cyc / (uint64_t)denom;
+    return (uint32_t)us_64;
 }
 
 /**
@@ -286,15 +282,19 @@ static bool g4_record_job_locked(g4_task_id_t id,
     bool fault = false;
     uint32_t t_ms = g4_now_ms();
     g4_rtsa_sample_t sample;
-    uint32_t idx = (uint32_t)id;
 
     taskENTER_CRITICAL();
     fault = g4_timing_record_job(&s_timing_ctx, id, t_ms,
                                  release_us, start_us, finish_us, &sample);
-    if (idx < (uint32_t)G4_TASK_COUNT) {
-        s_last_samples[idx] = sample;
-        s_sample_valid[idx] = true;
+#if (G4_RTSA_STUB_MODE != 0U)
+    {
+        uint32_t idx = (uint32_t)id;
+        if (idx < (uint32_t)G4_TASK_COUNT) {
+            s_last_samples[idx] = sample;
+            s_sample_valid[idx] = true;
+        }
     }
+#endif
     taskEXIT_CRITICAL();
 
     return fault;
@@ -396,8 +396,29 @@ static void g4_can_rx_isr_cb(uint16_t frame_id)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
+        /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
+}
+
+/**
+ * @brief Avvia ADC1 in DMA circolare disabilitando gli interrupt DMA TC/HT e ADC OVR inutilizzati.
+ */
+static bool g4_adc_start_dma_quiet(void)
+{
+    bool ok = false;
+
+    /* Firma ST HAL richiede uint32_t* anche con trasferimento DMA a 16 bit (halfword). */
+    /* cppcheck-suppress misra-c2012-11.4 */
+    if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(uintptr_t)s_adc_dma_buf, G4_ADC_DMA_CHANNELS) == HAL_OK) {
+        __HAL_ADC_DISABLE_IT(&hadc1, ADC_IT_OVR);
+        if (hadc1.DMA_Handle != NULL) {
+            __HAL_DMA_DISABLE_IT(hadc1.DMA_Handle, DMA_IT_TC | DMA_IT_HT);
+        }
+        ok = true;
+    }
+
+    return ok;
 }
 
 /**
@@ -420,6 +441,8 @@ static g4_sonar_read_status_t g4_map_sr04_status(sr04_status_t st)
 
 /**
  * @brief Esegue un passo di trasmissione CAN + UART backup serializzato dentro s_mode_mutex.
+ *
+ * Ritenta la copia UART di 0x11 ESTOP_G4 qualora USART3 fosse risultata occupata in task_stop.
  */
 static void g4_transmit_one_step(uint32_t now_ms)
 {
@@ -427,9 +450,23 @@ static void g4_transmit_one_step(uint32_t now_ms)
 
     if (s_mode_mutex != NULL) {
         if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
-            if (g4_app_bridge_next_tx(&s_bridge, now_ms, &tx_can, NULL)) {
-                (void)g4_can_send_frame(&tx_can, now_ms);
-                (void)g4_uart_backup_send_frame(&tx_can);
+            if (s_bridge.mode.tx_inhibited) {
+                s_uart_estop_pending = false;
+            } else {
+                if (s_uart_estop_pending) {
+                    if (g4_uart_backup_send_frame(&s_uart_estop_frame)) {
+                        s_uart_estop_pending = false;
+                    }
+                }
+                if (g4_app_bridge_next_tx(&s_bridge, now_ms, &tx_can, NULL)) {
+                    (void)g4_can_send_frame(&tx_can, now_ms);
+                    if (!g4_uart_backup_send_frame(&tx_can)) {
+                        if (tx_can.id == ROVER_ESTOP_G4_FRAME_ID) {
+                            s_uart_estop_frame = tx_can;
+                            s_uart_estop_pending = true;
+                        }
+                    }
+                }
             }
             (void)xSemaphoreGive(s_mode_mutex);
         }
@@ -438,19 +475,22 @@ static void g4_transmit_one_step(uint32_t now_ms)
 
 /**
  * @brief Esegue un ciclo completo da 20 ms: drain RX CAN/UART -> g4_supervisor_step -> Bus-Off -> sync modo.
+ *
+ * Nota RTSA: questo ciclo e l'eventuale recovery Bus-Off (ogni 100 ms) girano sotto s_mode_mutex,
+ * contribuendo al termine di blocco B di task_stop nell'analisi dei tempi di risposta.
  */
 static void g4_run_supervisor_cycle(uint32_t now_ms)
 {
     rover_can_frame_t rx_frame;
     g4_can_rx_status_t rx_st = G4_CAN_RX_OK;
     rover_can_frame_t uart_frames[G4_UART_RX_DRAIN_MAX];
-    uint32_t can_drained = 0U;
-    uint32_t uart_cnt = 0U;
-    uint32_t i = 0U;
 
     if (s_mode_mutex != NULL) {
         if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
             rover_op_mode_t prev_mode = s_mode_state.mode;
+            uint32_t can_drained = 0U;
+            uint32_t uart_cnt = 0U;
+            uint32_t i = 0U;
 
             while ((can_drained < G4_CAN_RX_DRAIN_MAX) &&
                    g4_can_poll_rx(&rx_frame, now_ms, &rx_st)) {
@@ -532,6 +572,7 @@ static void task_stop_fn(void *arg)
 
                     if ((pending_mask & G4_STOP_MASK_DEADLINE_MISS) != 0U) {
                         g4_app_bridge_notify_deadline_fault(&s_bridge);
+                        s_uart_estop_pending = false;
                         enter_stop = true;
                     } else {
                         if ((pending_mask & G4_STOP_MASK_CAN_ESTOP) != 0U) {
@@ -556,22 +597,30 @@ static void task_stop_fn(void *arg)
                             rover_can_frame_t estop_can;
 
                             g4_app_bridge_set_local_estop(&s_bridge, true);
-                            g4_force_safe_stop_outputs(1U);
-                            g4_mode_enter_stop(&s_bridge.mode, btn_reason);
+                            if (s_bridge.mode.mode != ROVER_MODE_STOP) {
+                                g4_force_safe_stop_outputs(1U);
+                                g4_mode_enter_stop(&s_bridge.mode, btn_reason);
+                            }
                             if ((!s_bridge.estop_tx_sent) && (!s_bridge.mode.tx_inhibited)) {
                                 s_bridge.pending_estop_tx = true;
                             }
                             if (g4_app_bridge_next_tx(&s_bridge, now_ms, &estop_can, NULL)) {
                                 (void)g4_can_send_frame(&estop_can, now_ms);
-                                (void)g4_uart_backup_send_frame(&estop_can);
+                                if (!g4_uart_backup_send_frame(&estop_can)) {
+                                    s_uart_estop_frame = estop_can;
+                                    s_uart_estop_pending = true;
+                                }
                             }
                             enter_stop = true;
                         } else if (((pending_mask & G4_STOP_MASK_CAN_ESTOP) != 0U) &&
                                    (s_bridge.remote_estop_h7 || s_bridge.remote_estop_esp32)) {
-                            /* E-Stop remoto validato (CRC + seq OK): entra in STOP senza eco 0x11 */
-                            g4_force_safe_stop_outputs(0U);
-                            g4_mode_enter_stop(&s_bridge.mode, G4_STOP_CAN_ESTOP);
-                            enter_stop = true;
+                            /* E-Stop remoto validato (CRC + seq OK): entra in STOP senza eco 0x11.
+                             * Se la G4 e gia in STOP non sovrascrive fault_code (es. batt/temp/blind). */
+                            if (s_bridge.mode.mode != ROVER_MODE_STOP) {
+                                g4_force_safe_stop_outputs(0U);
+                                g4_mode_enter_stop(&s_bridge.mode, G4_STOP_CAN_ESTOP);
+                                enter_stop = true;
+                            }
                         } else {
                             /* Frame CAN E-Stop corrotto/duplicato: scartato, nessuno STOP */
                         }
@@ -628,8 +677,20 @@ static void task_joy_temp_fn(void *arg)
             {
                 uint32_t start_us = g4_now_us();
                 uint32_t release_us = g4_clamp_release_us(expected_release_us, start_us);
-                uint16_t tmp36_raw = s_adc_dma_buf[2];
-                uint16_t batt_raw = s_adc_dma_buf[3];
+                uint16_t tmp36_raw = 0U;
+                uint16_t batt_raw = 0U;
+
+                /* Difesa overrun ADC1 DMA: azzera OVR e riavvia DMA se la conversione si fosse fermata */
+                if (__HAL_ADC_GET_FLAG(&hadc1, ADC_FLAG_OVR) != 0U) {
+                    __HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_OVR);
+                    if ((hadc1.Instance->CR & ADC_CR_ADSTART) == 0U) {
+                        (void)HAL_ADC_Stop_DMA(&hadc1);
+                        (void)g4_adc_start_dma_quiet();
+                    }
+                }
+
+                tmp36_raw = s_adc_dma_buf[2];
+                batt_raw = s_adc_dma_buf[3];
 
                 if (s_mode_mutex != NULL) {
                     if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
@@ -837,6 +898,8 @@ static void task_sonar_fn(void *arg)
     const uint32_t period_us = G4_PERIOD_SONAR_MS * G4_US_PER_MS;
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t expected_release_us = g4_now_us();
+    g4_sonar_id_t active_sonar_id = G4_SONAR_ID_FRONT;
+    bool has_active_sonar = false;
     bool was_blocked = true;
 
     (void)arg;
@@ -863,11 +926,12 @@ static void task_sonar_fn(void *arg)
                 uint32_t release_us = g4_clamp_release_us(expected_release_us, start_us);
                 uint32_t now_ms = g4_now_ms();
                 g4_sonar_id_t next_id = G4_SONAR_ID_FRONT;
+                bool do_trigger = false;
 
                 if (s_mode_mutex != NULL) {
                     if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
-                        if (s_has_active_sonar) {
-                            const sr04_t *prev_dev = &s_sonars[s_active_sonar_id];
+                        if (has_active_sonar) {
+                            const sr04_t *prev_dev = &s_sonars[active_sonar_id];
                             sr04_status_t raw_st = sr04_get_slot_status(prev_dev);
                             g4_sonar_read_status_t sched_st = g4_map_sr04_status(raw_st);
                             uint16_t dist_mm = (uint16_t)prev_dev->distance;
@@ -876,7 +940,7 @@ static void task_sonar_fn(void *arg)
                                           (w_cmd < -G4_ROTATING_W_THRESH_MRADS);
 
                             g4_app_bridge_record_sonar(&s_bridge,
-                                                       s_active_sonar_id,
+                                                       active_sonar_id,
                                                        sched_st,
                                                        dist_mm,
                                                        is_rot,
@@ -884,14 +948,17 @@ static void task_sonar_fn(void *arg)
                         }
 
                         next_id = g4_sonar_sched_next_sensor(&s_bridge.sonar);
-                        s_active_sonar_id = next_id;
-                        s_has_active_sonar = true;
+                        active_sonar_id = next_id;
+                        has_active_sonar = true;
                         s_sonar_slot_count += 1U;
+                        do_trigger = true;
                         (void)xSemaphoreGive(s_mode_mutex);
                     }
                 }
 
-                sr04_trigger(&s_sonars[next_id]);
+                if (do_trigger) {
+                    sr04_trigger(&s_sonars[next_id]);
+                }
 
                 {
                     uint32_t finish_us = g4_now_us();
@@ -1021,8 +1088,9 @@ static void task_diag_fn(void *arg)
     }
 }
 
-void g4_rtsa_on_tim_ic_isr(TIM_HandleTypeDef *htim)
+void g4_rtsa_on_tim_ic_isr(const TIM_HandleTypeDef *htim)
 {
+    /* cppcheck-suppress misra-c2012-11.4 */
     if ((htim != NULL) && (htim->Instance == TIM1)) {
         if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {
             sr04_read_distance(&s_sonars[G4_SONAR_ID_FRONT]);
@@ -1640,7 +1708,7 @@ static void task_rtsa_runner_fn(void *arg)
     }
 }
 
-void g4_rtsa_on_tim_ic_isr(TIM_HandleTypeDef *htim)
+void g4_rtsa_on_tim_ic_isr(const TIM_HandleTypeDef *htim)
 {
     (void)htim;
 }
@@ -1684,6 +1752,7 @@ void g4_rtsa_on_button_isr(uint16_t gpio_pin)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
+        /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
 }
@@ -1733,18 +1802,21 @@ bool g4_rtsa_tasks_start(void)
 #endif
 
     bool ok = false;
-    uint32_t idx = 0U;
 
     g4_dwt_enable();
     g4_timing_ctx_init(&s_timing_ctx);
     s_pending_stop_mask = 0U;
 #if (G4_RTSA_STUB_MODE == 0U)
     s_can_service_div = 0U;
-#endif
-
-    for (idx = 0U; idx < (uint32_t)G4_TASK_COUNT; idx++) {
-        s_sample_valid[idx] = false;
+    s_uart_estop_pending = false;
+#else
+    {
+        uint32_t idx = 0U;
+        for (idx = 0U; idx < (uint32_t)G4_TASK_COUNT; idx++) {
+            s_sample_valid[idx] = false;
+        }
     }
+#endif
 
 #if (G4_RTSA_STUB_MODE == 0U)
     {
@@ -1756,18 +1828,21 @@ bool g4_rtsa_tasks_start(void)
         g4_supervisor_initialize();
         s_mode_state = s_bridge.mode;
 
+        /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_FRONT].trig_port = SONAR_FRONT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_FRONT].trig_pin = SONAR_FRONT_TRIG_Pin;
         s_sonars[G4_SONAR_ID_FRONT].echo_htim = &htim1;
         s_sonars[G4_SONAR_ID_FRONT].echo_channel = TIM_CHANNEL_1;
         s_sonars[G4_SONAR_ID_FRONT].offset_mm = SR04_DEFAULT_OFFSET_MM;
 
+        /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_LEFT].trig_port = SONAR_LEFT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_LEFT].trig_pin = SONAR_LEFT_TRIG_Pin;
         s_sonars[G4_SONAR_ID_LEFT].echo_htim = &htim1;
         s_sonars[G4_SONAR_ID_LEFT].echo_channel = TIM_CHANNEL_2;
         s_sonars[G4_SONAR_ID_LEFT].offset_mm = SR04_DEFAULT_OFFSET_MM;
 
+        /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_RIGHT].trig_port = SONAR_RIGHT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_RIGHT].trig_pin = SONAR_RIGHT_TRIG_Pin;
         s_sonars[G4_SONAR_ID_RIGHT].echo_htim = &htim1;
@@ -1778,13 +1853,7 @@ bool g4_rtsa_tasks_start(void)
         sr04_init(&s_sonars[G4_SONAR_ID_LEFT]);
         sr04_init(&s_sonars[G4_SONAR_ID_RIGHT]);
 
-        if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(uintptr_t)s_adc_dma_buf, G4_ADC_DMA_CHANNELS) == HAL_OK) {
-            /* Disabilita gli interrupt DMA TC/HT su scansione circolare (elimina ~101 kIRQ/s inutili) */
-            if (hadc1.DMA_Handle != NULL) {
-                __HAL_DMA_DISABLE_IT(hadc1.DMA_Handle, DMA_IT_TC | DMA_IT_HT);
-            }
-            adc_ok = true;
-        }
+        adc_ok = g4_adc_start_dma_quiet();
 
         can_ok = g4_can_init(&hfdcan1, G4_CAN_MODE_NORMAL, g4_can_rx_isr_cb);
         uart_ok = g4_uart_backup_init(G4_UART_MODE_NORMAL);

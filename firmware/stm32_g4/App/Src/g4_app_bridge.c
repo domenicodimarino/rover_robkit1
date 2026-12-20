@@ -410,10 +410,6 @@ bool g4_app_bridge_on_uart_frame(g4_app_bridge_t *ctx,
     if ((ctx != NULL) && (frame != NULL)) {
         if ((frame->dlc == ROVER_CAN_DLC) &&
             g4_uart_link_is_rx_allowed(ctx->uart_link.mode, frame->id)) {
-            ctx->uart_link.stats.rx_frames_ok++;
-            ctx->uart_link.stats.last_rx_ok_ms = now_ms;
-            ctx->uart_link.stats.has_rx_ok = true;
-
             switch (frame->id) {
                 case ROVER_ESTOP_H7_FRAME_ID:
                 case ROVER_ISOLATE_H7_FRAME_ID:
@@ -437,6 +433,12 @@ bool g4_app_bridge_on_uart_frame(g4_app_bridge_t *ctx,
 
                 default:
                     break;
+            }
+
+            if (accepted) {
+                ctx->uart_link.stats.rx_frames_ok++;
+                ctx->uart_link.stats.last_rx_ok_ms = now_ms;
+                ctx->uart_link.stats.has_rx_ok = true;
             }
         }
     }
