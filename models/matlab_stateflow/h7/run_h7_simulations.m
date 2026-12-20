@@ -152,7 +152,7 @@ u = ingressi(6);
 u.tof_fault(u.t >= 3 & u.t < 3.2) = true;
 y = simula(mdl, u);
 verifica('ToF 200 ms: DEGRADED a 3,1 s', y.mode(at(y, 3.1)) == D);
-verifica('ToF 200 ms: livello 1', y.speed(at(y, 3.1)) == 1);
+verifica('ToF 200 ms: livello 2', y.speed(at(y, 3.1)) == 2);
 verifica('ToF 200 ms: n_sensor_faults = 1', y.nsens(at(y, 3.1)) == 1);
 t = primo(y, y.mode == O & y.t > 3);
 verifica('ToF 200 ms: OPERATIONAL circa 1 s dopo', t > 4.1 && t <= 4.3);
@@ -212,6 +212,47 @@ u.g4_sonar_ok(u.t >= 3) = false;
 y = simula(mdl, u);
 verifica('sonar guasto: DEGRADED', y.mode(end) == D);
 verifica('sonar guasto: niente stop', ~any(y.mode == F));
+
+%% 22. Encoder guasto -> livello 2; quando rientra, livello 1 e poi 0
+u = ingressi(6);
+u.enc_fault(u.t >= 3 & u.t < 4) = true;
+y = simula(mdl, u);
+verifica('encoder: livello 2', y.speed(at(y, 3.5)) == 2);
+verifica('encoder rientrato: livello 1 mentre e'' ancora DEGRADED', y.mode(at(y, 4.5)) == D && y.speed(at(y, 4.5)) == 1);
+verifica('encoder rientrato: livello 0 in OPERATIONAL', y.mode(end) == O && y.speed(end) == 0);
+
+%% 23. Un guasto che non riduce i sensori -> 1; con un secondo -> 2; poi di nuovo 1
+u = ingressi(7);
+u.imu_fault(u.t >= 3) = true;
+u.mag_fault(u.t >= 4 & u.t < 5) = true;
+y = simula(mdl, u);
+verifica('IMU da sola: livello 1', y.speed(at(y, 3.5)) == 1);
+verifica('IMU + magnetometro: livello 2', y.speed(at(y, 4.5)) == 2);
+verifica('magnetometro rientrato: livello 1', y.speed(at(y, 5.5)) == 1);
+
+%% 24. Sonar da solo -> 1; sonar + IMU -> 2
+u = ingressi(6);
+u.g4_sonar_ok(u.t >= 3) = false;
+u.imu_fault(u.t >= 4) = true;
+y = simula(mdl, u);
+verifica('sonar da solo: livello 1', y.speed(at(y, 3.5)) == 1);
+verifica('sonar + IMU: livello 2', y.speed(at(y, 4.5)) == 2);
+
+%% 25. Anche i guasti non dei sensori contano: batteria bassa + temperatura alta
+u = ingressi(9);
+u.batt_pct(u.t >= 1) = uint8(20);   % bassa a 3 s
+u.temp_c(u.t >= 2) = single(50);    % alta a 5 s
+y = simula(mdl, u);
+verifica('batteria bassa: livello 1', y.speed(at(y, 4)) == 1);
+verifica('batteria bassa + temperatura alta: livello 2', y.speed(at(y, 6)) == 2);
+
+%% 26. G4 persa + un altro guasto non grave -> 2
+u = ingressi(6);
+u.g4_msg_valid(u.t >= 3) = false;
+u.imu_fault(u.t >= 4) = true;
+y = simula(mdl, u);
+verifica('G4 persa: livello 1', y.speed(at(y, 3.5)) == 1);
+verifica('G4 persa + IMU: livello 2', y.speed(at(y, 4.5)) == 2);
 
 %% Riepilogo
 fprintf('\n%d controlli passati, %d falliti\n', H7SIM_RIS(1), H7SIM_RIS(2));

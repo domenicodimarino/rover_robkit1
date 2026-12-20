@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'H7_Rover_Controller'.
  *
- * Model version                  : 1.30
+ * Model version                  : 1.32
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 11:20:44 2026
+ * C/C++ source code generated on : Sun Dec 20 13:16:45 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -505,7 +505,9 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
 
   /* End of Chart: '<Root>/H7Supervisor' */
 
-  /* MATLAB Function: '<Root>/LivelloVelocita' */
+  /* MATLAB Function: '<Root>/LivelloVelocita' incorporates:
+   *  MATLAB Function: '<S1>/Regole'
+   */
   switch (H7_Rover_Controller_Y->h7_mode) {
    case H7Mode_OPERATIONAL:
     /* Outport: '<Root>/speed_level' */
@@ -513,8 +515,14 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
     break;
 
    case H7Mode_DEGRADED:
-    /* Outport: '<Root>/speed_level' */
-    H7_Rover_Controller_Y->speed_level = 1U;
+    if (H7_Rover_Controller_U->tof_fault || H7_Rover_Controller_U->enc_fault ||
+        (n_non_gravi >= 2)) {
+      /* Outport: '<Root>/speed_level' */
+      H7_Rover_Controller_Y->speed_level = 2U;
+    } else {
+      /* Outport: '<Root>/speed_level' */
+      H7_Rover_Controller_Y->speed_level = 1U;
+    }
     break;
 
    default:

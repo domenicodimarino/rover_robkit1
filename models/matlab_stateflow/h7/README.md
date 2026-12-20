@@ -19,12 +19,13 @@ Riferimento: specifiche di progetto, sez. 4.1, 4.6 e 4.10 (`docs/specs/Specifich
 ## Struttura
 
 - **ClassificatoreGuasti**: chart `G4`, `ESP32`, `Autotest`, `Batteria`, `Temperatura` e funzione `Regole`.
-  Produce `grave_fault`, `minor_fault`, `init_done`, `g4_lost`, `n_sensor_faults`.
+  Produce `grave_fault`, `minor_fault`, `init_done`, `g4_lost`, `n_sensor_faults`, `limite_l2`.
 - **H7Supervisor**: `INIT` -> `OPERATIONAL` / `DEGRADED` / `FAULT_STOP` (terminale).
   - INIT termina con avvio concluso o dopo 2 s.
   - DEGRADED -> OPERATIONAL dopo 1 s senza cause: scelta **in prova** (specifiche sez. 4.6 e 4.10).
-- **LivelloVelocita**: `h7_mode` -> `speed_level` (0 = 0,25 m/s, 1 = 0,12 m/s, 3 = fermo in INIT e FAULT_STOP).
-  Il livello 2 (0,10 m/s) si aggiungerà con lo stato DEGRADED, ancora da modellare.
+- **LivelloVelocita**: `h7_mode`, `limite_l2` -> `speed_level` (0 = 0,25 m/s, 1 = 0,12 m/s, 2 = 0,10 m/s,
+  3 = fermo in INIT e FAULT_STOP). Livello 2 in DEGRADED con due guasti non gravi di qualunque tipo,
+  oppure con ToF o encoder guasti (specifiche sez. 4.6).
 - **Guida**: `MANUAL` <-> `AUTONOMOUS` (fronte di salita del doppio click, perdita joypad).
   - All'avvio resta in `MANUAL` finché il joypad non si è collegato almeno una volta.
   - Joypad perso dopo il primo collegamento -> `AUTONOMOUS`; quando torna resta in `AUTONOMOUS` (sez. 4.1).
@@ -81,10 +82,10 @@ riceva la struttura del modello.
 run_h7_simulations
 ```
 
-52 controlli su 21 casi: avvio, G4/ESP32 mute o mai viste, batteria e temperatura
+64 controlli su 26 casi: avvio, G4/ESP32 mute o mai viste, batteria e temperatura
 (tempi di degrado, stop e recupero), autotest in ritardo, doppio click, joypad mai collegato
 o perso, guida bloccata in FAULT_STOP, ToF a intermittenza, rover cieco, tre guasti non gravi,
-motore/driver guasti, sonar guasto.
+motore/driver guasti, sonar guasto, livello di velocità 2.
 
 ## Stato
 

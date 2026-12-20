@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'H7_Rover_Controller'.
  *
- * Model version                  : 1.30
+ * Model version                  : 1.32
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 11:20:44 2026
+ * C/C++ source code generated on : Sun Dec 20 13:16:45 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
