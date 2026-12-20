@@ -7,6 +7,7 @@ Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo dec
 **Novità della v1.6 (20/12)**
 - **Ostacolo improvviso** (sez. 4.3): vale per tutti e tre i sonar; il rover ruota sul posto, senza avanzare, anche da fermo e con la levetta al centro (REQ-OBB-11 della traccia).
 - **Guida manuale con ostacoli** (sez. 4.3): se il comando va verso un ostacolo il rover lo ignora e si sposta verso un lato libero, restando in manuale; SICUREZZA riceve quindi anche il comando della levetta (sez. 4.10).
+- **Regola MISRA** (sez. 4.0): tutto il codice che va sulle schede deve essere conforme a MISRA C:2012.
 
 **Correzioni della v1.5 (19/12)**
 - La traccia è **una sola** (`Traccia del Progetto RTSA.pdf`): la terza consegna è quella della sua sez. 5.3 (AES), che qui prima era chiamata ESD con una traccia a parte.
@@ -186,6 +187,13 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 - si rigenera sempre dal modello e non si modifica a mano;
 - sta solo in una cartella con il nome dello strumento che lo genera (`EmbeddedCoder/` o `cantools/`), con un'intestazione che dice da quale modello e con quale strumento è stato generato (richiesta esplicita della traccia);
 - i modelli si provano prima in simulazione in Simulink, poi si confronta il codice generato con il modello sugli stessi ingressi (prova SIL di Embedded Coder).
+
+**Regola obbligatoria: conformità MISRA C:2012** (decisa il 20/12)
+- Tutto il codice che va sulle schede, scritto a mano o generato (Embedded Coder, cantools), **deve essere conforme a MISRA C:2012**.
+- Nessuna segnalazione sulle regole *mandatory* e *required*. Si ammettono solo deroghe a regole *advisory*, scritte con regola, file e motivo (README del modulo o Makefile).
+- Il codice generato non si corregge a mano: si cambiano il modello e le impostazioni (`CastingMode = Standards`, `ParenthesesLevel = Maximum`; indici e calcoli senza segno).
+- Si controlla con `cppcheck --addon=misra --enable=style --std=c99` (copre una parte delle regole) prima di aprire o approvare una PR, anche sui file generati.
+- Sono escluse le librerie di terze parti non modificate (HAL e driver ST, FreeRTOS, Bluepad32); nei file di CubeMX vale per le parti scritte da noi.
 
 **Impostazioni dei modelli Simulink:**
 - niente `double` in nessun modello, tutto in `single`;
@@ -525,7 +533,8 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 - sonar guasti contati uno per uno o come un unico guasto;
 - misura della velocità delle ruote: tempo tra due impulsi o impulsi in una finestra fissa;
 - arbitro dell'ESP32 e lettura del joypad scritti a mano in C invece che in Stateflow;
-- i due punti aperti da Alessandro nella revisione della PR #21.
+- i due punti aperti da Alessandro nella revisione della PR #21;
+- come rendere conforme a MISRA `rover.c`, generato da cantools (oggi non lo è).
 
 ---
 
