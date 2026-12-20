@@ -34,16 +34,21 @@ static bool vel_uguale(float a, float b)
 }
 
 /**
- * @brief Duty NaN su una ruota per volta, driver attivo e comandi validi:
- *        il canale con il NaN deve restare fermo, l'altro applicare il duty.
+ * @brief Duty NaN o infinito su una ruota per volta, driver attivo e comandi
+ *        validi: il canale con il valore non valido deve restare fermo, l'altro
+ *        applicare il duty.
  * @return Numero di casi falliti.
  */
-static uint32_t prova_nan(void)
+static uint32_t prova_non_validi(void)
 {
-    static const float duty[2][2] = { { NAN, 0.3F }, { 0.3F, NAN } };
+    static const float duty[6][2] = {
+        { NAN, 0.3F }, { 0.3F, NAN },
+        { INFINITY, 0.3F }, { 0.3F, INFINITY },
+        { -INFINITY, 0.3F }, { 0.3F, -INFINITY }
+    };
     uint32_t failures = 0U;
 
-    for (uint32_t c = 0U; c < 2U; c++) {
+    for (uint32_t c = 0U; c < 6U; c++) {
         g0_motor_driver_initialize();
         g0_motor_driver_U.enable = true;
         g0_motor_driver_U.a_modulato = true;
@@ -55,15 +60,17 @@ static uint32_t prova_nan(void)
             g0_motor_driver_step();
         }
         const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
-        const bool ok = (c == 0U)
+        const bool destra = ((c % 2U) == 0U);
+        const bool ok = destra
             ? ((y->ccr_a == 0U) && (!y->mod_a) && (y->ccr_b == 14988U))
             : ((y->ccr_b == 0U) && (y->mod_a) && (y->ccr_ph_a == 4160U));
         if (!ok) {
             failures++;
-            (void)printf("[FAIL] duty NaN sulla ruota %s\n", (c == 0U) ? "destra" : "sinistra");
+            (void)printf("[FAIL] duty non valido (caso %u) sulla ruota %s\n",
+                         (unsigned int)c, destra ? "destra" : "sinistra");
         }
     }
-    (void)printf("[SIL] g0_motor_driver duty NaN : %u/2 PASS\n", (unsigned int)(2U - failures));
+    (void)printf("[SIL] g0_motor_driver duty NaN/inf : %u/6 PASS\n", (unsigned int)(6U - failures));
     return failures;
 }
 
@@ -116,7 +123,7 @@ static uint32_t prova_limite_a(void)
 
 /**
  * @brief Esegue la sequenza di riferimento e confronta tutte le uscite,
- *        poi le prove con duty NaN e del limite del canale A.
+ *        poi le prove con duty NaN o infinito e del limite del canale A.
  * @return 0 se tutti i campioni coincidono, 1 altrimenti.
  */
 int main(void)
@@ -164,7 +171,7 @@ int main(void)
     (void)printf("[SIL] g0_motor_driver : %u/%u PASS\n",
                  (unsigned int)(SIL_MOTOR_LEN - failures), (unsigned int)SIL_MOTOR_LEN);
 
-    failures += prova_nan();
+    failures += prova_non_validi();
     failures += prova_limite_a();
 
     return (failures == 0U) ? 0 : 1;

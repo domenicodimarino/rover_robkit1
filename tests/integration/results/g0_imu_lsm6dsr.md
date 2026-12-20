@@ -11,7 +11,7 @@
 ## 1. Cosa gira
 
 - Driver ST lsm6dsr_reg.c/.h (pacchetto STSW-ROBKIT1), invariato; il firmware fornisce solo le funzioni di lettura e scrittura dei registri su I2C2.
-- Configurazione come nel firmware ST: accelerometro e giroscopio a 104 Hz, ±2 g, ±2000 dps, aggiornamento dei registri a blocchi (BDU). Se all'avvio l'IMU non risponde, si ritenta a ogni ciclo.
+- Configurazione come nel firmware ST: accelerometro e giroscopio a 104 Hz, ±2 g, ±2000 dps, aggiornamento dei registri a blocchi (BDU). Se all'avvio l'IMU non risponde, si ritenta ogni 50 cicli (1 s).
 - tImuOdo ogni 20 ms: se il registro di stato segnala dati nuovi di accelerometro e giroscopio, legge i dati grezzi e chiama il modello g0_imu (codice generato).
 - Modello g0_imu: conversione in m/s^2 (0,061 mg/LSB) e rad/s (70 mdps/LSB); guasto con 5 letture di fila senza dati (100 ms) o con dati grezzi identici per 25 letture (0,5 s).
 - Riepilogo su USART2 ogni secondo: N = letture con dati nuovi, E = cicli senza, G = guasto, a = accelerazione [mm/s^2], w = velocità angolare [mrad/s].

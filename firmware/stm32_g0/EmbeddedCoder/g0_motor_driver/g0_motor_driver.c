@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Thu Dec 17 14:56:20 2026
+ * C/C++ source code generated on : Sun Dec 20 22:00:37 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -19,10 +19,8 @@
 
 #include "g0_motor_driver.h"
 #include <stdint.h>
-#include <string.h>
 #include <math.h>
 #include <stdbool.h>
-#include <stddef.h>
 
 /* Named constants for Chart: '<Root>/Stati' */
 #define g0_motor_driver_IN_Attivo      ((uint8_t)1U)
@@ -45,9 +43,9 @@ RT_MODEL_g0_motor_driver_T *const g0_motor_driver_M = &g0_motor_driver_M_;
 /* Model step function */
 void g0_motor_driver_step(void)
 {
+  float d_dx;
+  float d_sx;
   float d_vel;
-  float dl;
-  float dr;
   int32_t d_0[10];
   int32_t b_d;
   int32_t d;
@@ -55,8 +53,6 @@ void g0_motor_driver_step(void)
   int32_t n;
   int32_t q1;
   int32_t somma;
-  uint32_t a;
-  uint32_t b_a;
   bool attivo;
   bool exitg1;
 
@@ -131,18 +127,22 @@ void g0_motor_driver_step(void)
     g0_motor_driver_DW.primo = false;
   }
 
-  d = g0_motor_driver_U.enc_r - g0_motor_driver_DW.prec_r;
-  if (d > 32767) {
+  d = ((int32_t)g0_motor_driver_U.enc_r) - ((int32_t)g0_motor_driver_DW.prec_r);
+  if (d > ((int32_t)((int16_t)32767))) {
     d -= 65536;
-  } else if (d < -32768) {
+  } else if (d < ((int32_t)((int16_t)-32768))) {
     d += 65536;
+  } else {
+    /* no actions */
   }
 
-  b_d = g0_motor_driver_U.enc_l - g0_motor_driver_DW.prec_l;
-  if (b_d > 32767) {
+  b_d = ((int32_t)g0_motor_driver_U.enc_l) - ((int32_t)g0_motor_driver_DW.prec_l);
+  if (b_d > ((int32_t)((int16_t)32767))) {
     b_d -= 65536;
-  } else if (b_d < -32768) {
+  } else if (b_d < ((int32_t)((int16_t)-32768))) {
     b_d += 65536;
+  } else {
+    /* no actions */
   }
 
   g0_motor_driver_DW.prec_r = g0_motor_driver_U.enc_r;
@@ -169,19 +169,19 @@ void g0_motor_driver_step(void)
   n = 0;
   k = 0;
   exitg1 = false;
-  while ((!exitg1) && (k < 10)) {
+  while ((!exitg1) && (k < ((int32_t)((int8_t)10)))) {
     q1 = g0_motor_driver_DW.buf_r[k];
-    if ((somma < 0) && (q1 < INT32_MIN - somma)) {
+    if ((somma < ((int32_t)((int8_t)0))) && (q1 < (INT32_MIN - somma))) {
       somma = INT32_MIN;
-    } else if ((somma > 0) && (q1 > INT32_MAX - somma)) {
+    } else if ((somma > ((int32_t)((int8_t)0))) && (q1 > (INT32_MAX - somma))) {
       somma = INT32_MAX;
     } else {
       somma += q1;
     }
 
     n = k + 1;
-    if (somma < 0) {
-      if (somma <= INT32_MIN) {
+    if (somma < ((int32_t)((int8_t)0))) {
+      if (somma <= ((int32_t)INT32_MIN)) {
         q1 = INT32_MAX;
       } else {
         q1 = -somma;
@@ -190,31 +190,31 @@ void g0_motor_driver_step(void)
       q1 = somma;
     }
 
-    if (q1 >= 20) {
+    if (q1 >= ((int32_t)((int8_t)20))) {
       exitg1 = true;
     } else {
       k++;
     }
   }
 
-  g0_motor_driver_Y.vel_r = (float)somma / ((float)n * 0.01F);
+  g0_motor_driver_Y.vel_r = ((float)somma) / (((float)n) * 0.01F);
   somma = 0;
   n = 0;
   k = 0;
   exitg1 = false;
-  while ((!exitg1) && (k < 10)) {
+  while ((!exitg1) && (k < ((int32_t)((int8_t)10)))) {
     q1 = g0_motor_driver_DW.buf_l[k];
-    if ((somma < 0) && (q1 < INT32_MIN - somma)) {
+    if ((somma < ((int32_t)((int8_t)0))) && (q1 < (INT32_MIN - somma))) {
       somma = INT32_MIN;
-    } else if ((somma > 0) && (q1 > INT32_MAX - somma)) {
+    } else if ((somma > ((int32_t)((int8_t)0))) && (q1 > (INT32_MAX - somma))) {
       somma = INT32_MAX;
     } else {
       somma += q1;
     }
 
     n = k + 1;
-    if (somma < 0) {
-      if (somma <= INT32_MIN) {
+    if (somma < ((int32_t)((int8_t)0))) {
+      if (somma <= ((int32_t)INT32_MIN)) {
         q1 = INT32_MAX;
       } else {
         q1 = -somma;
@@ -223,7 +223,7 @@ void g0_motor_driver_step(void)
       q1 = somma;
     }
 
-    if (q1 >= 20) {
+    if (q1 >= ((int32_t)((int8_t)20))) {
       exitg1 = true;
     } else {
       k++;
@@ -241,8 +241,11 @@ void g0_motor_driver_step(void)
 
   if (g0_motor_driver_U.cmd_seq != g0_motor_driver_DW.seq_prec) {
     g0_motor_driver_DW.eta = 0U;
-  } else if (g0_motor_driver_DW.eta < 25) {
-    g0_motor_driver_DW.eta++;
+  } else if (g0_motor_driver_DW.eta < ((uint16_t)((uint8_t)25))) {
+    g0_motor_driver_DW.eta = (uint16_t)((int32_t)(((int32_t)
+      g0_motor_driver_DW.eta) + 1));
+  } else {
+    /* no actions */
   }
 
   g0_motor_driver_DW.seq_prec = g0_motor_driver_U.cmd_seq;
@@ -282,26 +285,20 @@ void g0_motor_driver_step(void)
    *  Inport: '<Root>/duty_l'
    *  Inport: '<Root>/duty_r'
    */
-  if (attivo && (g0_motor_driver_DW.eta < 25)) {
-    dr = g0_motor_driver_U.duty_r;
-    memcpy((void *)&a, (void *)&g0_motor_driver_U.duty_r, (size_t)1 * sizeof
-           (uint32_t));
-    if (((a & 2139095040U) == 2139095040U) || (fabsf(g0_motor_driver_U.duty_r) >
-         1.0F)) {
-      dr = 0.0F;
+  if (attivo && (g0_motor_driver_DW.eta < ((uint16_t)((uint8_t)25)))) {
+    d_dx = 0.0F;
+    if (fabsf(g0_motor_driver_U.duty_r) <= 1.0F) {
+      d_dx = g0_motor_driver_U.duty_r;
     }
 
-    dl = g0_motor_driver_U.duty_l;
-    memcpy((void *)&b_a, (void *)&g0_motor_driver_U.duty_l, (size_t)1 * sizeof
-           (uint32_t));
-    if (((b_a & 2139095040U) == 2139095040U) || (fabsf(g0_motor_driver_U.duty_l)
-         > 1.0F)) {
-      dl = 0.0F;
+    d_sx = 0.0F;
+    if (fabsf(g0_motor_driver_U.duty_l) <= 1.0F) {
+      d_sx = g0_motor_driver_U.duty_l;
     }
 
-    dr = fminf(fmaxf(dr, -0.9F), 0.9F);
-    dl = fminf(fmaxf(dl, -0.9F), 0.9F);
-    d_vel = fabsf(dr);
+    d_dx = fminf(fmaxf(d_dx, -0.9F), 0.9F);
+    d_sx = fminf(fmaxf(d_sx, -0.9F), 0.9F);
+    d_vel = fabsf(d_dx);
     if (d_vel >= 0.01F) {
       if (g0_motor_driver_U.a_modulato) {
         d_vel = g0_motor_driver_Y.vel_r / 1570.0F;
@@ -310,8 +307,8 @@ void g0_motor_driver_step(void)
         g0_motor_driver_Y.ccr_a = 49957U;
 
         /* Outport: '<Root>/ccr_ph_a' */
-        g0_motor_driver_Y.ccr_ph_a = (uint16_t)roundf((fminf(fmaxf(fminf(fmaxf
-          (dr, d_vel - 0.4F), d_vel + 0.4F), -0.9F), 0.9F) + 1.0F) * 0.5F *
+        g0_motor_driver_Y.ccr_ph_a = (uint16_t)roundf(((fminf(fmaxf(fminf(fmaxf
+          (d_dx, d_vel - 0.4F), d_vel + 0.4F), -0.9F), 0.9F) + 1.0F) * 0.5F) *
           6400.0F);
 
         /* Outport: '<Root>/mod_a' */
@@ -321,23 +318,23 @@ void g0_motor_driver_step(void)
         g0_motor_driver_Y.ccr_a = (uint16_t)roundf(d_vel * 49960.0F);
 
         /* Outport: '<Root>/ph_a' */
-        g0_motor_driver_Y.ph_a = (dr > 0.0F);
+        g0_motor_driver_Y.ph_a = (d_dx > 0.0F);
       }
     }
 
-    d_vel = fabsf(dl);
+    d_vel = fabsf(d_sx);
     if (d_vel >= 0.01F) {
       /* Outport: '<Root>/ccr_b' */
       g0_motor_driver_Y.ccr_b = (uint16_t)roundf(d_vel * 49960.0F);
 
       /* Outport: '<Root>/ph_b' */
-      g0_motor_driver_Y.ph_b = (dl <= 0.0F);
+      g0_motor_driver_Y.ph_b = (d_sx <= 0.0F);
     }
   }
 
   /* MATLAB Function: '<Root>/Encoder' */
   q1 = -d;
-  if (-d > 32767) {
+  if ((-d) > ((int32_t)((int16_t)32767))) {
     q1 = 32767;
   }
 
@@ -348,7 +345,7 @@ void g0_motor_driver_step(void)
 
   /* MATLAB Function: '<Root>/Encoder' */
   q1 = -b_d;
-  if (-b_d > 32767) {
+  if ((-b_d) > ((int32_t)((int16_t)32767))) {
     q1 = 32767;
   }
 
@@ -360,7 +357,7 @@ void g0_motor_driver_step(void)
   /* Outport: '<Root>/vel_l' incorporates:
    *  MATLAB Function: '<Root>/Encoder'
    */
-  g0_motor_driver_Y.vel_l = (float)somma / ((float)n * 0.01F);
+  g0_motor_driver_Y.vel_l = ((float)somma) / (((float)n) * 0.01F);
 }
 
 /* Model initialize function */

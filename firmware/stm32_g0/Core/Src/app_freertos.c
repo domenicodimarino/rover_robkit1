@@ -78,7 +78,7 @@ typedef struct {
 #define G0_PERIOD_TELEM_MS    (ROVER_PERIOD_SUPERVISOR_MS)
 #define G0_PERIOD_DIAG_MS     (ROVER_PERIOD_SLOW_MS)
 /* Timeout dei comandi dell'ESP32 (250 ms), distinto dall'IWDG (200 ms, iwdg.c) */
-#define G0_COMM_TIMEOUT_MS    (ROVER_TIMEOUT_G0_WATCHDOG_MS)
+#define G0_COMM_TIMEOUT_MS    (ROVER_TIMEOUT_G0_CMD_MS)
 
 /* Carico simulato di ogni task [us] per la prova di schedulabilità (1 = acceso).
    Spento, i tempi misurati sono quelli del solo lavoro vero */
@@ -143,7 +143,7 @@ static volatile TickType_t g0_fail_tick;
 static volatile TickType_t g0_safe_tick;
 static volatile TickType_t g0_odo_release;
 /* Duty con segno delle ruote [-1, 1], positivo = avanti; per ora scritto dal debugger,
-   che incrementa g0_duty_seq a ogni scrittura: fermo per 1 s, duty a zero */
+   che incrementa g0_duty_seq a ogni scrittura: fermo per ROVER_TIMEOUT_G0_CMD_MS (250 ms), duty a zero */
 static volatile float g0_duty_r;
 static volatile float g0_duty_l;
 static volatile uint32_t g0_duty_seq;
@@ -660,7 +660,7 @@ static void g0_imu_leggi(void)
     {
       g0_imu_pronta = g0_imu_init();
       errore = !g0_imu_pronta;
-      attesa = G0_IMU_RIPROVA;
+      attesa = G0_IMU_RIPROVA - 1U;
     }
     else
     {

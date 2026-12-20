@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'g0_filtro_test'.
  *
- * Model version                  : 1.3
+ * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Thu Dec 10 13:50:00 2026
+ * C/C++ source code generated on : Sun Dec 20 22:00:20 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -47,6 +47,8 @@ void g0_filtro_test_step(void)
   } else if (g0_filtro_test_Y.y < -1.0F) {
     /* Sum: '<Root>/Somma' */
     g0_filtro_test_Y.y = -1.0F;
+  } else {
+    /* no actions */
   }
 
   /* End of Saturate: '<Root>/Limite' */

@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 14 16:17:14 2026
+ * C/C++ source code generated on : Sun Dec 20 22:00:43 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -58,7 +58,7 @@ void g0_imu_step(void)
     y = true;
     i = 0;
     exitg1 = false;
-    while ((!exitg1) && (i < 6)) {
+    while ((!exitg1) && (i < ((int32_t)((int8_t)6)))) {
       if (raw[i] != g0_imu_DW.prec[i]) {
         y = false;
         exitg1 = true;
@@ -68,8 +68,9 @@ void g0_imu_step(void)
     }
 
     if (y) {
-      if (g0_imu_DW.n_uguali < 25) {
-        g0_imu_DW.n_uguali++;
+      if (g0_imu_DW.n_uguali < ((uint8_t)25)) {
+        g0_imu_DW.n_uguali = (uint8_t)((int32_t)(((int32_t)g0_imu_DW.n_uguali) +
+          1));
       }
     } else {
       g0_imu_DW.n_uguali = 0U;
@@ -79,14 +80,16 @@ void g0_imu_step(void)
       g0_imu_DW.prec[i] = raw[i];
     }
 
-    g0_imu_DW.acc_m[0] = (float)g0_imu_U.acc_raw[0] * 0.000598205661F;
-    g0_imu_DW.gyr_m[0] = (float)g0_imu_U.gyr_raw[0] * 0.00122173049F;
-    g0_imu_DW.acc_m[1] = (float)g0_imu_U.acc_raw[1] * 0.000598205661F;
-    g0_imu_DW.gyr_m[1] = (float)g0_imu_U.gyr_raw[1] * 0.00122173049F;
-    g0_imu_DW.acc_m[2] = (float)g0_imu_U.acc_raw[2] * 0.000598205661F;
-    g0_imu_DW.gyr_m[2] = (float)g0_imu_U.gyr_raw[2] * 0.00122173049F;
-  } else if (g0_imu_DW.n_err < 5) {
-    g0_imu_DW.n_err++;
+    g0_imu_DW.acc_m[0] = ((float)g0_imu_U.acc_raw[0]) * 0.000598205661F;
+    g0_imu_DW.gyr_m[0] = ((float)g0_imu_U.gyr_raw[0]) * 0.00122173049F;
+    g0_imu_DW.acc_m[1] = ((float)g0_imu_U.acc_raw[1]) * 0.000598205661F;
+    g0_imu_DW.gyr_m[1] = ((float)g0_imu_U.gyr_raw[1]) * 0.00122173049F;
+    g0_imu_DW.acc_m[2] = ((float)g0_imu_U.acc_raw[2]) * 0.000598205661F;
+    g0_imu_DW.gyr_m[2] = ((float)g0_imu_U.gyr_raw[2]) * 0.00122173049F;
+  } else if (g0_imu_DW.n_err < ((uint8_t)5)) {
+    g0_imu_DW.n_err = (uint8_t)((int32_t)(((int32_t)g0_imu_DW.n_err) + 1));
+  } else {
+    /* no actions */
   }
 
   /* Outport: '<Root>/acc' incorporates:
@@ -122,7 +125,8 @@ void g0_imu_step(void)
   /* Outport: '<Root>/guasto' incorporates:
    *  MATLAB Function: '<Root>/Misure'
    */
-  g0_imu_Y.guasto = ((g0_imu_DW.n_err >= 5) || (g0_imu_DW.n_uguali >= 25));
+  g0_imu_Y.guasto = ((g0_imu_DW.n_err >= ((uint8_t)5)) || (g0_imu_DW.n_uguali >=
+    ((uint8_t)25)));
 }
 
 /* Model initialize function */

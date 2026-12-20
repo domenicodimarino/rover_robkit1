@@ -15,7 +15,7 @@ function build_g0_motor_driver(forza)
 %     0,4. Con a_modulato falso (schede sane), PWM su
 %     TIM1 e PHASE_A per il verso, come il canale B. Ruota sinistra = canale
 %     B, PWM su TIM16 e PHASE_B per il verso. Se cmd_seq (contatore dei
-%     comandi) non cambia per ROVER_TIMEOUT_G0_WATCHDOG_MS (rover_params.h),
+%     comandi) non cambia per ROVER_TIMEOUT_G0_CMD_MS (rover_params.h),
 %     i duty valgono zero.
 %   - Encoder: conteggi del periodo con segno corretto (avanti positivo) e
 %     velocità in conteggi/s su una finestra variabile di 1..10 periodi, che
@@ -153,9 +153,9 @@ function ms = timeout_comandi_ms(mdlDir)
 % Scadenza dei comandi da rover_params.h, unica fonte del valore
 repo = fileparts(fileparts(fileparts(mdlDir)));
 testo = fileread(fullfile(repo, 'firmware', 'common', 'inc', 'rover_params.h'));
-tok = regexp(testo, 'ROVER_TIMEOUT_G0_WATCHDOG_MS\s+\((\d+)U\)', 'tokens', 'once');
+tok = regexp(testo, 'ROVER_TIMEOUT_G0_CMD_MS\s+\((\d+)U\)', 'tokens', 'once');
 if isempty(tok)
-    error('ROVER_TIMEOUT_G0_WATCHDOG_MS non trovato in rover_params.h');
+    error('ROVER_TIMEOUT_G0_CMD_MS non trovato in rover_params.h');
 end
 ms = str2double(tok{1});
 end
@@ -174,7 +174,7 @@ s = strjoin({
 'DUTY_ZERO   = single(0.01);    % sotto: motore libero, nessuna corrente'
 'PH_A_ALTO_AVANTI = true;       % canale A, ruota destra'
 'PH_B_ALTO_AVANTI = false;      % canale B, ruota sinistra: avanti = PHASE_B basso'
-sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_WATCHDOG_MS', round(timeout_ms / 1000 / Ts), timeout_ms)
+sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_CMD_MS', round(timeout_ms / 1000 / Ts), timeout_ms)
 'VEL_PER_DUTY = single(1570);   % conteggi/s per duty 1 (1415 a 0,9, ruote sollevate, 6 V)'
 'DUTY_SALTO  = single(0.4);     % gradino massimo da ferma: 0,45 mai la protezione, 0,5 a volte'
 ''
@@ -200,53 +200,47 @@ sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_WATCHDOG_MS',
 '    return;'
 'end'
 ''
-'% Duty non valido (NaN o fuori da [-1, 1]): motore fermo'
-'dr = duty_r;'
-'if ~valido(dr)'
-'    dr = single(0);'
+'% Duty non valido (NaN, infinito o fuori da [-1, 1]): motore fermo. Il confronto'
+'% con NaN è sempre falso, quindi la condizione resta scritta in positivo.'
+'d_dx = single(0);'
+'if abs(duty_r) <= single(1)'
+'    d_dx = duty_r;'
 'end'
-'dl = duty_l;'
-'if ~valido(dl)'
-'    dl = single(0);'
+'d_sx = single(0);'
+'if abs(duty_l) <= single(1)'
+'    d_sx = duty_l;'
 'end'
-'dr = min(max(dr, -DUTY_MAX), DUTY_MAX);'
-'dl = min(max(dl, -DUTY_MAX), DUTY_MAX);'
+'d_dx = min(max(d_dx, -DUTY_MAX), DUTY_MAX);'
+'d_sx = min(max(d_sx, -DUTY_MAX), DUTY_MAX);'
 ''
 '% Canale A modulato: tensione media = (2 * duty di PHASE - 1) nel verso di PHASE alto.'
 '% Tensione applicata entro DUTY_SALTO da quella che corrisponde alla velocità della'
 '% ruota (forza contro-elettromotrice), in salita e in discesa: limita la corrente in'
 '% partenza, in inversione e in frenata; passano interi i gradini entro DUTY_SALTO.'
 '% Con l''encoder destro fermo (guasto) la ruota non supera DUTY_SALTO.'
-'if abs(dr) >= DUTY_ZERO'
+'if abs(d_dx) >= DUTY_ZERO'
 '    if a_modulato'
 '        d_vel = vel_r / VEL_PER_DUTY;'
-'        dr = min(max(dr, d_vel - DUTY_SALTO), d_vel + DUTY_SALTO);'
-'        dr = min(max(dr, -DUTY_MAX), DUTY_MAX);'
+'        d_dx = min(max(d_dx, d_vel - DUTY_SALTO), d_vel + DUTY_SALTO);'
+'        d_dx = min(max(d_dx, -DUTY_MAX), DUTY_MAX);'
 '        if ~PH_A_ALTO_AVANTI'
-'            dr = -dr;'
+'            d_dx = -d_dx;'
 '        end'
 '        ccr_a = PWM_MAX;'
-'        ccr_ph_a = uint16(single(0.5) * (single(1) + dr) * PH_PERIODO);'
+'        ccr_ph_a = uint16(single(0.5) * (single(1) + d_dx) * PH_PERIODO);'
 '        mod_a = true;'
 '    else'
 '        % Canale A sano: PWM proporzionale, verso con PHASE_A'
-'        ccr_a = min(uint16(abs(dr) * PWM_PERIODO), PWM_MAX);'
-'        ph_a = (dr > single(0)) == PH_A_ALTO_AVANTI;'
+'        ccr_a = min(uint16(abs(d_dx) * PWM_PERIODO), PWM_MAX);'
+'        ph_a = (d_dx > single(0)) == PH_A_ALTO_AVANTI;'
 '    end'
 'end'
 ''
 '% Canale B: PWM proporzionale, verso con PHASE_B'
-'if abs(dl) >= DUTY_ZERO'
-'    ccr_b = min(uint16(abs(dl) * PWM_PERIODO), PWM_MAX);'
-'    ph_b = (dl > single(0)) == PH_B_ALTO_AVANTI;'
+'if abs(d_sx) >= DUTY_ZERO'
+'    ccr_b = min(uint16(abs(d_sx) * PWM_PERIODO), PWM_MAX);'
+'    ph_b = (d_sx > single(0)) == PH_B_ALTO_AVANTI;'
 'end'
-'end'
-''
-'function ok = valido(d)'
-'% Falso per NaN e infiniti (esponente tutto a uno) e fuori da [-1, 1]. Si guardano'
-'% i bit perché senza supporto ai non finiti il codice generato toglie isnan.'
-'ESP = uint32(2139095040);      % 0x7F800000'
-'ok = bitand(typecast(d, ''uint32''), ESP) ~= ESP && abs(d) <= single(1);'
 'end'
 }, newline);
 end

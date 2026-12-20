@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Thu Dec 10 13:50:10 2026
+ * C/C++ source code generated on : Sun Dec 20 22:00:30 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -40,23 +40,23 @@ void g0_deadline_check_step(RT_MODEL_g0_deadline_check_T *const
    *  Inport: '<Root>/max_miss'
    *  Outport: '<Root>/n_miss'
    */
-  if (g0_deadline_check_DW->is_c3_g0_deadline_check ==
-      g0_deadline_check_IN_FailSilent) {
+  if (g0_deadline_check_DW->is_c3_g0_deadline_check == ((uint8_t)
+       g0_deadline_check_IN_FailSilent)) {
     /* Outport: '<Root>/fail' */
     *g0_deadline_check_Y_fail = true;
   } else {
     /* Outport: '<Root>/fail' */
     /* case IN_Normale: */
     *g0_deadline_check_Y_fail = false;
-    tmp = *g0_deadline_check_Y_n_miss + 1U;
-    if (*g0_deadline_check_Y_n_miss + 1U > 255U) {
+    tmp = ((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U;
+    if ((((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U) > ((uint32_t)255U)) {
       tmp = 255U;
     }
 
-    if (g0_deadline_check_U_late && ((int32_t)tmp >=
-         g0_deadline_check_U_max_miss)) {
-      tmp = *g0_deadline_check_Y_n_miss + 1U;
-      if (*g0_deadline_check_Y_n_miss + 1U > 255U) {
+    if (g0_deadline_check_U_late && (((int32_t)tmp) >= ((int32_t)
+          g0_deadline_check_U_max_miss))) {
+      tmp = ((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U;
+      if ((((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U) > ((uint32_t)255U)) {
         tmp = 255U;
       }
 
@@ -67,8 +67,8 @@ void g0_deadline_check_step(RT_MODEL_g0_deadline_check_T *const
       /* Outport: '<Root>/fail' */
       *g0_deadline_check_Y_fail = true;
     } else if (g0_deadline_check_U_late) {
-      tmp = *g0_deadline_check_Y_n_miss + 1U;
-      if (*g0_deadline_check_Y_n_miss + 1U > 255U) {
+      tmp = ((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U;
+      if ((((uint32_t)(*g0_deadline_check_Y_n_miss)) + 1U) > ((uint32_t)255U)) {
         tmp = 255U;
       }
 

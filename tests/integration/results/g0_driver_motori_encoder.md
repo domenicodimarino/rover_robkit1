@@ -204,10 +204,29 @@ Prove sul kit con il limite a 0,4, stesso banco (ruote sollevate, VBAT 6,0 V, li
 
 Durante tutte le prove: nessuna deadline mancata, fail_silent = 0, reset_iwdg = 0.
 
-## 9. Da fare
+## 9. Conformità MISRA del codice generato (20 dicembre 2026)
+
+Le specifiche (sez. 4.0, decisione del 20/12) chiedono la conformità a MISRA C:2012 anche del codice generato, con deroghe solo alle regole advisory. Prima delle modifiche cppcheck segnalava 38 righe sui quattro modelli del G0: 19 in g0_motor_driver.c, 8 in g0_imu.c, 6 in g0_deadline_check.c, 5 in g0_filtro_test.c.
+
+| Regola | Dove | Causa | Correzione |
+|---|---|---|---|
+| 10.4 (required) | g0_motor_driver, g0_imu, g0_deadline_check | confronti tra contatori senza segno e costanti con segno (es. `eta < 25`) | `CastingMode = Standards` in `g0_codegen_config.m` |
+| 12.1 (advisory) | g0_motor_driver, g0_deadline_check | parentesi implicite nelle espressioni | `ParenthesesLevel = Maximum` |
+| 15.7 (required) | tutti tranne g0_deadline_check | `else if` senza `else` finale | stesse impostazioni |
+| 17.7 (required) | g0_motor_driver | `memcpy` generato da `typecast` nel controllo dei duty non validi, valore di ritorno non usato | controllo riscritto come `abs(duty) <= 1` in forma positiva: falso per NaN e infiniti, senza `typecast` |
+| 7.3 (required) | g0_motor_driver | falso positivo di cppcheck sulla variabile `dl` (la regola riguarda il suffisso `l` delle costanti) | variabili rinominate `d_dx`, `d_sx` nel modello |
+| 8.7 (advisory) | tutti | funzioni e variabili di interfaccia del modello, usate da `app_freertos.c` | deroga scritta in `firmware/stm32_g0/EmbeddedCoder/README.md` |
+
+Dopo la rigenerazione resta solo la 8.7. La prova SIL dei duty non validi copre ora anche +inf e -inf su ogni ruota.
+
+Verifiche: SIL g0_motor_driver 300/300, duty NaN/inf 6/6, limite del canale A 3/3; SIL g0_imu 150/150; SIL g0_deadline_check 40/40; SIL g0_filtro_test 201/201; tests/unit 30/30; tests/unit/g4 0 fallite; build Debug 0 errori e 0 warning (text 60160 B, data 96 B, bss 17416 B).
+
+Nella stessa revisione: la scadenza dei comandi usa ROVER_TIMEOUT_G0_CMD_MS (app_freertos.c e build_g0_motor_driver.m), e i commenti che parlavano di 1 s sono corretti a 250 ms.
+
+## 10. Da fare
 
 - Identificazione dei motori con prove a gradino (G0-7), compensazione della zona morta nel PID (G0-8). Sul canale A i gradini vanno fatti da una base con la ruota in moto e restare entro 0,4 dal duty che corrisponde alla velocità (per esempio 0,5 → 0,8 e ritorno), anche quelli verso il basso; altrimenti la risposta misurata include il limite.
 - Comandi dall'ESP32 al posto delle variabili di prova.
 - Velocità a duty 0,9 e partenze da ferma con il rover a terra, in rettilineo (a terra lo spunto può essere diverso).
 - Controllo di plausibilità dell'encoder (G0-12): duty oltre la zona morta e velocità zero per più periodi = guasto dell'encoder. Serve anche al limite del canale A, che con l'encoder destro guasto tiene la ruota entro 0,4 senza segnalare niente.
-- Costante della scadenza: ROVER_TIMEOUT_G0_WATCHDOG_MS è usata anche dall'ESP32 come tempo di vitalità del G0; da separare in due costanti con P4.
+- Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. Resta da togliere ROVER_TIMEOUT_G0_WATCHDOG_MS (ancora in tests/unit e tests/unit/g4).
