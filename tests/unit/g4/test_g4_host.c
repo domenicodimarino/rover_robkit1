@@ -16,6 +16,8 @@
 #include "g4_sensors_math.h"
 #include "g4_mode.h"
 #include "g4_timing.h"
+#include "g4_sonar_sched.h"
+#include "g4_env_monitor.h"
 #include "g4_safety_demo.h"
 
 static int g_tests_run = 0;
@@ -297,6 +299,139 @@ static void test_g4_timing_deadlines_precedence_and_csv(void)
     ASSERT_EQ_INT(0, strcmp(line, "150,2,1,51000,51010,62000,10990,11000,10000,1\n"));
 }
 
+/* =========================================================================
+ * 9. Scheduler 3 Sonar F-L-F-R e diagnostica: g4_sonar_sched (T33)
+ * ========================================================================= */
+static void test_g4_sonar_sched(void)
+{
+    g4_sonar_sched_t s;
+
+    g4_sonar_sched_init(&s);
+    /* Verifica sequenza anti-crosstalk F-L-F-R ciclica */
+    ASSERT_EQ_INT(G4_SONAR_ID_FRONT, g4_sonar_sched_next_sensor(&s));
+    ASSERT_EQ_INT(G4_SONAR_ID_LEFT,  g4_sonar_sched_next_sensor(&s));
+    ASSERT_EQ_INT(G4_SONAR_ID_FRONT, g4_sonar_sched_next_sensor(&s));
+    ASSERT_EQ_INT(G4_SONAR_ID_RIGHT, g4_sonar_sched_next_sensor(&s));
+    ASSERT_EQ_INT(G4_SONAR_ID_FRONT, g4_sonar_sched_next_sensor(&s));
+
+    /* Misura normale frontale (1200 mm) -> nessun sudden_obs */
+    g4_sonar_sched_record(&s, G4_SONAR_ID_FRONT, true, 1200U, false, 100U);
+    ASSERT_EQ_INT(1200, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_FRONT));
+    ASSERT_EQ_INT(0, s.sudden_obs_flags);
+    ASSERT_EQ_INT(20, g4_sonar_sched_front_age_ms(&s, 120U));
+
+    /* Calo improvviso sotto 700 mm (1200 -> 500 mm) -> sudden_obs attivo */
+    g4_sonar_sched_record(&s, G4_SONAR_ID_FRONT, true, 500U, false, 180U);
+    ASSERT_TRUE((s.sudden_obs_flags & G4_SUDDEN_FRONT_BIT) != 0U);
+
+    /* Durante rotazione sul posto sudden_obs viene sospeso (Spec. Sez. 4.3) */
+    g4_sonar_sched_record(&s, G4_SONAR_ID_LEFT, true, 400U, true, 220U);
+    ASSERT_EQ_INT(0, s.sudden_obs_flags & G4_SUDDEN_LEFT_BIT);
+
+    /* 5 timeout consecutivi su RIGHT -> bit health RIGHT = 0 (fault), poi recovery */
+    for (uint8_t i = 0U; i < G4_SONAR_FAULT_CONSEC_TO; i++) {
+        g4_sonar_sched_record(&s, G4_SONAR_ID_RIGHT, false, G4_SONAR_TIMEOUT_MM, false, 300U + i * 40U);
+    }
+    ASSERT_EQ_INT(0, s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT);
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_RIGHT));
+    g4_sonar_sched_record(&s, G4_SONAR_ID_RIGHT, true, 1500U, false, 600U);
+    ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT) != 0U);
+    /* 10 letture consecutive in spazio aperto (OPEN_SPACE) su FRONT -> sensore SANO (no DEGRADED!) */
+    for (uint8_t i = 0U; i < 10U; i++) {
+        g4_sonar_sched_record_status(&s, G4_SONAR_ID_FRONT, G4_SONAR_READ_OPEN_SPACE,
+                                     0U, false, 650U + (uint32_t)i * 40U);
+    }
+    ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_FRONT_BIT) != 0U);
+    ASSERT_EQ_INT(0, s.consec_timeout[G4_SONAR_ID_FRONT]);
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_FRONT));
+    ASSERT_EQ_INT(0, s.sudden_obs_flags & G4_SUDDEN_FRONT_BIT);
+    ASSERT_EQ_INT(10, g4_sonar_sched_front_age_ms(&s, 1020U));
+
+    /* 5 guasti HW consecutivi su RIGHT -> fault, poi recupero anche tramite OPEN_SPACE */
+    for (uint8_t i = 0U; i < G4_SONAR_FAULT_CONSEC_TO; i++) {
+        g4_sonar_sched_record_status(&s, G4_SONAR_ID_RIGHT, G4_SONAR_READ_HW_FAULT,
+                                     G4_SONAR_TIMEOUT_MM, false, 1100U + (uint32_t)i * 40U);
+    }
+    ASSERT_EQ_INT(0, s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT);
+    g4_sonar_sched_record_status(&s, G4_SONAR_ID_RIGHT, G4_SONAR_READ_OPEN_SPACE, 0U, false, 1400U);
+    ASSERT_TRUE((s.sonar_health & G4_SONAR_HEALTH_RIGHT_BIT) != 0U);
+    ASSERT_EQ_INT(0, s.consec_timeout[G4_SONAR_ID_RIGHT]);
+    ASSERT_EQ_INT(G4_SONAR_MAX_VALID_MM, g4_sonar_sched_get_can_mm(&s, G4_SONAR_ID_RIGHT));
+}
+
+/* =========================================================================
+ * 11. Monitor analogico TMP36 / batteria / joystick: g4_env_monitor (T33)
+ * ========================================================================= */
+static void test_g4_env_monitor(void)
+{
+    g4_env_monitor_t m;
+    /* ADC grezzi nominali: joy centro 2048, temp 25 C (~931), batt 9.0V (~2599) */
+    const uint16_t raw_joy_ok  = 2048U;
+    const uint16_t raw_t_25c   = 931U;
+    const uint16_t raw_t_46c   = 1191U;  /* ~960 mV -> 46.0 C */
+    const uint16_t raw_t_43c   = 1154U;  /* ~930 mV -> 43.0 C (in isteresi) */
+    const uint16_t raw_t_41c   = 1129U;  /* ~910 mV -> 41.0 C (sotto isteresi) */
+    const uint16_t raw_t_56c   = 1316U;  /* ~1060 mV -> 56.0 C */
+    const uint16_t raw_b_full  = 2599U;  /* ~9000 mV -> 100% */
+    const uint16_t raw_b_20pct = 1906U;  /* ~6600 mV -> 20% */
+    const uint16_t raw_b_5pct  = 1776U;  /* ~6150 mV -> 5% */
+
+    g4_env_monitor_init(&m);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_full, 10U);
+    ASSERT_EQ_INT(ROVER_TEMP_OK, m.temp_alarm);
+    ASSERT_EQ_INT(G4_BATT_OK, m.batt_alarm);
+    ASSERT_TRUE(!g4_env_monitor_requires_degraded(&m));
+    ASSERT_TRUE(!g4_env_monitor_requires_stop(&m));
+
+    /* Temp >= 45 C per 2990 ms -> ancora OK; a 3000 ms -> WARN */
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_46c, raw_b_full, 2990U);
+    ASSERT_EQ_INT(ROVER_TEMP_OK, m.temp_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_46c, raw_b_full, 10U);
+    ASSERT_EQ_INT(ROVER_TEMP_WARN, m.temp_alarm);
+    ASSERT_TRUE(g4_env_monitor_requires_degraded(&m));
+
+    /* Isteresi 3 C: a 43 C resta WARN, a 41 C torna OK */
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_43c, raw_b_full, 100U);
+    ASSERT_EQ_INT(ROVER_TEMP_WARN, m.temp_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_41c, raw_b_full, 100U);
+    ASSERT_EQ_INT(ROVER_TEMP_OK, m.temp_alarm);
+
+    /* Temp >= 55 C per 5000 ms -> CRIT latched -> requires_stop */
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_56c, raw_b_full, 5000U);
+    ASSERT_EQ_INT(ROVER_TEMP_CRIT, m.temp_alarm);
+    ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_full, 1000U);
+    ASSERT_EQ_INT(ROVER_TEMP_CRIT, m.temp_alarm);
+
+    /* Batteria <= 25% per 2 s -> WARN; <= 10% per 2 s -> CRIT latched */
+    g4_env_monitor_init(&m);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_20pct, 1990U);
+    ASSERT_EQ_INT(G4_BATT_OK, m.batt_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_20pct, 10U);
+    ASSERT_EQ_INT(G4_BATT_WARN, m.batt_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_5pct, 2000U);
+    ASSERT_EQ_INT(G4_BATT_CRIT, m.batt_alarm);
+    ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+
+    /* Guasto joystick (raw < 100) per 90 ms OK, a 100 ms -> joy_fault + STOP */
+    g4_env_monitor_init(&m);
+    g4_env_monitor_update(&m, 20U, raw_joy_ok, raw_t_25c, raw_b_full, 90U);
+    ASSERT_TRUE(!m.joy_fault);
+    g4_env_monitor_update(&m, 20U, raw_joy_ok, raw_t_25c, raw_b_full, 10U);
+    ASSERT_TRUE(m.joy_fault);
+    ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+    ASSERT_TRUE(!g4_env_monitor_requires_degraded(&m));
+    ASSERT_TRUE((m.fault_flags & G4_ENV_FAULT_JOYSTICK) != 0U);
+
+    /* Combinazione WARN (temp) + CRIT (batt): requires_stop = true, requires_degraded = false */
+    g4_env_monitor_init(&m);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_46c, raw_b_5pct, 3000U);
+    ASSERT_EQ_INT(ROVER_TEMP_WARN, m.temp_alarm);
+    ASSERT_EQ_INT(G4_BATT_CRIT, m.batt_alarm);
+    ASSERT_TRUE(g4_env_monitor_requires_stop(&m));
+    ASSERT_TRUE(!g4_env_monitor_requires_degraded(&m));
+}
+
 int main(void)
 {
     test_rover_params_invariants();
@@ -307,6 +442,8 @@ int main(void)
     test_embedded_coder_safety_demo();
     test_g4_mode_state_machine();
     test_g4_timing_deadlines_precedence_and_csv();
+    test_g4_sonar_sched();
+    test_g4_env_monitor();
 
     printf("Unit test G4 host: %d asserzioni eseguite, %d fallite.\n",
            g_tests_run, g_tests_failed);

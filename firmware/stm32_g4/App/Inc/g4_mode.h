@@ -71,6 +71,20 @@ bool g4_mode_start_normal(g4_mode_state_t *st);
 bool g4_mode_enter_degraded(g4_mode_state_t *st, rover_op_mode_t target, bool isolate_h7);
 
 /**
+ * @brief Sincronizza la modalita G4 con la decisione del supervisore (incluse risalite DEGRADED -> NORMAL).
+ *
+ * Non esce mai da ROVER_MODE_STOP (stato terminale fino a spegnimento) ne revoca
+ * h7_isolated (isolamento permanente, Spec. Sez. 4.5). Se h7_isolated e attivo,
+ * una richiesta di rientro a ROVER_MODE_NORMAL viene trattenuta a ROVER_MODE_DEGRADED_L1.
+ *
+ * @param st         Puntatore allo stato operativo.
+ * @param target     Modalita target (NORMAL, DEGRADED_L1 o DEGRADED_L2).
+ * @param isolate_h7 true per marcare H7 come isolata permanentemente.
+ * @return true se la modalita o il flag h7_isolated sono cambiati, false altrimenti.
+ */
+bool g4_mode_sync_supervisor(g4_mode_state_t *st, rover_op_mode_t target, bool isolate_h7);
+
+/**
  * @brief Forza immediatamente lo stato sicuro ROVER_MODE_STOP.
  *
  * Se la causa e G4_STOP_DEADLINE_MISS, imposta anche tx_inhibited = true affinche la G4

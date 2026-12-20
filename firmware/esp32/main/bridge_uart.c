@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "board_pins.h"
+#include "bridge_fault_runtime.h"
 #include "bridge_timing.h"
 #include "driver/uart.h"
 #include "esp_err.h"
@@ -118,7 +119,13 @@ bool bridge_uart_send_frame(const rover_can_frame_t *frame)
         }
 
         if (enc_status == ROVER_MSG_OK) {
-            if (xSemaphoreTake(s_tx_mutex, pdMS_TO_TICKS(BRIDGE_UART_TX_MUTEX_TIMEOUT_MS)) == pdTRUE) {
+            bridge_fi_outcome_t fi_out =
+                bridge_fault_runtime_apply_uart_tx(frame->id,
+                                                   tx_buf,
+                                                   bridge_timing_now_ms());
+
+            if ((fi_out != BRIDGE_FI_OUTCOME_DROPPED) &&
+                (xSemaphoreTake(s_tx_mutex, pdMS_TO_TICKS(BRIDGE_UART_TX_MUTEX_TIMEOUT_MS)) == pdTRUE)) {
                 int written = uart_write_bytes(BOARD_UART_G0_PORT, tx_buf, ROVER_UART_FRAME_LEN);
                 (void)xSemaphoreGive(s_tx_mutex);
                 if (written == (int)ROVER_UART_FRAME_LEN) {
@@ -191,15 +198,21 @@ uint32_t bridge_uart_poll_rx(uint32_t now_ms)
             } else {
                 if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_UART_LOCK_TIMEOUT_MS)) == pdTRUE) {
                     for (uint32_t idx = 0U; idx < (uint32_t)read_len; idx++) {
-                        rover_can_frame_t rx_frame = {0};
-                        bridge_uart_rx_status_t status =
-                            bridge_uart_link_feed_byte(&s_link, rx_buf[idx], now_ms, &rx_frame);
+                        uint8_t rx_byte = rx_buf[idx];
+                        bridge_fi_outcome_t fi_out =
+                            bridge_fault_runtime_apply_uart_rx_byte(&rx_byte, now_ms);
 
-                        if (status == BRIDGE_UART_RX_FRAME_OK) {
-                            if (xQueueSend(s_rx_queue, &rx_frame, 0U) == pdTRUE) {
-                                accepted++;
-                            } else {
-                                s_link.stats.rx_queue_dropped++;
+                        if (fi_out != BRIDGE_FI_OUTCOME_DROPPED) {
+                            rover_can_frame_t rx_frame = {0};
+                            bridge_uart_rx_status_t status =
+                                bridge_uart_link_feed_byte(&s_link, rx_byte, now_ms, &rx_frame);
+
+                            if (status == BRIDGE_UART_RX_FRAME_OK) {
+                                if (xQueueSend(s_rx_queue, &rx_frame, 0U) == pdTRUE) {
+                                    accepted++;
+                                } else {
+                                    s_link.stats.rx_queue_dropped++;
+                                }
                             }
                         }
                     }

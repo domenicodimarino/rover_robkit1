@@ -404,7 +404,7 @@ static void test_g0_liveness(void)
     uint8_t seq = 0U;
 
     bridge_uart_link_init(&ctx, BRIDGE_UART_MODE_NORMAL);
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 100U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 100U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "non vivo prima del primo frame");
 
     tx_f.id = (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID;
@@ -413,22 +413,22 @@ static void test_g0_liveness(void)
     (void)rover_uart_encode(&tx_f, wire);
     (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 1000U, &rx_f);
 
-    check_cond(bridge_uart_link_is_g0_alive(&ctx, 1249U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(bridge_uart_link_is_g0_alive(&ctx, 1249U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "vivo a 249 ms (< 250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1250U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1250U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto esattamente al bordo (250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1300U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 1300U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto oltre timeout (300 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 900U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 900U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "differenza unsigned sicura con now_ms < last_rx_ok_ms");
 
     /* Wraparound clock uint32_t: RX a 0xFFFFFF9C (-100 ms da 0), controllo a +50 ms e +150 ms */
     (void)rover_msg_tx_finalize(tx_f.data, &seq);
     (void)rover_uart_encode(&tx_f, wire);
     (void)feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 0xFFFFFF9CU, &rx_f);
-    check_cond(bridge_uart_link_is_g0_alive(&ctx, 50U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(bridge_uart_link_is_g0_alive(&ctx, 50U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "vivo su wraparound uint32_t (age=150 ms < 250 ms)");
-    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 150U, ROVER_TIMEOUT_G0_WATCHDOG_MS),
+    check_cond(!bridge_uart_link_is_g0_alive(&ctx, 150U, ROVER_TIMEOUT_G0_ALIVE_MS),
                "test_g0_liveness", "scaduto su wraparound uint32_t (age=250 ms)");
 }
 
@@ -458,7 +458,7 @@ static void test_reset_stats_preserves_mode(void)
                (stats.rx_g0_wheel_ok == 0U) &&
                (stats.last_rx_ok_ms == 0U) &&
                (!stats.has_rx_ok) &&
-               (!bridge_uart_link_is_g0_alive(&ctx, 510U, ROVER_TIMEOUT_G0_WATCHDOG_MS)),
+               (!bridge_uart_link_is_g0_alive(&ctx, 510U, ROVER_TIMEOUT_G0_ALIVE_MS)),
                "test_reset_stats_preserves_mode", "contatori azzerati e mode LOOPBACK preservato");
 }
 
@@ -502,6 +502,73 @@ static void test_reset_rx_seq_after_reboot(void)
                "test_reset_rx_seq_after_reboot", "stats e mode preservati dopo reset_rx_seq");
 }
 
+/* 10. Resync automatico seq_rx per singolo ID dopo 3 SEQ_OLD consecutivi (riavvio veloce G0 < 250 ms) */
+static void test_fast_reboot_seq_old_resync(void)
+{
+    bridge_uart_link_t ctx;
+    bridge_uart_stats_t stats = {0};
+    rover_can_frame_t frame = {0};
+    rover_can_frame_t rx_f = {0};
+    uint8_t wire[ROVER_UART_FRAME_LEN];
+    uint8_t seq = 20U;
+
+    bridge_uart_link_init(&ctx, BRIDGE_UART_MODE_NORMAL);
+    frame.id = (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID;
+    frame.dlc = ROVER_CAN_DLC;
+
+    /* Baseline pre-riavvio: seq = 20 */
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 100U, &rx_f) == BRIDGE_UART_RX_FRAME_OK,
+               "test_fast_reboot_resync", "baseline pre-riavvio seq=20 accettato");
+
+    /* 2 frame vecchi isolati devono restare scartati, poi frame valido azzera contatore */
+    seq = 18U;
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 120U, &rx_f) == BRIDGE_UART_RX_ERR_SEQ_OLD,
+               "test_fast_reboot_resync", "1o SEQ_OLD isolato scartato");
+
+    seq = 19U;
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 140U, &rx_f) == BRIDGE_UART_RX_ERR_SEQ_OLD,
+               "test_fast_reboot_resync", "2o SEQ_OLD isolato scartato");
+
+    seq = 21U;
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 160U, &rx_f) == BRIDGE_UART_RX_FRAME_OK,
+               "test_fast_reboot_resync", "frame valido seq=21 azzera contatore SEQ_OLD");
+
+    /* Riavvio veloce G0 (<250 ms): seq riparte da 0 -> 1o e 2o scartati, 3o (seq=2) resincronizza */
+    seq = 0U;
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 220U, &rx_f) == BRIDGE_UART_RX_ERR_SEQ_OLD,
+               "test_fast_reboot_resync", "post-reboot seq=0 scartato (1/3)");
+
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 240U, &rx_f) == BRIDGE_UART_RX_ERR_SEQ_OLD,
+               "test_fast_reboot_resync", "post-reboot seq=1 scartato (2/3)");
+
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 260U, &rx_f) == BRIDGE_UART_RX_FRAME_OK,
+               "test_fast_reboot_resync", "post-reboot seq=2 attiva resync (3/3) e viene accettato");
+
+    (void)rover_msg_tx_finalize(frame.data, &seq);
+    (void)rover_uart_encode(&frame, wire);
+    check_cond(feed_uart_buf(&ctx, wire, ROVER_UART_FRAME_LEN, 280U, &rx_f) == BRIDGE_UART_RX_FRAME_OK,
+               "test_fast_reboot_resync", "frame successivo seq=3 accettato normalmente");
+
+    bridge_uart_link_get_stats(&ctx, &stats);
+    check_cond((stats.rx_seq_resyncs == 1U) && (stats.rx_err_seq_old == 4U) &&
+               (stats.rx_frames_ok == 4U),
+               "test_fast_reboot_resync", "contatori rx_seq_resyncs=1 e rx_err_seq_old=4 esatti");
+}
+
 int main(void)
 {
     test_init_and_null_safety();
@@ -513,6 +580,7 @@ int main(void)
     test_g0_liveness();
     test_reset_stats_preserves_mode();
     test_reset_rx_seq_after_reboot();
+    test_fast_reboot_seq_old_resync();
 
     printf("\nRisultato unit test esp32_uart: %u/%u PASS, %u FAIL\n",
            (unsigned int)(g_tests_run - g_tests_failed),

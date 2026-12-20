@@ -183,7 +183,7 @@
       "id": 3,
       "name": "ESP32",
       "mcu": "ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz)",
-      "wcet_status": "MEASURED_T10_STUB",
+      "wcet_status": "MEASURED_T32_REAL",
       "blocking_us": 50.0,
       "release_jitter_us": 250.0,
       "modes": ["NORMAL", "DEGRADED"],
@@ -194,9 +194,9 @@
           "priority": 20,
           "period_us": 10000.0,
           "deadline_us": 2000.0,
-          "wcet_us": 229.0,
-          "release_jitter_us": 0.0,
-          "measured_wcrt_us": 251.0,
+          "wcet_us": 303.0,
+          "release_jitter_us": 50.0,
+          "measured_wcrt_us": 355.0,
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
@@ -205,8 +205,8 @@
           "priority": 18,
           "period_us": 4000.0,
           "deadline_us": 4000.0,
-          "wcet_us": 436.0,
-          "measured_wcrt_us": 890.0,
+          "wcet_us": 406.0,
+          "measured_wcrt_us": 740.0,
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
@@ -215,8 +215,8 @@
           "priority": 15,
           "period_us": 10000.0,
           "deadline_us": 10000.0,
-          "wcet_us": 580.0,
-          "measured_wcrt_us": 1189.0,
+          "wcet_us": 533.0,
+          "measured_wcrt_us": 802.0,
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
@@ -225,8 +225,8 @@
           "priority": 12,
           "period_us": 20000.0,
           "deadline_us": 20000.0,
-          "wcet_us": 514.0,
-          "measured_wcrt_us": 518.0,
+          "wcet_us": 31.0,
+          "measured_wcrt_us": 31.0,
           "modes": ["DEGRADED"]
         },
         {
@@ -235,8 +235,8 @@
           "priority": 8,
           "period_us": 100000.0,
           "deadline_us": 100000.0,
-          "wcet_us": 621.0,
-          "measured_wcrt_us": 1807.0,
+          "wcet_us": 209.0,
+          "measured_wcrt_us": 836.0,
           "modes": ["NORMAL", "DEGRADED"]
         }
       ]
@@ -310,7 +310,7 @@
       { "can_id": "0x033", "name": "H7_HEALTH",       "sender": "H7",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x038", "name": "G4_SONAR_DIST",   "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x039", "name": "G4_SONAR_TEMP",   "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
-      { "can_id": "0x03A", "name": "G4_JOYSTICK",     "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
+      { "can_id": "0x03A", "name": "ESP32_JOYSTICK",  "sender": "ESP32", "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x03B", "name": "G4_HEALTH",       "sender": "G4",    "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x040", "name": "G0_WHEEL_STATE",  "sender": "ESP32", "period_ms": 20.0,  "deadline_ms": 20.0,  "jitter_ms": 0.2, "periodic": true  },
       { "can_id": "0x041", "name": "G0_IMU_DIAG",     "sender": "ESP32", "period_ms": 50.0,  "deadline_ms": 50.0,  "jitter_ms": 0.2, "periodic": true  },

@@ -232,11 +232,9 @@ bridge_can_tx_status_t bridge_can_link_prepare_tx(bridge_can_link_t *ctx,
         bool pacing_ok = true;
 
         if ((!bridge_can_link_is_priority_bypass(frame->id)) && ctx->has_tx) {
-            if (now_ms >= ctx->last_tx_ms) {
-                uint32_t elapsed_ms = now_ms - ctx->last_tx_ms;
-                if (elapsed_ms < BRIDGE_CAN_PACING_MS) {
-                    pacing_ok = false;
-                }
+            uint32_t elapsed_ms = (uint32_t)(now_ms - ctx->last_tx_ms);
+            if (elapsed_ms < BRIDGE_CAN_PACING_MS) {
+                pacing_ok = false;
             }
         }
 
@@ -353,8 +351,8 @@ bool bridge_can_link_is_board_alive(const bridge_can_link_t *ctx,
             has_rx = false;
         }
 
-        if (has_rx && (now_ms >= last_rx_ms)) {
-            uint32_t age_ms = now_ms - last_rx_ms;
+        if (has_rx) {
+            uint32_t age_ms = (uint32_t)(now_ms - last_rx_ms);
             if (age_ms < timeout_ms) {
                 alive = true;
             }

@@ -18,7 +18,10 @@
 #include "rover_msg.h"
 
 /** @brief Numero di canali CAN tracciati dal link UART (0x10..0x12, 0x20..0x21, 0x40..0x41, 0x50). */
-#define BRIDGE_UART_MAX_CHANNELS      (8U)
+#define BRIDGE_UART_MAX_CHANNELS          (8U)
+
+/** @brief Numero di SEQ_OLD consecutivi sullo stesso ID che attiva il resync seq_rx (riavvio veloce G0). */
+#define BRIDGE_UART_SEQ_OLD_RESYNC_LIMIT  (3U)
 
 /** @brief Modalita operativa del link UART verso STM32G0. */
 typedef enum {
@@ -50,6 +53,7 @@ typedef struct {
     uint32_t rx_err_msg_crc;   /**< Frame scartati per CRC-8 interno (Byte 7) errato. */
     uint32_t rx_err_seq_dup;   /**< Frame scartati per sequence counter duplicato. */
     uint32_t rx_err_seq_old;   /**< Frame scartati per sequence counter vecchio. */
+    uint32_t rx_seq_resyncs;   /**< Resync automatici seq_rx dopo BRIDGE_UART_SEQ_OLD_RESYNC_LIMIT SEQ_OLD consecutivi. */
     uint32_t rx_queue_dropped; /**< Frame validi persi per coda RX FreeRTOS piena. */
     uint32_t last_rx_ok_ms;    /**< Timestamp [ms] dell'ultimo frame RX valido ricevuto. */
     bool     has_rx_ok;        /**< True dopo la ricezione di almeno un frame RX valido. */
@@ -58,9 +62,10 @@ typedef struct {
 /** @brief Contesto completo (senza dipendenze OS/HW) del link UART ESP32 <-> G0. */
 typedef struct {
     bridge_uart_mode_t  mode;                              /**< Modalita corrente (NORMAL o LOOPBACK). */
-    rover_uart_parser_t parser;                            /**< Parser FSM cornice UART da 14 byte. */
-    rover_seq_rx_t      seq_rx[BRIDGE_UART_MAX_CHANNELS];  /**< Contatori seq RX per singolo ID. */
-    bridge_uart_stats_t stats;                             /**< Contatori diagnostici e watchdog RX. */
+    rover_uart_parser_t parser;                                  /**< Parser FSM cornice UART da 14 byte. */
+    rover_seq_rx_t      seq_rx[BRIDGE_UART_MAX_CHANNELS];        /**< Contatori seq RX per singolo ID. */
+    uint8_t             seq_old_consec[BRIDGE_UART_MAX_CHANNELS];/**< Contatore SEQ_OLD consecutivi per ID. */
+    bridge_uart_stats_t stats;                                   /**< Contatori diagnostici e watchdog RX. */
 } bridge_uart_link_t;
 
 /**

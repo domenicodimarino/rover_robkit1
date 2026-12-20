@@ -19,8 +19,8 @@
 
 /** @brief Profondita coda TX hardware del controller TWAI. */
 #define BRIDGE_CAN_TX_QUEUE_DEPTH      (16U)
-/** @brief Numero di buffer statici nel pool TX per trasmissione non bloccante. */
-#define BRIDGE_CAN_TX_POOL_SLOTS       (8U)
+/** @brief Numero di slot statici nel pool TX (coda TWAI + slot HW in volo). */
+#define BRIDGE_CAN_TX_POOL_SLOTS       (BRIDGE_CAN_TX_QUEUE_DEPTH + 2U)
 /** @brief Profondita coda statica RX grezza riempita dalla ISR TWAI. */
 #define BRIDGE_CAN_RAW_RX_QUEUE_LEN    (32U)
 /** @brief Profondita coda statica RX validata verso l'applicazione. */
