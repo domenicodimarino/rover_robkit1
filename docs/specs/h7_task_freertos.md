@@ -82,7 +82,9 @@
   - magnetometro **LIS2MDL**, con gli assi ruotati di 180° da correggere in lettura;
   - ADC della batteria.
 - **Calcola:**
-  - assetto (pitch e roll) e direzione con **MotionEC** (X-CUBE-MEMS1);
+  - assetto (pitch e roll) e direzione con **MotionFX** (X-CUBE-MEMS1), che unisce accelerometro, giroscopio e magnetometro (spec sez. 6, punto 13: la traccia nomina MotionEC);
+    - il magnetometro va passato al filtro già calibrato (funzioni `MotionFX_MagCal_*` della stessa libreria);
+    - **da verificare:** l'esempio ST `DataLogFusion` esegue MotionFX a 100 Hz, questo task gira a 50 Hz; il tempo di esecuzione va misurato. Se cambiano periodo o WCET si rifà la RTA;
   - percentuale della batteria, con filtro e tabella tensione → % da fare quando si sceglie la batteria.
 - **Diagnosi** → `mag_fault`, `imu_fault`:
   - errori del bus;
@@ -226,7 +228,7 @@ Il modello dei tempi del gruppo ha già una H7 stimata. Questa proposta la cambi
 |---|---|
 | nessun task CAN | **`task_can`**, priorità 36, 4 ms più gli eventi, D 0,4 ms dall'INT |
 | `task_tx` (25, 20 ms) | dentro `task_can`: stesso proprietario dell'MCP2515 |
-| `task_imu_mag` (30) | `task_sensors` (32), D 5 ms; aggiunge ADC, MotionEC e autotest |
+| `task_imu_mag` (30) | `task_sensors` (32), D 5 ms; aggiunge ADC, MotionFX e autotest |
 | `task_supervision` (28) solo NORMAL | `task_supervision` (30), D 6 ms, in tutti i modi: il classificatore deve girare sempre; in DEGRADED il comando lo calcola `task_degraded` |
 | `task_degraded` (28) | `task_degraded` (29), D 7 ms |
 | `task_tof` (32, D 20 ms) | `task_tof` (27, D 15 ms): sotto la catena da 20 ms; il frame resta elaborato prima della seconda supervisione |
@@ -261,7 +263,7 @@ Cambiamenti principali:
 - la diagnostica non conta i timeout delle board, perché lo fa il modello;
 - il ToF passa da priorità bassa a media;
 - aggiunti `task_degraded` e `task_uart`;
-- aggiunti autotest, MotionEC con Heading PID, assetto, consenso, tempo massimo del ToF, watchdog (proposta) e versione a stub.
+- aggiunti autotest, MotionFX con Heading PID, assetto, consenso, tempo massimo del ToF, watchdog (proposta) e versione a stub.
 
 **Rev. 2 (review della PR #45, Domenico e Giovanni):**
 - SD tolta da SPI5;
