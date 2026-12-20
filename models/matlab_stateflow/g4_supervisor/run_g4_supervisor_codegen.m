@@ -40,7 +40,8 @@ function run_g4_supervisor_codegen()
     cd(work_dir);
     load_system(model_path);
     set_param(model_name, 'GenCodeOnly', 'on', 'PurelyIntegerCode', 'on', ...
-              'CodeInterfacePackaging', 'Nonreusable function');
+              'CodeInterfacePackaging', 'Nonreusable function', ...
+              'CastingMode', 'Standards', 'ParenthesesLevel', 'Maximum');
     fprintf('=== Avvio Embedded Coder slbuild(%s) ===\n', model_name);
     slbuild(model_name);
 
@@ -84,7 +85,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (810 campioni su 9 episodi)
+    % 2. Generazione vettori SIL multi-episodio (820 campioni su 10 episodi)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -97,11 +98,12 @@ function run_g4_supervisor_codegen()
     [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
     [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
     [in_e8, out_e8] = build_sil_episode_8(model_name, ts); % Review PR #43: retro con ostacolo 600 mm + sonar KO + ToF invalid 0x00 + rotazione DEGRADED MANUAL
-    [in_e9, out_e9] = build_sil_episode_9(model_name, ts); % Rifiniture v1.4: retro bloccata in avanzamento + rotazione asimmetrica + ToF bit5 + doppio encoder grave
+    [in_e9, out_e9] = build_sil_episode_9(model_name, ts); % Rifiniture v1.4: retro bloccata in avanzamento + rotazione asimmetrica + ToF bit5 + doppio encoder mask 96
+    [in_e10, out_e10] = build_sil_episode_10(model_name, ts); % Doppio encoder guasto via g0_fault_flags=0x0C -> FAULT_STOP (fc=5)
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9}, ...
-        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -381,6 +383,14 @@ function [inp, out] = build_sil_episode_9(model_name, ts)
     inp.v_right_mms(29:34)       = int16(90);
     % k=40..55: entrambi gli encoder guasti (mask 96) -> FAULT_STOP grave (fault_code=5)
     inp.sensor_fault_mask(40:55) = uint16(96);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_10(model_name, ts)
+    N = 10;
+    inp = base_inp(N, ts);
+    % k=5..10: entrambi gli encoder guasti via g0_fault_flags=0x0C (sensor_fault_mask=0) -> FAULT_STOP (fc=5)
+    inp.g0_fault_flags(5:10) = uint8(12);
     out = sim_episode(model_name, inp);
 end
 

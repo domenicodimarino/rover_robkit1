@@ -397,12 +397,20 @@ function results = run_g4_supervisor_simulations()
         'S7i: a +240 mm/s con ostacolo 740 mm e levetta indietro deve frenare in emergenza');
     assert(out7i.v_cmd_mms(21) == -100 && out7i.brake_mode(21) == 0, ...
         'S7i: una volta fermo a 740 mm la retromarcia di disimpegno (-100) e consentita');
-    assert(out7i.fsm_state(27) == 2 && out7i.degraded_level(27) == 2 && out7i.v_cmd_mms(27) == 100, ...
-        'S7i: tof_flags bit5=0x20 standalone deve classificare DEGRADED_L2 (100 mm/s)');
+    assert(out7i.fsm_state(27) == 2 && out7i.degraded_level(27) == 2 && out7i.v_cmd_mms(27) == 100 && out7i.fault_code(27) == 10, ...
+        'S7i: tof_flags bit5=0x20 standalone deve classificare DEGRADED_L2 (100 mm/s, fc=10 sensore)');
     assert(out7i.fsm_state(32) == 2 && out7i.v_cmd_mms(32) == 0 && out7i.w_cmd_mrads(32) == 1000 && out7i.brake_mode(32) == 0, ...
         'S7i: rotazione sul posto asimmetrica (-50/+90, sum=40<=60) in DEGRADED MANUAL continua senza frenare');
     assert(out7i.fsm_state(42) == 3 && out7i.estop_req(42) == 1 && out7i.fault_code(42) == 5, ...
         'S7i: entrambi gli encoder guasti (mask 96) -> guasto grave FAULT_STOP (fault_code=5)');
+
+    % Sub-run 7j: entrambi gli encoder guasti via g0_fault_flags = 0x0C (sensor_fault_mask = 0) -> FAULT_STOP (fc=5)
+    N7j = 12;
+    in7j = make_default_inputs(N7j, ts);
+    in7j.g0_fault_flags(5:12) = uint8(12);
+    out7j = run_one_sim(model_name, in7j, ts);
+    assert(out7j.fsm_state(6) == 3 && out7j.estop_req(6) == 1 && out7j.fault_code(6) == 5, ...
+        'S7j: entrambi gli encoder guasti via g0_fault_flags=0x0C -> FAULT_STOP (fault_code=5)');
 
     fprintf('[PASS] Scenario 7: DEGRADED_L1/L2 + AUTO/MAN DEGRADED + ToF bit5 + retro in moto + doppio encoder grave\n');
 
