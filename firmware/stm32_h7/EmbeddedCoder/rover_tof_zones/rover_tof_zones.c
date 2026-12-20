@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'rover_tof_zones'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.5
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 18 14:14:37 2026
+ * C/C++ source code generated on : Sun Dec 20 14:25:41 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -33,6 +33,8 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   *rover_tof_zones_Y_tof_brake_mode)
 {
   DW_rover_tof_zones_T *rover_tof_zones_DW = rover_tof_zones_M->dwork;
+  uint32_t c;
+  uint32_t r;
   uint32_t tmp;
   uint32_t tmp_0;
   uint16_t cliff_max2;
@@ -49,7 +51,6 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   uint16_t z_mm;
   uint8_t cliff_val_cnt;
   uint8_t cliff_votes;
-  uint8_t col;
   uint8_t front_cnt;
   uint8_t idx0;
   uint8_t idx_shift;
@@ -58,7 +59,6 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   uint8_t low_left_cnt;
   uint8_t low_right_cnt;
   uint8_t right_cnt;
-  uint8_t row;
   uint8_t total_valid;
   bool frame_ok;
   bool obs_left;
@@ -93,99 +93,105 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   cliff_max2 = 0U;
   cliff_val_cnt = 0U;
   total_valid = 0U;
-  same_as_prev = ((rover_tof_zones_DW->has_prev != 0) &&
-                  (rover_tof_zones_U_valid_mask_lo ==
-                   rover_tof_zones_DW->prev_mlo) &&
+  same_as_prev = (((rover_tof_zones_DW->has_prev != ((uint8_t)0)) &&
+                   (rover_tof_zones_U_valid_mask_lo ==
+                    rover_tof_zones_DW->prev_mlo)) &&
                   (rover_tof_zones_U_valid_mask_hi ==
                    rover_tof_zones_DW->prev_mhi));
-  for (row = 0; row < 8; row++) {
-    for (col = 0; col < 8; col++) {
-      idx0 = (uint8_t)((row << 3) + col);
-      idx_shift = (uint8_t)(idx0 & 31);
+  for (r = 0U; r < 8U; r++) {
+    for (c = 0U; c < 8U; c++) {
+      idx0 = (uint8_t)((r << ((uint32_t)((uint8_t)3))) + c);
+      idx_shift = (uint8_t)(idx0 & ((uint8_t)31));
       z_mm = rover_tof_zones_U_z_mm[idx0];
       same_as_prev = ((z_mm == rover_tof_zones_DW->prev_z[idx0]) && same_as_prev);
       rover_tof_zones_DW->prev_z[idx0] = z_mm;
-      if (-idx_shift >= 0) {
+      if ((-((int32_t)idx_shift)) >= ((int32_t)((int8_t)0))) {
         tmp = rover_tof_zones_U_valid_mask_lo;
         tmp_0 = rover_tof_zones_U_valid_mask_hi;
       } else {
-        tmp = rover_tof_zones_U_valid_mask_lo >> idx_shift;
-        tmp_0 = rover_tof_zones_U_valid_mask_hi >> idx_shift;
+        tmp = (rover_tof_zones_U_valid_mask_lo >> ((uint32_t)idx_shift));
+        tmp_0 = (rover_tof_zones_U_valid_mask_hi >> ((uint32_t)idx_shift));
       }
 
-      if (idx0 < 32) {
-        tmp &= 1U;
+      if (idx0 < ((uint8_t)32)) {
+        tmp &= (uint32_t)1U;
       } else {
-        tmp = tmp_0 & 1U;
+        tmp = tmp_0 & ((uint32_t)1U);
       }
 
-      if (tmp != 0U) {
-        frame_ok = (z_mm != 65535);
+      if (tmp != ((uint32_t)0U)) {
+        frame_ok = (z_mm != ((uint16_t)65535));
       } else {
         frame_ok = false;
       }
 
       d_clamped = 4000U;
       if (frame_ok) {
-        tmp = total_valid + 1U;
-        if (total_valid + 1U > 255U) {
+        tmp = ((uint32_t)total_valid) + 1U;
+        if ((((uint32_t)total_valid) + 1U) > ((uint32_t)255U)) {
           tmp = 255U;
         }
 
         total_valid = (uint8_t)tmp;
-        if (z_mm < 4000) {
+        if (z_mm < ((uint16_t)4000)) {
           d_clamped = z_mm;
         }
       }
 
-      if (row <= 5) {
+      if (r <= ((uint32_t)5U)) {
         if (frame_ok) {
-          if (col <= 1) {
-            tmp = left_cnt + 1U;
-            if (left_cnt + 1U > 255U) {
+          if (c <= ((uint32_t)1U)) {
+            tmp = ((uint32_t)left_cnt) + 1U;
+            if ((((uint32_t)left_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
             left_cnt = (uint8_t)tmp;
-            if (d_clamped < *rover_tof_zones_Y_tof_left_mm) {
+            if (d_clamped < (*rover_tof_zones_Y_tof_left_mm)) {
               left_min2 = *rover_tof_zones_Y_tof_left_mm;
               *rover_tof_zones_Y_tof_left_mm = d_clamped;
             } else if (d_clamped < left_min2) {
               left_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
-          } else if (col <= 5) {
-            tmp = front_cnt + 1U;
-            if (front_cnt + 1U > 255U) {
+          } else if (c <= ((uint32_t)5U)) {
+            tmp = ((uint32_t)front_cnt) + 1U;
+            if ((((uint32_t)front_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
             front_cnt = (uint8_t)tmp;
-            if (d_clamped < *rover_tof_zones_Y_tof_front_mm) {
+            if (d_clamped < (*rover_tof_zones_Y_tof_front_mm)) {
               front_min2 = *rover_tof_zones_Y_tof_front_mm;
               *rover_tof_zones_Y_tof_front_mm = d_clamped;
             } else if (d_clamped < front_min2) {
               front_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
           } else {
-            tmp = right_cnt + 1U;
-            if (right_cnt + 1U > 255U) {
+            tmp = ((uint32_t)right_cnt) + 1U;
+            if ((((uint32_t)right_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
             right_cnt = (uint8_t)tmp;
-            if (d_clamped < *rover_tof_zones_Y_tof_right_mm) {
+            if (d_clamped < (*rover_tof_zones_Y_tof_right_mm)) {
               right_min2 = *rover_tof_zones_Y_tof_right_mm;
               *rover_tof_zones_Y_tof_right_mm = d_clamped;
             } else if (d_clamped < right_min2) {
               right_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
           }
         }
       } else {
-        if (frame_ok && (d_clamped <= 150)) {
-          if (col <= 1) {
-            tmp = low_left_cnt + 1U;
-            if (low_left_cnt + 1U > 255U) {
+        if (frame_ok && (d_clamped <= ((uint16_t)((uint8_t)150)))) {
+          if (c <= ((uint32_t)1U)) {
+            tmp = ((uint32_t)low_left_cnt) + 1U;
+            if ((((uint32_t)low_left_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
@@ -195,10 +201,12 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
               low_left_min1 = d_clamped;
             } else if (d_clamped < low_left_min2) {
               low_left_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
-          } else if (col <= 5) {
-            tmp = low_front_cnt + 1U;
-            if (low_front_cnt + 1U > 255U) {
+          } else if (c <= ((uint32_t)5U)) {
+            tmp = ((uint32_t)low_front_cnt) + 1U;
+            if ((((uint32_t)low_front_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
@@ -208,10 +216,12 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
               low_front_min1 = d_clamped;
             } else if (d_clamped < low_front_min2) {
               low_front_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
           } else {
-            tmp = low_right_cnt + 1U;
-            if (low_right_cnt + 1U > 255U) {
+            tmp = ((uint32_t)low_right_cnt) + 1U;
+            if ((((uint32_t)low_right_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
@@ -221,14 +231,16 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
               low_right_min1 = d_clamped;
             } else if (d_clamped < low_right_min2) {
               low_right_min2 = d_clamped;
+            } else {
+              /* no actions */
             }
           }
         }
 
-        if ((col >= 2) && (col <= 5)) {
-          if ((!frame_ok) || (d_clamped > 250)) {
-            tmp = cliff_votes + 1U;
-            if (cliff_votes + 1U > 255U) {
+        if ((c >= ((uint32_t)2U)) && (c <= ((uint32_t)5U))) {
+          if ((!frame_ok) || (d_clamped > ((uint16_t)((uint8_t)250)))) {
+            tmp = ((uint32_t)cliff_votes) + 1U;
+            if ((((uint32_t)cliff_votes) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
@@ -236,17 +248,19 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
           }
 
           if (frame_ok) {
-            tmp = cliff_val_cnt + 1U;
-            if (cliff_val_cnt + 1U > 255U) {
+            tmp = ((uint32_t)cliff_val_cnt) + 1U;
+            if ((((uint32_t)cliff_val_cnt) + 1U) > ((uint32_t)255U)) {
               tmp = 255U;
             }
 
             cliff_val_cnt = (uint8_t)tmp;
-            if (d_clamped > *rover_tof_zones_Y_tof_cliff_max_mm) {
+            if (d_clamped > (*rover_tof_zones_Y_tof_cliff_max_mm)) {
               cliff_max2 = *rover_tof_zones_Y_tof_cliff_max_mm;
               *rover_tof_zones_Y_tof_cliff_max_mm = d_clamped;
             } else if (d_clamped > cliff_max2) {
               cliff_max2 = d_clamped;
+            } else {
+              /* no actions */
             }
           }
         }
@@ -257,84 +271,95 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
   rover_tof_zones_DW->prev_mlo = rover_tof_zones_U_valid_mask_lo;
   rover_tof_zones_DW->prev_mhi = rover_tof_zones_U_valid_mask_hi;
   rover_tof_zones_DW->has_prev = 1U;
-  if (front_cnt >= 2) {
+  if (front_cnt >= ((uint8_t)2)) {
     *rover_tof_zones_Y_tof_front_mm = front_min2;
-  } else if (front_cnt != 1) {
+  } else if (front_cnt != ((uint8_t)1)) {
     *rover_tof_zones_Y_tof_front_mm = 4000U;
+  } else {
+    /* no actions */
   }
 
-  if ((low_front_cnt >= 2) && (low_front_min2 < *rover_tof_zones_Y_tof_front_mm))
-  {
+  if ((low_front_cnt >= ((uint8_t)2)) && (low_front_min2 <
+       (*rover_tof_zones_Y_tof_front_mm))) {
     *rover_tof_zones_Y_tof_front_mm = low_front_min2;
   }
 
-  if (left_cnt >= 2) {
+  if (left_cnt >= ((uint8_t)2)) {
     *rover_tof_zones_Y_tof_left_mm = left_min2;
-  } else if (left_cnt != 1) {
+  } else if (left_cnt != ((uint8_t)1)) {
     *rover_tof_zones_Y_tof_left_mm = 4000U;
+  } else {
+    /* no actions */
   }
 
-  if ((low_left_cnt >= 2) && (low_left_min2 < *rover_tof_zones_Y_tof_left_mm)) {
+  if ((low_left_cnt >= ((uint8_t)2)) && (low_left_min2 <
+       (*rover_tof_zones_Y_tof_left_mm))) {
     *rover_tof_zones_Y_tof_left_mm = low_left_min2;
   }
 
-  if (right_cnt >= 2) {
+  if (right_cnt >= ((uint8_t)2)) {
     *rover_tof_zones_Y_tof_right_mm = right_min2;
-  } else if (right_cnt != 1) {
+  } else if (right_cnt != ((uint8_t)1)) {
     *rover_tof_zones_Y_tof_right_mm = 4000U;
+  } else {
+    /* no actions */
   }
 
-  if ((low_right_cnt >= 2) && (low_right_min2 < *rover_tof_zones_Y_tof_right_mm))
-  {
+  if ((low_right_cnt >= ((uint8_t)2)) && (low_right_min2 <
+       (*rover_tof_zones_Y_tof_right_mm))) {
     *rover_tof_zones_Y_tof_right_mm = low_right_min2;
   }
 
-  if (cliff_val_cnt >= 2) {
+  if (cliff_val_cnt >= ((uint8_t)2)) {
     *rover_tof_zones_Y_tof_cliff_max_mm = cliff_max2;
-  } else if (cliff_val_cnt != 1) {
+  } else if (cliff_val_cnt != ((uint8_t)1)) {
     *rover_tof_zones_Y_tof_cliff_max_mm = 4000U;
+  } else {
+    /* no actions */
   }
 
-  frame_ok = (total_valid >= 4);
+  frame_ok = (total_valid >= ((uint8_t)4));
   if (!frame_ok) {
-    if (rover_tof_zones_DW->consec_invalid < 3) {
-      rover_tof_zones_DW->consec_invalid++;
+    if (rover_tof_zones_DW->consec_invalid < ((uint8_t)3)) {
+      rover_tof_zones_DW->consec_invalid = (uint8_t)((int32_t)(((int32_t)
+        rover_tof_zones_DW->consec_invalid) + 1));
     }
 
     rover_tof_zones_DW->stuck_cnt = 0U;
   } else {
     rover_tof_zones_DW->consec_invalid = 0U;
     if (same_as_prev) {
-      if (rover_tof_zones_DW->stuck_cnt < 15) {
-        rover_tof_zones_DW->stuck_cnt++;
+      if (rover_tof_zones_DW->stuck_cnt < ((uint8_t)15)) {
+        rover_tof_zones_DW->stuck_cnt = (uint8_t)((int32_t)(((int32_t)
+          rover_tof_zones_DW->stuck_cnt) + 1));
       }
     } else {
       rover_tof_zones_DW->stuck_cnt = 0U;
     }
   }
 
-  same_as_prev = (cliff_votes >= 4);
-  stop_front = ((rover_tof_zones_DW->consec_invalid < 3) &&
-                (rover_tof_zones_DW->stuck_cnt < 15));
+  same_as_prev = (cliff_votes >= ((uint8_t)4));
+  stop_front = ((rover_tof_zones_DW->consec_invalid < ((uint8_t)3)) &&
+                (rover_tof_zones_DW->stuck_cnt < ((uint8_t)15)));
   if (frame_ok && stop_front) {
-    stop_front = (*rover_tof_zones_Y_tof_front_mm <= 150);
-    obs_left = (*rover_tof_zones_Y_tof_left_mm <= 150);
-    frame_ok = (*rover_tof_zones_Y_tof_right_mm <= 150);
+    stop_front = ((*rover_tof_zones_Y_tof_front_mm) <= ((uint16_t)((uint8_t)150)));
+    obs_left = ((*rover_tof_zones_Y_tof_left_mm) <= ((uint16_t)((uint8_t)150)));
+    frame_ok = ((*rover_tof_zones_Y_tof_right_mm) <= ((uint16_t)((uint8_t)150)));
     *rover_tof_zones_Y_tof_flags = 1U;
     if (obs_left) {
       *rover_tof_zones_Y_tof_flags = 3U;
     }
 
     if (frame_ok) {
-      *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 4);
+      *rover_tof_zones_Y_tof_flags |= (uint8_t)4;
     }
 
     if (same_as_prev) {
-      *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 8);
+      *rover_tof_zones_Y_tof_flags |= (uint8_t)8;
     }
 
     if (stop_front) {
-      *rover_tof_zones_Y_tof_flags = (uint8_t)(*rover_tof_zones_Y_tof_flags | 16);
+      *rover_tof_zones_Y_tof_flags |= (uint8_t)16;
     }
 
     if (same_as_prev) {
@@ -342,12 +367,12 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
       *rover_tof_zones_Y_tof_brake_mode = 2U;
     } else if (stop_front) {
       *rover_tof_zones_Y_tof_brake_mode = 2U;
-      same_as_prev = ((!obs_left) && (left_cnt > 0));
-      stop_front = (frame_ok || (right_cnt <= 0));
+      same_as_prev = ((!obs_left) && (left_cnt > ((uint8_t)0)));
+      stop_front = (frame_ok || (right_cnt <= ((uint8_t)0)));
       if ((!same_as_prev) && stop_front) {
         *rover_tof_zones_Y_tof_action = 3U;
-      } else if (same_as_prev && (stop_front || (*rover_tof_zones_Y_tof_left_mm >
-        *rover_tof_zones_Y_tof_right_mm))) {
+      } else if (same_as_prev && (stop_front || ((*rover_tof_zones_Y_tof_left_mm)
+        > (*rover_tof_zones_Y_tof_right_mm)))) {
         *rover_tof_zones_Y_tof_action = 1U;
       } else {
         *rover_tof_zones_Y_tof_action = 2U;
@@ -366,7 +391,7 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
     rover_tof_zones_DW->last_brk = *rover_tof_zones_Y_tof_brake_mode;
     rover_tof_zones_DW->has_valid_out = 1U;
   } else if (stop_front) {
-    if (rover_tof_zones_DW->has_valid_out != 0) {
+    if (rover_tof_zones_DW->has_valid_out != ((uint8_t)0)) {
       *rover_tof_zones_Y_tof_front_mm = rover_tof_zones_DW->last_front;
       *rover_tof_zones_Y_tof_left_mm = rover_tof_zones_DW->last_left;
       *rover_tof_zones_Y_tof_right_mm = rover_tof_zones_DW->last_right;
@@ -381,7 +406,7 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
 
         /* Outport: '<Root>/tof_flags' */
         *rover_tof_zones_Y_tof_flags = (uint8_t)(rover_tof_zones_DW->last_flags |
-          8);
+          ((uint8_t)8));
         *rover_tof_zones_Y_tof_action = 3U;
         *rover_tof_zones_Y_tof_brake_mode = 2U;
       }
@@ -396,7 +421,8 @@ void rover_tof_zones_step(RT_MODEL_rover_tof_zones_T *const rover_tof_zones_M,
       *rover_tof_zones_Y_tof_action = 0U;
       *rover_tof_zones_Y_tof_brake_mode = 0U;
     }
-  } else if ((rover_tof_zones_DW->consec_invalid >= 3) && same_as_prev) {
+  } else if ((rover_tof_zones_DW->consec_invalid >= ((uint8_t)3)) &&
+             same_as_prev) {
     /* Outport: '<Root>/tof_flags' */
     *rover_tof_zones_Y_tof_flags = 40U;
     *rover_tof_zones_Y_tof_action = 3U;
@@ -430,7 +456,8 @@ void rover_tof_zones_initialize(RT_MODEL_rover_tof_zones_T *const
                 sizeof(DW_rover_tof_zones_T));
 
   /* external inputs */
-  (void)memset(&rover_tof_zones_U_z_mm[0], 0, sizeof(uint16_t) << 6U);
+  (void)memset(&rover_tof_zones_U_z_mm[0], 0, (sizeof(uint16_t)) << ((uint32_t)
+    6U));
   *rover_tof_zones_U_valid_mask_lo = 0U;
   *rover_tof_zones_U_valid_mask_hi = 0U;
 
@@ -447,7 +474,8 @@ void rover_tof_zones_initialize(RT_MODEL_rover_tof_zones_T *const
   rover_tof_zones_DW->consec_invalid = 0U;
   rover_tof_zones_DW->stuck_cnt = 0U;
   rover_tof_zones_DW->has_prev = 0U;
-  memset(&rover_tof_zones_DW->prev_z[0], 0, sizeof(uint16_t) << 6U);
+  (void)memset(&rover_tof_zones_DW->prev_z[0], 0, (sizeof(uint16_t)) <<
+               ((uint32_t)6U));
   rover_tof_zones_DW->prev_mlo = 0U;
   rover_tof_zones_DW->prev_mhi = 0U;
   rover_tof_zones_DW->has_valid_out = 0U;
