@@ -171,7 +171,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 | Clock, pin, periferiche, driver HAL, FreeRTOS (task, code, semafori) | STM32CubeMX | sì |
 | Driver dei sensori ST (ToF, bussola, IMU), MotionFX, FatFS | pacchetti software ST (X-CUBE-TOF1, X-CUBE-MEMS1, driver MEMS ST) | già pronti |
 | Tutti i messaggi CAN e UART | un file di descrizione dei messaggi (`rover.dbc`) | codifica e decodifica in C generate con `cantools` |
-| H7: supervisione, Heading PID, ToF a zone, assetto | Simulink + Stateflow **a grafico**, numeri `single` | Embedded Coder |
+| H7: supervisione, Heading PID, ToF a zone, soglie di assetto (la stima è di MotionFX) | Simulink + Stateflow **a grafico**, numeri `single` | Embedded Coder |
 | G4: supervisione, controllo della direzione su encoder | Simulink + Stateflow **a grafico flat** (un solo livello, contatori espliciti), numeri interi `int16`/`int32` | Embedded Coder |
 | G0: PID delle ruote, rampe, uniciclo, odometria, guasti, sicurezza locale | Simulink + Stateflow | Embedded Coder |
 | Arbitro ESP32 e lettura del joypad | Stateflow | Embedded Coder |
@@ -194,7 +194,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 - Nessuna segnalazione sulle regole *mandatory* e *required*. Si ammettono solo deroghe a regole *advisory*, scritte con regola, file e motivo (README del modulo o Makefile).
 - Il codice generato non si corregge a mano: si cambiano il modello e le impostazioni (`CastingMode = Standards`, `ParenthesesLevel = Maximum`; indici e calcoli senza segno).
 - Si controlla con `cppcheck --addon=misra --enable=style --std=c99` (copre una parte delle regole) prima di aprire o approvare una PR, anche sui file generati.
-- Sono escluse le librerie di terze parti non modificate (HAL e driver ST, FreeRTOS, Bluepad32); nei file di CubeMX vale per le parti scritte da noi.
+- Sono escluse le librerie di terze parti non modificate (HAL e driver ST, MotionFX, FreeRTOS, Bluepad32); nei file di CubeMX vale per le parti scritte da noi.
 
 **Impostazioni dei modelli Simulink:**
 - niente `double` in nessun modello, tutto in `single`;
