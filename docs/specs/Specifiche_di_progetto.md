@@ -426,15 +426,15 @@ Il modello di H7 rappresenta **solo lo stato interno della H7**: usa solo inform
 
 | Area | Blocco | Ingressi → Uscite |
 |---|---|---|
-| CLASSIFICATORE GUASTI | sottosistema con i chart G4, ESP32, Autotest, Batteria, Temperatura e la funzione Regole che combina le cause | guasti dei sensori, `g4_msg_valid`, `g4_sonar_ok`, `esp_msg_valid`, `batt_pct`, `temp_c`, `selftest_done` → `grave_fault`, `minor_fault`, `init_done`, `g4_lost`, `n_sensor_faults` |
-| SUPERVISORE | chart del supervisore + blocco del livello di velocità | `grave_fault`, `minor_fault`, `init_done` → `h7_mode`, `speed_level` |
+| CLASSIFICATORE GUASTI | sottosistema con i chart G4, ESP32, Autotest, Batteria, Temperatura e la funzione Regole che combina le cause | guasti dei sensori, `g4_msg_valid`, `g4_sonar_ok`, `esp_msg_valid`, `batt_pct`, `temp_c`, `selftest_done` → `grave_fault`, `minor_fault`, `init_done`, `g4_lost`, `n_sensor_faults`, `limite_l2` |
+| SUPERVISORE | chart del supervisore + blocco del livello di velocità | `grave_fault`, `minor_fault`, `init_done`, `limite_l2` → `h7_mode`, `speed_level` |
 | GUIDA | chart MANUAL ↔ AUTONOMOUS | `double_click`, `joypad_ok`, `h7_mode` → `drive_mode` |
 | SICUREZZA (da fare) | chart Ostacoli | distanze di sonar e ToF, inclinazione, comando della levetta, `drive_mode`, `h7_mode` → tipo di reazione |
 
 **Regola di fondo: OPERATIONAL = tutto funziona.** Qualunque causa di degrado (sensore guasto, batteria bassa, temperatura alta, G4 persa, …) porta in DEGRADED, e la velocità ridotta dipende **solo dal modo**, non dalla causa:
 - INIT e FAULT_STOP → fermo (`speed_level` = 3);
 - OPERATIONAL → livello 0 (0,25 m/s);
-- DEGRADED → livello 1 (0,12 m/s), o 2 (0,10 m/s) nei casi della sez. 4.6 (da definire con lo stato DEGRADED).
+- DEGRADED → livello 1 (0,12 m/s), o 2 (0,10 m/s) nei casi della sez. 4.6 (il classificatore li segnala con `limite_l2`).
 
 **Cause di DEGRADED nel classificatore**
 - guasti non gravi dei sensori (tabella 4.6);
