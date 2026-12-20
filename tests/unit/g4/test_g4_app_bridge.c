@@ -170,6 +170,8 @@ static void test_defensive_nulls(void)
     EXPECT_EQ_INT(g4_app_bridge_on_can_rx(NULL, &f, 0U), G4_CAN_RX_ERR_NULL, "on_can_rx NULL ctx");
     EXPECT_EQ_INT(g4_app_bridge_on_can_rx(&b, NULL, 0U), G4_CAN_RX_ERR_NULL, "on_can_rx NULL frame");
     EXPECT_EQ_INT(g4_app_bridge_on_uart_byte(NULL, 0xAAU, 0U), G4_UART_RX_PENDING, "on_uart_byte NULL");
+    EXPECT_TRUE(!g4_app_bridge_on_uart_frame(NULL, &f, 0U), "on_uart_frame NULL ctx");
+    EXPECT_TRUE(!g4_app_bridge_on_uart_frame(&b, NULL, 0U), "on_uart_frame NULL frame");
     EXPECT_TRUE(!g4_app_bridge_build_supervisor_in(NULL, 0U, &u), "build_in NULL ctx");
     EXPECT_TRUE(!g4_app_bridge_build_supervisor_in(&b, 0U, NULL), "build_in NULL out");
     EXPECT_TRUE(!g4_app_bridge_apply_supervisor_out(NULL, &y), "apply_out NULL ctx");
@@ -311,6 +313,14 @@ static void test_uart_backup_fallback(void)
     EXPECT_EQ_INT(u.h7_cmd_v_mms, 150, "h7_cmd_v letto da UART backup");
     EXPECT_EQ_INT(u.h7_cmd_w_mrads, -300, "h7_cmd_w letto da UART backup");
     EXPECT_TRUE(b.uart_link.stats.fallback_used_count >= 3U, "fallback_used_count incrementato");
+
+    /* Verifica anche ingresso diretto g4_app_bridge_on_uart_frame (usato da g4_uart_backup_poll_rx) */
+    make_tof_dist(&f, 420U, &s_tof);
+    EXPECT_TRUE(g4_app_bridge_on_uart_frame(&b, &f, 260U), "on_uart_frame 0x30 accettato");
+    f.id = ROVER_ESP32_JOYSTICK_FRAME_ID;
+    EXPECT_TRUE(!g4_app_bridge_on_uart_frame(&b, &f, 260U), "on_uart_frame rifiuta 0x3A non ammesso su UART");
+    EXPECT_TRUE(g4_app_bridge_build_supervisor_in(&b, 270U, &u), "build_in dopo on_uart_frame");
+    EXPECT_EQ_INT((int)u.tof_min_mm, 420, "tof_min_mm aggiornato da on_uart_frame");
 }
 
 static void test_h7_isolation_no_double_fault_and_isolate_tx(void)

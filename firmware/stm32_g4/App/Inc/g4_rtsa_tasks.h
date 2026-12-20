@@ -26,6 +26,16 @@ extern "C" {
 
 #include "g4_mode.h"
 #include "g4_timing.h"
+#include "tim.h"
+
+/**
+ * @brief Selettore modalita firmware G4:
+ *   - 0U (default): esecuzione reale con g4_app_bridge, FDCAN1, USART3 backup, 3x SR04, ADC1+DMA e g4_supervisor;
+ *   - 1U: modalita stub RTSA T10 (carichi CPU calibrati e 5 scenari CSV su LPUART1).
+ */
+#ifndef G4_RTSA_STUB_MODE
+#define G4_RTSA_STUB_MODE           (0U)
+#endif
 
 /** @brief Priorita FreeRTOS task_stop (massima assoluta, sporadico). */
 #define G4_PRIO_STOP                (40U)
@@ -44,8 +54,10 @@ extern "C" {
 /** @brief Priorita FreeRTOS task_rtsa_runner (validazione scenari e stampa UART, minima). */
 #define G4_PRIO_SCENARIO            (5U)
 
-/** @brief Dimensione stack statico per ciascuno dei 7 task RT [word da 32 bit]. */
+/** @brief Dimensione stack statico per task RT base [word da 32 bit]. */
 #define G4_STACK_RT_WORDS           (256U)
+/** @brief Dimensione stack statico per task supervision/degraded [word da 32 bit]. */
+#define G4_STACK_SUP_WORDS          (384U)
 /** @brief Dimensione stack statico per task_rtsa_runner [word da 32 bit]. */
 #define G4_STACK_SCENARIO_WORDS     (384U)
 
@@ -69,6 +81,12 @@ void g4_rtsa_trigger_stop(g4_stop_reason_t reason);
  * @param gpio_pin Maschera del pin GPIO che ha generato l'interrupt EXTI.
  */
 void g4_rtsa_on_button_isr(uint16_t gpio_pin);
+
+/**
+ * @brief Hook ISR da chiamare dentro HAL_TIM_IC_CaptureCallback() per i 3 sonar su TIM1.
+ * @param htim Puntatore all'handle timer sorgente dell'interrupt Input Capture.
+ */
+void g4_rtsa_on_tim_ic_isr(TIM_HandleTypeDef *htim);
 
 /**
  * @brief Legge in modo atomico lo snapshot dello stato operativo corrente.

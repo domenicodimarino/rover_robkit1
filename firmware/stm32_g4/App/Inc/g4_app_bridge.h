@@ -169,6 +169,17 @@ g4_uart_rx_status_t g4_app_bridge_on_uart_byte(g4_app_bridge_t *ctx,
                                                uint32_t now_ms);
 
 /**
+ * @brief Ingerisce un frame H7 gia validato dal driver UART di riserva (g4_uart_backup_poll_rx).
+ * @param ctx    Puntatore al contesto del ponte applicativo.
+ * @param frame  Frame CAN da 8 byte estratto e validato su USART3.
+ * @param now_ms Timestamp corrente [ms].
+ * @return true se il frame e stato accettato nella cache UART di backup, false altrimenti.
+ */
+bool g4_app_bridge_on_uart_frame(g4_app_bridge_t *ctx,
+                                 const rover_can_frame_t *frame,
+                                 uint32_t now_ms);
+
+/**
  * @brief Registra l'esito fisico di uno slot sonar nello scheduler F-L-F-R.
  * @param ctx         Puntatore al contesto del ponte applicativo.
  * @param id          Sonar misurato (FRONT, LEFT o RIGHT).
