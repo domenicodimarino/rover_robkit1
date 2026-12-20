@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'H7_Rover_Controller'.
  *
- * Model version                  : 1.32
+ * Model version                  : 1.33
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Sun Dec 20 13:16:45 2026
+ * C/C++ source code generated on : Sun Dec 20 14:04:15 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -83,11 +83,12 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   bool rtb_temp_high;
 
   /* Chart: '<S1>/G4' */
-  if (H7_Rover_Controller_DW->temporalCounter_i1_d < 127) {
-    H7_Rover_Controller_DW->temporalCounter_i1_d++;
+  if (H7_Rover_Controller_DW->temporalCounter_i1_d < ((uint8_t)127)) {
+    H7_Rover_Controller_DW->temporalCounter_i1_d = (uint8_t)((int32_t)(((int32_t)
+      H7_Rover_Controller_DW->temporalCounter_i1_d) + 1));
   }
 
-  if (H7_Rover_Controller_DW->is_active_c6_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c6_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c6_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->temporalCounter_i1_d = 0U;
     H7_Rover_Controller_DW->is_c6_H7_Rover_Controller =
@@ -104,11 +105,14 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->is_c6_H7_Rover_Controller =
           H7_Rover_Controller_IN_G4_OK;
         rtb_g4_ready = true;
-      } else if (H7_Rover_Controller_DW->temporalCounter_i1_d >= 100) {
+      } else if (H7_Rover_Controller_DW->temporalCounter_i1_d >= ((uint8_t)100))
+      {
         H7_Rover_Controller_DW->is_c6_H7_Rover_Controller =
           H7_Rover_Controller_IN_G4_PERSA;
         H7_Rover_Controller_Y->g4_lost = true;
         rtb_g4_ready = true;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -119,7 +123,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->durationCounter_1_ed = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_ed >= 5U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_ed >= ((uint32_t)5U)) {
         H7_Rover_Controller_DW->is_c6_H7_Rover_Controller =
           H7_Rover_Controller_IN_G4_PERSA;
         H7_Rover_Controller_Y->g4_lost = true;
@@ -143,11 +147,12 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   /* End of Chart: '<S1>/G4' */
 
   /* Chart: '<S1>/ESP32' */
-  if (H7_Rover_Controller_DW->temporalCounter_i1_j < 127) {
-    H7_Rover_Controller_DW->temporalCounter_i1_j++;
+  if (H7_Rover_Controller_DW->temporalCounter_i1_j < ((uint8_t)127)) {
+    H7_Rover_Controller_DW->temporalCounter_i1_j = (uint8_t)((int32_t)(((int32_t)
+      H7_Rover_Controller_DW->temporalCounter_i1_j) + 1));
   }
 
-  if (H7_Rover_Controller_DW->is_active_c7_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c7_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c7_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->temporalCounter_i1_j = 0U;
     H7_Rover_Controller_DW->is_c7_H7_Rover_Controller =
@@ -164,11 +169,14 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->is_c7_H7_Rover_Controller =
           H7_Rover_Controller_IN_ESP32_OK;
         rtb_esp_ready = true;
-      } else if (H7_Rover_Controller_DW->temporalCounter_i1_j >= 100) {
+      } else if (H7_Rover_Controller_DW->temporalCounter_i1_j >= ((uint8_t)100))
+      {
         H7_Rover_Controller_DW->is_c7_H7_Rover_Controller =
           H7_Rover_Control_IN_ESP32_PERSA;
         rtb_esp_lost = true;
         rtb_esp_ready = true;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -179,7 +187,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->durationCounter_1_d = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_d >= 5U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_d >= ((uint32_t)5U)) {
         H7_Rover_Controller_DW->is_c7_H7_Rover_Controller =
           H7_Rover_Control_IN_ESP32_PERSA;
         rtb_esp_lost = true;
@@ -203,7 +211,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   /* End of Chart: '<S1>/ESP32' */
 
   /* Chart: '<S1>/Batteria' */
-  if (H7_Rover_Controller_DW->is_active_c2_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c2_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c2_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->durationCounter_1_f = 0U;
     H7_Rover_Controller_DW->is_c2_H7_Rover_Controller =
@@ -212,32 +220,32 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
     H7_Rover_Controller_DW->is_BATT_NON_CRITICA = H7_Rover_Controller_IN_BATT_OK;
     rtb_batt_low = false;
     rtb_batt_critical = false;
-  } else if (H7_Rover_Controller_DW->is_c2_H7_Rover_Controller ==
-             H7_Rover_Contro_IN_BATT_CRITICA) {
+  } else if (H7_Rover_Controller_DW->is_c2_H7_Rover_Controller == ((uint8_t)
+              H7_Rover_Contro_IN_BATT_CRITICA)) {
     rtb_batt_low = true;
     rtb_batt_critical = true;
   } else {
     /* case IN_BATT_NON_CRITICA: */
-    if (H7_Rover_Controller_U->batt_pct > 10) {
+    if (H7_Rover_Controller_U->batt_pct > ((uint8_t)10)) {
       H7_Rover_Controller_DW->durationCounter_1_f = 0U;
     }
 
-    if (H7_Rover_Controller_DW->durationCounter_1_f >= 100U) {
+    if (H7_Rover_Controller_DW->durationCounter_1_f >= ((uint32_t)100U)) {
       H7_Rover_Controller_DW->is_BATT_NON_CRITICA =
         H7_Rover_Con_IN_NO_ACTIVE_CHILD;
       H7_Rover_Controller_DW->is_c2_H7_Rover_Controller =
         H7_Rover_Contro_IN_BATT_CRITICA;
       rtb_batt_low = true;
       rtb_batt_critical = true;
-    } else if (H7_Rover_Controller_DW->is_BATT_NON_CRITICA ==
-               H7_Rover_Controll_IN_BATT_BASSA) {
+    } else if (H7_Rover_Controller_DW->is_BATT_NON_CRITICA == ((uint8_t)
+                H7_Rover_Controll_IN_BATT_BASSA)) {
       rtb_batt_low = true;
       rtb_batt_critical = false;
-      if (H7_Rover_Controller_U->batt_pct < 30) {
+      if (H7_Rover_Controller_U->batt_pct < ((uint8_t)30)) {
         H7_Rover_Controller_DW->durationCounter_1_b2 = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_b2 >= 100U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_b2 >= ((uint32_t)100U)) {
         H7_Rover_Controller_DW->durationCounter_1_b = 0U;
         H7_Rover_Controller_DW->is_BATT_NON_CRITICA =
           H7_Rover_Controller_IN_BATT_OK;
@@ -247,11 +255,11 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
       /* case IN_BATT_OK: */
       rtb_batt_low = false;
       rtb_batt_critical = false;
-      if (H7_Rover_Controller_U->batt_pct > 25) {
+      if (H7_Rover_Controller_U->batt_pct > ((uint8_t)25)) {
         H7_Rover_Controller_DW->durationCounter_1_b = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_b >= 100U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_b >= ((uint32_t)100U)) {
         H7_Rover_Controller_DW->durationCounter_1_b2 = 0U;
         H7_Rover_Controller_DW->is_BATT_NON_CRITICA =
           H7_Rover_Controll_IN_BATT_BASSA;
@@ -260,19 +268,19 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
     }
   }
 
-  if (H7_Rover_Controller_U->batt_pct <= 25) {
+  if (H7_Rover_Controller_U->batt_pct <= ((uint8_t)25)) {
     H7_Rover_Controller_DW->durationCounter_1_b++;
   } else {
     H7_Rover_Controller_DW->durationCounter_1_b = 0U;
   }
 
-  if (H7_Rover_Controller_U->batt_pct >= 30) {
+  if (H7_Rover_Controller_U->batt_pct >= ((uint8_t)30)) {
     H7_Rover_Controller_DW->durationCounter_1_b2++;
   } else {
     H7_Rover_Controller_DW->durationCounter_1_b2 = 0U;
   }
 
-  if (H7_Rover_Controller_U->batt_pct <= 10) {
+  if (H7_Rover_Controller_U->batt_pct <= ((uint8_t)10)) {
     H7_Rover_Controller_DW->durationCounter_1_f++;
   } else {
     H7_Rover_Controller_DW->durationCounter_1_f = 0U;
@@ -281,7 +289,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   /* End of Chart: '<S1>/Batteria' */
 
   /* Chart: '<S1>/Temperatura' */
-  if (H7_Rover_Controller_DW->is_active_c4_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c4_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c4_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->durationCounter_1_e = 0U;
     H7_Rover_Controller_DW->is_c4_H7_Rover_Controller =
@@ -290,8 +298,8 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
     H7_Rover_Controller_DW->is_TEMP_NON_CRITICA = H7_Rover_Controller_IN_TEMP_OK;
     rtb_temp_high = false;
     rtb_temp_critical = false;
-  } else if (H7_Rover_Controller_DW->is_c4_H7_Rover_Controller ==
-             H7_Rover_Contro_IN_TEMP_CRITICA) {
+  } else if (H7_Rover_Controller_DW->is_c4_H7_Rover_Controller == ((uint8_t)
+              H7_Rover_Contro_IN_TEMP_CRITICA)) {
     rtb_temp_high = true;
     rtb_temp_critical = true;
   } else {
@@ -300,22 +308,22 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
       H7_Rover_Controller_DW->durationCounter_1_e = 0U;
     }
 
-    if (H7_Rover_Controller_DW->durationCounter_1_e >= 250U) {
+    if (H7_Rover_Controller_DW->durationCounter_1_e >= ((uint32_t)250U)) {
       H7_Rover_Controller_DW->is_TEMP_NON_CRITICA =
         H7_Rover_Con_IN_NO_ACTIVE_CHILD;
       H7_Rover_Controller_DW->is_c4_H7_Rover_Controller =
         H7_Rover_Contro_IN_TEMP_CRITICA;
       rtb_temp_high = true;
       rtb_temp_critical = true;
-    } else if (H7_Rover_Controller_DW->is_TEMP_NON_CRITICA ==
-               H7_Rover_Controlle_IN_TEMP_ALTA) {
+    } else if (H7_Rover_Controller_DW->is_TEMP_NON_CRITICA == ((uint8_t)
+                H7_Rover_Controlle_IN_TEMP_ALTA)) {
       rtb_temp_high = true;
       rtb_temp_critical = false;
       if (H7_Rover_Controller_U->temp_c > 40.0F) {
         H7_Rover_Controller_DW->durationCounter_1_g = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_g >= 150U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_g >= ((uint32_t)150U)) {
         H7_Rover_Controller_DW->durationCounter_1_j = 0U;
         H7_Rover_Controller_DW->is_TEMP_NON_CRITICA =
           H7_Rover_Controller_IN_TEMP_OK;
@@ -329,7 +337,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->durationCounter_1_j = 0U;
       }
 
-      if (H7_Rover_Controller_DW->durationCounter_1_j >= 150U) {
+      if (H7_Rover_Controller_DW->durationCounter_1_j >= ((uint32_t)150U)) {
         H7_Rover_Controller_DW->durationCounter_1_g = 0U;
         H7_Rover_Controller_DW->is_TEMP_NON_CRITICA =
           H7_Rover_Controlle_IN_TEMP_ALTA;
@@ -359,11 +367,12 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   /* End of Chart: '<S1>/Temperatura' */
 
   /* Chart: '<S1>/Autotest' */
-  if (H7_Rover_Controller_DW->temporalCounter_i1_a < 127) {
-    H7_Rover_Controller_DW->temporalCounter_i1_a++;
+  if (H7_Rover_Controller_DW->temporalCounter_i1_a < ((uint8_t)127)) {
+    H7_Rover_Controller_DW->temporalCounter_i1_a = (uint8_t)((int32_t)(((int32_t)
+      H7_Rover_Controller_DW->temporalCounter_i1_a) + 1));
   }
 
-  if (H7_Rover_Controller_DW->is_active_c9_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c9_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c9_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->temporalCounter_i1_a = 0U;
     H7_Rover_Controller_DW->is_c9_H7_Rover_Controller =
@@ -379,11 +388,14 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->is_c9_H7_Rover_Controller =
           H7_Rover_Control_IN_AUTOTEST_OK;
         rtb_selftest_ready = true;
-      } else if (H7_Rover_Controller_DW->temporalCounter_i1_a >= 100) {
+      } else if (H7_Rover_Controller_DW->temporalCounter_i1_a >= ((uint8_t)100))
+      {
         H7_Rover_Controller_DW->is_c9_H7_Rover_Controller =
           H7_Rover_Co_IN_AUTOTEST_FALLITO;
         rtb_selftest_failed = true;
         rtb_selftest_ready = true;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -408,28 +420,33 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   /* End of Chart: '<S1>/Autotest' */
 
   /* MATLAB Function: '<S1>/Regole' */
-  rtb_esp_ready = (rtb_selftest_ready && rtb_g4_ready && rtb_esp_ready);
-  H7_Rover_Controller_Y->n_sensor_faults = (uint8_t)
-    (((H7_Rover_Controller_U->tof_fault + H7_Rover_Controller_U->mag_fault) +
-      H7_Rover_Controller_U->imu_fault) + H7_Rover_Controller_U->enc_fault);
-  rtb_g4_ready = (rtb_g4_ready && (!H7_Rover_Controller_Y->g4_lost) &&
+  rtb_esp_ready = ((rtb_selftest_ready && rtb_g4_ready) && rtb_esp_ready);
+  H7_Rover_Controller_Y->n_sensor_faults = (uint8_t)((int32_t)
+    ((((H7_Rover_Controller_U->tof_fault ? ((int32_t)1) : ((int32_t)0)) +
+       (H7_Rover_Controller_U->mag_fault ? ((int32_t)1) : ((int32_t)0))) +
+      (H7_Rover_Controller_U->imu_fault ? ((int32_t)1) : ((int32_t)0))) +
+     (H7_Rover_Controller_U->enc_fault ? ((int32_t)1) : ((int32_t)0))));
+  rtb_g4_ready = ((rtb_g4_ready && (!H7_Rover_Controller_Y->g4_lost)) &&
                   (!H7_Rover_Controller_U->g4_sonar_ok));
   n_non_gravi = (uint8_t)(((((H7_Rover_Controller_Y->n_sensor_faults +
-    rtb_g4_ready) + rtb_batt_low) + rtb_temp_high) +
-    H7_Rover_Controller_Y->g4_lost) + rtb_selftest_failed);
-  rtb_esp_lost = (rtb_batt_critical || rtb_temp_critical || rtb_esp_lost ||
-                  H7_Rover_Controller_U->motor_fault ||
-                  H7_Rover_Controller_U->driver_fault ||
-                  (H7_Rover_Controller_U->tof_fault && (rtb_g4_ready ||
-    H7_Rover_Controller_Y->g4_lost)) || (n_non_gravi >= 3));
-  rtb_batt_low = (n_non_gravi > 0);
+    (rtb_g4_ready ? ((uint8_t)1) : ((uint8_t)0))) + (rtb_batt_low ? ((uint8_t)1)
+    : ((uint8_t)0))) + (rtb_temp_high ? ((uint8_t)1) : ((uint8_t)0))) +
+    (H7_Rover_Controller_Y->g4_lost ? ((uint8_t)1) : ((uint8_t)0))) +
+    (rtb_selftest_failed ? ((uint8_t)1) : ((uint8_t)0)));
+  rtb_esp_lost = ((((((rtb_batt_critical || rtb_temp_critical) || rtb_esp_lost) ||
+                     (H7_Rover_Controller_U->motor_fault)) ||
+                    (H7_Rover_Controller_U->driver_fault)) ||
+                   ((H7_Rover_Controller_U->tof_fault) && (rtb_g4_ready ||
+    (H7_Rover_Controller_Y->g4_lost)))) || (n_non_gravi >= ((uint8_t)3)));
+  rtb_batt_low = (n_non_gravi > ((uint8_t)0));
 
   /* Chart: '<Root>/H7Supervisor' */
-  if (H7_Rover_Controller_DW->temporalCounter_i1 < 127) {
-    H7_Rover_Controller_DW->temporalCounter_i1++;
+  if (H7_Rover_Controller_DW->temporalCounter_i1 < ((uint8_t)127)) {
+    H7_Rover_Controller_DW->temporalCounter_i1 = (uint8_t)((int32_t)(((int32_t)
+      H7_Rover_Controller_DW->temporalCounter_i1) + 1));
   }
 
-  if (H7_Rover_Controller_DW->is_active_c1_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c1_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c1_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->temporalCounter_i1 = 0U;
     H7_Rover_Controller_DW->is_c1_H7_Rover_Controller =
@@ -448,7 +465,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
           H7_Rover_Controller_DW->durationCounter_1 = 0U;
         }
 
-        if (H7_Rover_Controller_DW->durationCounter_1 >= 50U) {
+        if (H7_Rover_Controller_DW->durationCounter_1 >= ((uint32_t)50U)) {
           H7_Rover_Controller_DW->is_c1_H7_Rover_Controller =
             H7_Rover_Control_IN_OPERATIONAL;
           H7_Rover_Controller_Y->h7_mode = H7Mode_OPERATIONAL;
@@ -467,16 +484,18 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
           H7_Rover_Controll_IN_FAULT_STOP;
         H7_Rover_Controller_Y->h7_mode = H7Mode_FAULT_STOP;
       } else if ((rtb_esp_ready || (H7_Rover_Controller_DW->temporalCounter_i1 >=
-        100)) && rtb_batt_low) {
+        ((uint8_t)100))) && rtb_batt_low) {
         H7_Rover_Controller_DW->durationCounter_1 = 0U;
         H7_Rover_Controller_DW->is_c1_H7_Rover_Controller =
           H7_Rover_Controller_IN_DEGRADED;
         H7_Rover_Controller_Y->h7_mode = H7Mode_DEGRADED;
       } else if (rtb_esp_ready || (H7_Rover_Controller_DW->temporalCounter_i1 >=
-                  100)) {
+                  ((uint8_t)100))) {
         H7_Rover_Controller_DW->is_c1_H7_Rover_Controller =
           H7_Rover_Control_IN_OPERATIONAL;
         H7_Rover_Controller_Y->h7_mode = H7Mode_OPERATIONAL;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -492,6 +511,8 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         H7_Rover_Controller_DW->is_c1_H7_Rover_Controller =
           H7_Rover_Controller_IN_DEGRADED;
         H7_Rover_Controller_Y->h7_mode = H7Mode_DEGRADED;
+      } else {
+        /* no actions */
       }
       break;
     }
@@ -515,8 +536,8 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
     break;
 
    case H7Mode_DEGRADED:
-    if (H7_Rover_Controller_U->tof_fault || H7_Rover_Controller_U->enc_fault ||
-        (n_non_gravi >= 2)) {
+    if (((H7_Rover_Controller_U->tof_fault) || (H7_Rover_Controller_U->enc_fault))
+        || (n_non_gravi >= ((uint8_t)2))) {
       /* Outport: '<Root>/speed_level' */
       H7_Rover_Controller_Y->speed_level = 2U;
     } else {
@@ -537,7 +558,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
   rtb_esp_lost = H7_Rover_Controller_DW->double_click_start;
   H7_Rover_Controller_DW->double_click_start =
     H7_Rover_Controller_U->double_click;
-  if (H7_Rover_Controller_DW->is_active_c3_H7_Rover_Controlle == 0) {
+  if (H7_Rover_Controller_DW->is_active_c3_H7_Rover_Controlle == ((uint8_t)0)) {
     H7_Rover_Controller_DW->is_active_c3_H7_Rover_Controlle = 1U;
     H7_Rover_Controller_DW->is_c3_H7_Rover_Controller =
       H7_Rover_Contro_IN_GUIDA_ATTIVA;
@@ -545,8 +566,8 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
 
     /* Outport: '<Root>/drive_mode' */
     H7_Rover_Controller_Y->drive_mode = DriveMode_MANUAL;
-  } else if (H7_Rover_Controller_DW->is_c3_H7_Rover_Controller ==
-             H7_Rover_Contro_IN_GUIDA_ATTIVA) {
+  } else if (H7_Rover_Controller_DW->is_c3_H7_Rover_Controller == ((uint8_t)
+              H7_Rover_Contro_IN_GUIDA_ATTIVA)) {
     if (H7_Rover_Controller_Y->h7_mode == H7Mode_FAULT_STOP) {
       H7_Rover_Controller_DW->is_GUIDA_ATTIVA = H7_Rover_Con_IN_NO_ACTIVE_CHILD;
       H7_Rover_Controller_DW->is_c3_H7_Rover_Controller =
@@ -568,9 +589,9 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
        case H7_Rover_Controll_IN_AUTONOMOUS:
         /* Outport: '<Root>/drive_mode' */
         H7_Rover_Controller_Y->drive_mode = DriveMode_AUTONOMOUS;
-        if ((rtb_esp_lost != H7_Rover_Controller_DW->double_click_start) &&
-            H7_Rover_Controller_DW->double_click_start &&
-            H7_Rover_Controller_U->joypad_ok) {
+        if (((rtb_esp_lost != H7_Rover_Controller_DW->double_click_start) &&
+             (H7_Rover_Controller_DW->double_click_start)) &&
+            (H7_Rover_Controller_U->joypad_ok)) {
           H7_Rover_Controller_DW->is_GUIDA_ATTIVA =
             H7_Rover_Controller_IN_MANUAL;
 
@@ -584,7 +605,7 @@ void H7_Rover_Controller_step(RT_MODEL_H7_Rover_Controller_T *const
         /* case IN_MANUAL: */
         H7_Rover_Controller_Y->drive_mode = DriveMode_MANUAL;
         if (((rtb_esp_lost != H7_Rover_Controller_DW->double_click_start) &&
-             H7_Rover_Controller_DW->double_click_start) ||
+             (H7_Rover_Controller_DW->double_click_start)) ||
             (!H7_Rover_Controller_U->joypad_ok)) {
           H7_Rover_Controller_DW->is_GUIDA_ATTIVA =
             H7_Rover_Controll_IN_AUTONOMOUS;

@@ -76,6 +76,20 @@ Embedded Coder (`ert.tlc`), ARM Cortex-M, C99, `single`, interfaccia **rientrant
 Lo script controlla che nel codice non ci siano `double` e che `H7_Rover_Controller_step`
 riceva la struttura del modello.
 
+## MISRA C:2012
+
+Il codice si controlla con `cppcheck` e il suo addon MISRA (copre una parte delle regole):
+
+```
+cppcheck --addon=misra --enable=style --suppress=missingIncludeSystem --std=c99 -I. H7_Rover_Controller.c
+```
+
+Con `CastingMode = Standards` e `ParenthesesLevel = Maximum` restano due segnalazioni, in deroga:
+
+| Regola | Dove | Motivo |
+|---|---|---|
+| 8.7 | `H7_Rover_Controller_step`, `H7_Rover_Controller_initialize` | sono l'interfaccia del modello, chiamata dal firmware in un altro file; l'analisi del solo file generato non lo vede |
+
 ## Prove
 
 ```matlab
