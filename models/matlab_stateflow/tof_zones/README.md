@@ -18,4 +18,4 @@ Restano 12 segnalazioni, in deroga:
 |---|---|---|
 | 2.5 | 8 | macro definite dal generatore e non usate (stessa deroga dei Makefile del progetto) |
 | 8.7 | 3 | interfaccia del modello, chiamata da altri file (stessa deroga dei Makefile) |
-| 2.7 | 1 | parametro non usato in `rover_tof_zones_initialize`: firma fissata dall'interfaccia rientrante |
+| 2.7 | 1 | parametro non usato in `rover_tof_zones_terminate`: firma fissata dall'interfaccia rientrante |
