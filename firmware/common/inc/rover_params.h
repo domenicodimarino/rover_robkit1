@@ -150,6 +150,12 @@ typedef enum {
 #define ROVER_G0_FAULT_IMU              ((uint8_t)(1U << 6U))
 #define ROVER_G0_FAULT_RAIL_6V          ((uint8_t)(1U << 7U))
 
+/* Bitmask stato del G0 in G0_WHEEL_STATE.g0_status_flags (0x40). In fail-silent il G0 non trasmette */
+#define ROVER_G0_STATUS_READY           ((uint8_t)(1U << 0U)) /**< G0 avviato e in funzione */
+#define ROVER_G0_STATUS_CMD_OK          ((uint8_t)(1U << 1U)) /**< Comandi dell'ESP32 validi e recenti */
+#define ROVER_G0_STATUS_CMD_TIMEOUT     ((uint8_t)(1U << 2U)) /**< Nessun comando per ROVER_TIMEOUT_G0_CMD_MS dopo il primo valido */
+#define ROVER_G0_STATUS_ESTOP           ((uint8_t)(1U << 3U)) /**< Stop di emergenza attivo sul G0 */
+
 /* Bitmask pulsanti e stato salute in ESP32_JOYSTICK (0x3A) */
 #define ROVER_JOY_BTN_RESERVED_BIT      ((uint8_t)(1U << 0U)) /**< Bit 0 riservato (sempre 0, non usato) */
 #define ROVER_JOY_BTN_ACTION_BIT        ((uint8_t)(1U << 1U)) /**< Pulsante azione joystick premuto (A su gamepad BLE) */

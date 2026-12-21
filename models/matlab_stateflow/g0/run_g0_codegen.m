@@ -7,6 +7,7 @@ function run_g0_codegen()
 %     g0_deadline_check -> sil_g0_deadline/
 %     g0_motor_driver   -> sil_g0_motor_driver/
 %     g0_imu            -> sil_g0_imu/
+%     g0_comandi        -> sil_g0_comandi/
 %   I modelli non vengono modificati.
 %
 % Mini Rover STEVAL-ROBKIT1
@@ -20,6 +21,7 @@ silDir = fullfile(repo, 'tests', 'unit', 'sil_g0_filtro');
 dlDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_deadline');
 mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
 imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
+cmDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_comandi');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -33,6 +35,9 @@ end
 if ~exist(fullfile(mdlDir, 'g0_imu.slx'), 'file')
     build_g0_imu();
 end
+if ~exist(fullfile(mdlDir, 'g0_comandi.slx'), 'file')
+    build_g0_comandi();
+end
 if ~exist(silDir, 'dir')
     mkdir(silDir);
 end
@@ -44,6 +49,9 @@ if ~exist(mdDir, 'dir')
 end
 if ~exist(imDir, 'dir')
     mkdir(imDir);
+end
+if ~exist(cmDir, 'dir')
+    mkdir(cmDir);
 end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
@@ -73,7 +81,11 @@ scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
 genera_modello(mdlDir, work, ecRoot, 'g0_imu');
 scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
 
-fprintf('Codice in %s, vettori SIL in %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir);
+[uc, yc] = simula_comandi(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_comandi');
+scrivi_vettori_comandi(fullfile(cmDir, 'sil_vectors.h'), uc, yc);
+
+fprintf('Codice in %s, vettori SIL in %s, %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir, cmDir);
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -395,6 +407,69 @@ for k = 1:n
             letterale_float(y.acc(k, 1)), letterale_float(y.acc(k, 2)), letterale_float(y.acc(k, 3)), ...
             letterale_float(y.gyr(k, 1)), letterale_float(y.gyr(k, 2)), letterale_float(y.gyr(k, 3)), ...
             bool_c(y.guasto(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_comandi(mdlDir)
+% Sequenza di prova (400 periodi): attesa, comandi ogni 2 periodi, una pausa di
+% 24 periodi (non scade) e una più lunga (scade), ripresa, stop ripetuto ogni 5
+% periodi con comandi presenti, ripresa dopo 25 periodi senza stop, stop singolo
+% seguito da silenzio, stop da scaduto e insieme a un comando.
+mdl = 'g0_comandi';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 400;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+pari = mod(k, 2) == 0;
+u.cmd_nuovo = pari & ((k >= 10 & k <= 40) | (k >= 64 & k <= 80) | (k >= 120 & k < 230) | ...
+                      (k >= 290 & k <= 300) | k >= 340);
+u.v_cmd     = int16(mod(k * 13, 501) - 250);
+u.omega_cmd = int16(2000 - mod(k * 37, 4001));
+u.freno_cmd = uint8(mod(floor(k / 7), 3));
+u.estop_nuovo = (k >= 150 & k <= 180 & mod(k, 5) == 0) | k == 230 | k == 330 | k == 380;
+
+ds = Simulink.SimulationData.Dataset;
+nomi = {'cmd_nuovo', 'v_cmd', 'omega_cmd', 'freno_cmd', 'estop_nuovo'};
+for i = 1:numel(nomi)
+    ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
+end
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+uscite = {'stato', 'v_rif', 'omega_rif', 'freno_rif'};
+for i = 1:numel(uscite)
+    y.(uscite{i}) = out.yout.getElement(i).Values.Data;
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_comandi(file, u, y)
+n = numel(u.cmd_nuovo);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_comandi.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_COMANDI_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    bool cmd_nuovo;\n    int16_t v_cmd;\n    int16_t omega_cmd;\n' ...
+              '    uint8_t freno_cmd;\n    bool estop_nuovo;\n    uint8_t stato;\n    int16_t v_rif;\n' ...
+              '    int16_t omega_rif;\n    uint8_t freno_rif;\n} sil_comandi_sample_t;\n\n']);
+fprintf(fid, 'static const sil_comandi_sample_t SIL_COMANDI_VECTORS[SIL_COMANDI_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { %s, %d, %d, %uU, %s, %uU, %d, %d, %uU },\n', ...
+            bool_c(u.cmd_nuovo(k)), u.v_cmd(k), u.omega_cmd(k), u.freno_cmd(k), ...
+            bool_c(u.estop_nuovo(k)), y.stato(k), y.v_rif(k), y.omega_rif(k), y.freno_rif(k));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);
