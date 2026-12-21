@@ -302,14 +302,14 @@ static void test_esp32_joystick_roundtrip(void)
                "test_esp32_joystick", "campi ESP32_JOYSTICK identici");
 }
 
-/* Test 8: coerenza costanti timeout G0 (CMD, ALIVE e alias temporaneo WATCHDOG) */
+/* Test 8: coerenza costanti timeout G0 (CMD e ALIVE) */
 static void test_g0_timeout_constants(void)
 {
     check_cond((ROVER_TIMEOUT_G0_CMD_MS == 250U) &&
                (ROVER_TIMEOUT_G0_ALIVE_MS == 250U) &&
-               (ROVER_TIMEOUT_G0_WATCHDOG_MS == ROVER_TIMEOUT_G0_CMD_MS) &&
-               (ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_CMD_MS),
-               "test_g0_timeouts", "ROVER_TIMEOUT_G0_CMD_MS/ALIVE_MS/WATCHDOG_MS coerenti");
+               (ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_CMD_MS) &&
+               (ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_ALIVE_MS),
+               "test_g0_timeouts", "ROVER_TIMEOUT_G0_CMD_MS e ALIVE_MS coerenti");
 }
 
 int main(void)
