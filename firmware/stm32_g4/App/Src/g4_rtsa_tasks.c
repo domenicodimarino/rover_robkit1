@@ -137,8 +137,7 @@ static bool              s_uart_estop_pending = false;
 #else
 static g4_rtsa_sample_t  s_last_samples[G4_TASK_COUNT];
 static bool              s_sample_valid[G4_TASK_COUNT];
-static uint32_t          s_loops_per_us   = 20U;
-static volatile uint8_t  s_sonar_slot_idx = 0U;
+static uint32_t          s_loops_per_us = 20U;
 #endif
 
 /**
@@ -604,9 +603,11 @@ static void task_stop_fn(void *arg)
                             if ((!s_bridge.estop_tx_sent) && (!s_bridge.mode.tx_inhibited)) {
                                 s_bridge.pending_estop_tx = true;
                             }
-                            if (g4_app_bridge_next_tx(&s_bridge, now_ms, &estop_can, NULL)) {
+                            if (s_bridge.pending_estop_tx &&
+                                g4_app_bridge_next_tx(&s_bridge, now_ms, &estop_can, NULL)) {
                                 (void)g4_can_send_frame(&estop_can, now_ms);
-                                if (!g4_uart_backup_send_frame(&estop_can)) {
+                                if ((!g4_uart_backup_send_frame(&estop_can)) &&
+                                    (estop_can.id == ROVER_ESTOP_G4_FRAME_ID)) {
                                     s_uart_estop_frame = estop_can;
                                     s_uart_estop_pending = true;
                                 }
@@ -1108,7 +1109,6 @@ void g4_rtsa_on_tim_ic_isr(const TIM_HandleTypeDef *htim)
 
 static void g4_stub_calibrate(void)
 {
-    uint32_t cycles_per_us = SystemCoreClock / G4_US_PER_SEC;
     uint32_t start_cyc = DWT->CYCCNT;
     volatile uint32_t acc = 0U;
     uint32_t i = 0U;
@@ -1120,6 +1120,7 @@ static void g4_stub_calibrate(void)
 
     {
         uint32_t elapsed_cyc = DWT->CYCCNT - start_cyc;
+        uint32_t cycles_per_us = SystemCoreClock / G4_US_PER_SEC;
         uint32_t denom = (cycles_per_us > 0U) ? cycles_per_us : 1U;
         uint32_t elapsed_us = elapsed_cyc / denom;
 
@@ -1503,6 +1504,7 @@ static void task_sonar_fn(void *arg)
     const uint32_t period_us = G4_PERIOD_SONAR_MS * G4_US_PER_MS;
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t expected_release_us = g4_now_us();
+    uint8_t sonar_slot_idx = 0U;
     bool was_blocked = true;
 
     (void)arg;
@@ -1531,10 +1533,10 @@ static void task_sonar_fn(void *arg)
                 if (snap_ok && (snap.mode != ROVER_MODE_STOP)) {
                     uint32_t start_us = g4_now_us();
                     uint32_t release_us = g4_clamp_release_us(expected_release_us, start_us);
-                    uint32_t next_slot = ((uint32_t)s_sonar_slot_idx + 1U) %
+                    uint32_t next_slot = ((uint32_t)sonar_slot_idx + 1U) %
                                          G4_SONAR_SLOTS_PER_CYCLE;
 
-                    s_sonar_slot_idx = (uint8_t)next_slot;
+                    sonar_slot_idx = (uint8_t)next_slot;
                     s_sonar_slot_count += 1U;
 
                     g4_stub_burn_cpu_us(G4_BUDGET_SONAR_US +
