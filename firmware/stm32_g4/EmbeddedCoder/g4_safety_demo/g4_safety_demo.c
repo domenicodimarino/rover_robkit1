@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Wed Dec  9 17:51:26 2026
+ * C/C++ source code generated on : Sun Dec 20 19:12:05 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -18,12 +18,13 @@
  */
 
 #include "g4_safety_demo.h"
-#include "rtwtypes.h"
+#include <stdint.h>
+#include <stdbool.h>
 
 /* Named constants for Chart: '<Root>/G4_Safety_Chart' */
-#define g4_safety_demo_IN_DEGRADED     ((uint8_T)1U)
-#define g4_safety_demo_IN_ESTOP        ((uint8_T)2U)
-#define g4_safety_demo_IN_NORMAL       ((uint8_T)3U)
+#define g4_safety_demo_IN_DEGRADED     ((uint8_t)1U)
+#define g4_safety_demo_IN_ESTOP        ((uint8_t)2U)
+#define g4_safety_demo_IN_NORMAL       ((uint8_t)3U)
 
 /* Block states (default storage) */
 DW_g4_safety_demo_T g4_safety_demo_DW;
@@ -41,7 +42,7 @@ RT_MODEL_g4_safety_demo_T *const g4_safety_demo_M = &g4_safety_demo_M_;
 /* Model step function */
 void g4_safety_demo_step(void)
 {
-  boolean_T tmp;
+  bool tmp;
 
   /* Chart: '<Root>/G4_Safety_Chart' incorporates:
    *  Inport: '<Root>/batt_mv'
@@ -49,7 +50,7 @@ void g4_safety_demo_step(void)
    *  Inport: '<Root>/estop_btn'
    *  Inport: '<Root>/temp_dc'
    */
-  if (g4_safety_demo_DW.is_active_c3_g4_safety_demo == 0) {
+  if (g4_safety_demo_DW.is_active_c3_g4_safety_demo == ((uint8_t)0)) {
     g4_safety_demo_DW.is_active_c3_g4_safety_demo = 1U;
     g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_NORMAL;
 
@@ -66,9 +67,10 @@ void g4_safety_demo_step(void)
 
       /* Outport: '<Root>/vel_limit_mms' */
       g4_safety_demo_Y.vel_limit_mms = 120;
-      if ((g4_safety_demo_U.estop_btn != 0) || (g4_safety_demo_U.dist_front_mm <
-           750) || (g4_safety_demo_U.temp_dc >= 550) ||
-          (g4_safety_demo_U.batt_mv <= 6600)) {
+      if ((((g4_safety_demo_U.estop_btn != ((uint8_t)0)) ||
+            (g4_safety_demo_U.dist_front_mm < ((uint16_t)750))) ||
+           (g4_safety_demo_U.temp_dc >= ((int16_t)550))) ||
+          (g4_safety_demo_U.batt_mv <= ((uint16_t)6600))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_ESTOP;
 
         /* Outport: '<Root>/sys_mode' */
@@ -76,8 +78,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 0;
-      } else if ((g4_safety_demo_U.temp_dc <= 420) && (g4_safety_demo_U.batt_mv >=
-                  7500)) {
+      } else if ((g4_safety_demo_U.temp_dc <= ((int16_t)420)) &&
+                 (g4_safety_demo_U.batt_mv >= ((uint16_t)7500))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_NORMAL;
 
         /* Outport: '<Root>/sys_mode' */
@@ -85,6 +87,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 250;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -94,11 +98,12 @@ void g4_safety_demo_step(void)
 
       /* Outport: '<Root>/vel_limit_mms' */
       g4_safety_demo_Y.vel_limit_mms = 0;
-      tmp = ((g4_safety_demo_U.estop_btn == 0) &&
-             (g4_safety_demo_U.dist_front_mm >= 850));
-      if (tmp && (g4_safety_demo_U.temp_dc < 520) && (g4_safety_demo_U.batt_mv >
-           6900) && ((g4_safety_demo_U.temp_dc >= 450) ||
-                     (g4_safety_demo_U.batt_mv <= 7200))) {
+      tmp = ((g4_safety_demo_U.estop_btn == ((uint8_t)0)) &&
+             (g4_safety_demo_U.dist_front_mm >= ((uint16_t)850)));
+      if (((tmp && (g4_safety_demo_U.temp_dc < ((int16_t)520))) &&
+           (g4_safety_demo_U.batt_mv > ((uint16_t)6900))) &&
+          ((g4_safety_demo_U.temp_dc >= ((int16_t)450)) ||
+           (g4_safety_demo_U.batt_mv <= ((uint16_t)7200)))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_DEGRADED;
 
         /* Outport: '<Root>/sys_mode' */
@@ -106,8 +111,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 120;
-      } else if (tmp && (g4_safety_demo_U.temp_dc < 450) &&
-                 (g4_safety_demo_U.batt_mv > 7200)) {
+      } else if ((tmp && (g4_safety_demo_U.temp_dc < ((int16_t)450))) &&
+                 (g4_safety_demo_U.batt_mv > ((uint16_t)7200))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_NORMAL;
 
         /* Outport: '<Root>/sys_mode' */
@@ -115,6 +120,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 250;
+      } else {
+        /* no actions */
       }
       break;
 
@@ -125,9 +132,10 @@ void g4_safety_demo_step(void)
 
       /* Outport: '<Root>/vel_limit_mms' */
       g4_safety_demo_Y.vel_limit_mms = 250;
-      if ((g4_safety_demo_U.estop_btn != 0) || (g4_safety_demo_U.dist_front_mm <
-           750) || (g4_safety_demo_U.temp_dc >= 550) ||
-          (g4_safety_demo_U.batt_mv <= 6600)) {
+      if ((((g4_safety_demo_U.estop_btn != ((uint8_t)0)) ||
+            (g4_safety_demo_U.dist_front_mm < ((uint16_t)750))) ||
+           (g4_safety_demo_U.temp_dc >= ((int16_t)550))) ||
+          (g4_safety_demo_U.batt_mv <= ((uint16_t)6600))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_ESTOP;
 
         /* Outport: '<Root>/sys_mode' */
@@ -135,8 +143,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 0;
-      } else if ((g4_safety_demo_U.temp_dc >= 450) || (g4_safety_demo_U.batt_mv <=
-                  7200)) {
+      } else if ((g4_safety_demo_U.temp_dc >= ((int16_t)450)) ||
+                 (g4_safety_demo_U.batt_mv <= ((uint16_t)7200))) {
         g4_safety_demo_DW.is_c3_g4_safety_demo = g4_safety_demo_IN_DEGRADED;
 
         /* Outport: '<Root>/sys_mode' */
@@ -144,6 +152,8 @@ void g4_safety_demo_step(void)
 
         /* Outport: '<Root>/vel_limit_mms' */
         g4_safety_demo_Y.vel_limit_mms = 120;
+      } else {
+        /* no actions */
       }
       break;
     }
