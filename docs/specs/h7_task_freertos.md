@@ -105,7 +105,7 @@
   - `h7_mode`, convertito in modo esplicito per il CAN (valore sconosciuto → FAULT_STOP);
   - `speed_level`, `drive_mode`;
   - in OPERATIONAL anche `v`, `ω`, `brake_mode`.
-- **Consenso** (spec 4.5): confronta il proprio comando con 0x021 (`CMD_G4`) entro 0,03 m/s e 0,25 rad/s. In disaccordo vince sempre la H7, il fatto si registra soltanto (SD).
+- **Consenso** (spec 4.5): confronta il proprio comando con 0x021 (`CMD_G4`) entro 0,03 m/s e 0,25 rad/s. In disaccordo vince sempre la H7, il fatto si registra soltanto (su SD, oppure sulla UART di debug se non c'è una periferica dedicata, sez. 3.8).
 - **Alla fine:**
   - FAULT_STOP appena entrato → notifica `task_stop`;
   - DEGRADED → notifica `task_degraded`;
@@ -157,7 +157,6 @@
   - nel protocollo SPI delle SD il CS non si può rilasciare a metà settore;
   - il blocco su `task_can` sarebbe quindi ≥ 1,1 ms, contro una deadline di 0,4 ms.
 - **Decisione**: il registro su SD si fa solo con una **periferica dedicata** (SDMMC o un'altra SPI su pin liberi del kit, da cercare). Se non c'è, si toglie, come prevedono le specifiche (4.7): durante le prove il registro passa sulla UART di debug.
-- **Da correggere nelle specifiche** (sez. 4.7): "la SD condivide la SPI con il controller CAN".
 
 ## 4. Il ciclo da 20 ms
 
