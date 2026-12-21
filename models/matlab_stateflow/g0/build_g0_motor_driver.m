@@ -166,7 +166,7 @@ s = strjoin({
 '%#codegen'
 '% Duty con segno (positivo = avanti) -> registri dei due canali dello STSPIN240.'
 '% Comando scaduto (cmd_seq fermo per CMD_TIMEOUT periodi): duty a zero.'
-'% Periodi: TIM1/TIM16 49960 conteggi (1,28 kHz), TIM17 6400 (10 kHz).'
+'% Periodi: TIM1/TIM16 49960 conteggi (1,28 kHz), TIM17 6400 (1,25 kHz).'
 'PWM_PERIODO = single(49960);'
 'PWM_MAX     = uint16(49957);   % mai il 100% pieno, come il firmware ST'
 'PH_PERIODO  = single(6400);'

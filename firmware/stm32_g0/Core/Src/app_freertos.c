@@ -126,7 +126,8 @@ typedef struct {
 #endif
 
 /* Canale A del driver (ruota destra) con PHASE modulato su TIM17: serve sulla nostra
-   scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale */
+   scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale.
+   TIM17 a 1,25 kHz: a 10 kHz, con le due ruote insieme, interviene la protezione */
 #define G0_CANALE_A_MODULATO  (1)
 
 /* Task periodici che devono essere attivi per rinfrescare l'IWDG */
