@@ -114,10 +114,12 @@ python3 -m tools.motor_id.identify \
   --matlab-out tests/integration/results/edc/plot_motor_id.m
 ```
 
-### Note operative per gradini incrementali (senza deadzone)
+### Note operative per gradini incrementali (fuori dalla zona morta)
 
 Per evitare che la deadzone o la dinamica residua falsino la stima di `K` e `tau` sui gradini incrementali (`u0 -> u1`):
 
 - mantenere ogni livello di plateau stabile per almeno `1 s`, così che la ruota raggiunga il regime prima della transizione;
 - mantenere la ruota sempre in movimento su entrambi i livelli (`u0` e `u1` sopra la soglia di stallo);
 - non effettuare inversioni di direzione/segno tra i plateau consecutivi.
+
+`identify.py` segnala automaticamente i plateau precedenti più corti di `5·tau` e calcola `k_mean` solo sui gradini incrementali quando presenti (i gradini da fermo vengono riportati separatamente in `k_from_rest_mean`).
