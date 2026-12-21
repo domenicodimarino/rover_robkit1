@@ -22,5 +22,5 @@ Nessuna segnalazione sulle regole *mandatory* e *required*.
 
 | Regola | Categoria | File | Quante | Motivo |
 |---|---|---|---:|---|
-| 8.7 | advisory | `rover_unicycle.c` | 4 | Interfaccia pubblica del modello (`rover_unicycle_M`, `rover_unicycle_step`, `rover_unicycle_initialize`, `rover_unicycle_terminate`), dichiarata `extern` nell'header generato e chiamata da firmware G0 e test SIL; `cppcheck` analizza un file alla volta. |
-| 8.7 | advisory | `rover_odometry.c` | 4 | Interfaccia pubblica del modello (`rover_odometry_M`, `rover_odometry_step`, `rover_odometry_initialize`, `rover_odometry_terminate`), dichiarata `extern` nell'header generato e chiamata da firmware G0 e test SIL; `cppcheck` analizza un file alla volta. |
+| 8.7 | advisory | `rover_unicycle.c` | 4 | Interfaccia pubblica del modello (`rover_unicycle_M`, `rover_unicycle_step`, `rover_unicycle_initialize`, `rover_unicycle_terminate`), dichiarata `extern` nell'header generato, che il firmware G0 chiamerà quando i task saranno collegati; `cppcheck` analizza un file alla volta. |
+| 8.7 | advisory | `rover_odometry.c` | 4 | Interfaccia pubblica del modello (`rover_odometry_M`, `rover_odometry_step`, `rover_odometry_initialize`, `rover_odometry_terminate`), dichiarata `extern` nell'header generato, che il firmware G0 chiamerà quando i task saranno collegati; `cppcheck` analizza un file alla volta. |
