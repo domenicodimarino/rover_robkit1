@@ -1,8 +1,8 @@
 # Analisi Preliminare di Schedulabilita Globale RTSA (T13)
 
 **Progetto:** Mini Rover STEVAL-ROBKIT1  
-**Autore:** Giovanni Adinolfi (P2 - STM32G4)  
-**Data:** 2026-12-10  
+**Autore:** Giovanni Adinolfi (P2 - STM32G4); task set H7: Edmondo Battipaglia (P1 - STM32H7)  
+**Data:** 2026-12-21  
 **Strumento:** `tools/rtsa_schedulability/analyze_schedulability.py` (modello `system_model.json`)
 
 ---
@@ -11,13 +11,15 @@
 
 | Board | MCU | Origine WCET | Modalita | $U_T = \sum C_i/T_i$ | $U_D = \sum C_i/D_i$ | Bound $U_{LL}$ | Test $U_D$ | RTA | Esito |
 |---|---|---|---|---:|---:|---:|---|---|---|
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `NORMAL` | 21.20% | 32.45% | 72.86% | PASS | PASS | PASS |
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `DEGRADED` | 18.70% | 29.95% | 72.86% | PASS | PASS | PASS |
+| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `NORMAL` | 27.20% | 106.45% | 72.41% | CHECK | PASS | PASS |
+| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `DEGRADED` | 32.20% | 120.74% | 72.05% | CHECK | PASS | PASS |
 | `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `NORMAL` | 13.58% | 19.21% | 73.48% | PASS | PASS | PASS |
 | `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `DEGRADED` | 11.92% | 17.57% | 73.48% | PASS | PASS | PASS |
 | `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `NORMAL` | 18.72% | 30.84% | 75.68% | PASS | PASS | PASS |
 | `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `DEGRADED` | 18.87% | 30.99% | 74.35% | PASS | PASS | PASS |
 | `STM32G0` | STM32G071 (Cortex-M0+ @ 64 MHz, soft-float) | `ESTIMATED` | `NORMAL` | 36.50% | 44.50% | 75.68% | PASS | PASS | PASS |
+
+`CHECK` nel test $U_D$: il criterio e solo sufficiente e, superato il bound, non conclude. Decide la RTA esatta. Succede dove le deadline sono molto piu corte dei periodi.
 
 ---
 
@@ -28,24 +30,27 @@
 | Task | Prio | $T$ [ms] | $D$ [us] | $C$ [us] | $J$ [us] | $R_{RTA}$ [us] | $WCRT_{mis}$ [us] | Margine [us] | Esito |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `task_stop` | 40 | 10.0 | 2000 | 150 | 20 | 190 | N/D | 1810 | PASS |
-| `task_tof` | 32 | 66.7 | 20000 | 1500 | 20 | 1690 | N/D | 18310 | PASS |
-| `task_imu_mag` | 30 | 20.0 | 20000 | 1200 | 20 | 2890 | N/D | 17110 | PASS |
-| `task_supervision` | 28 | 20.0 | 20000 | 1500 | 20 | 4390 | N/D | 15610 | PASS |
-| `task_tx` | 25 | 20.0 | 20000 | 600 | 20 | 4990 | N/D | 15010 | PASS |
-| `task_diag` | 12 | 100.0 | 100000 | 800 | 20 | 5790 | N/D | 94210 | PASS |
-| `task_sd` | 8 | 200.0 | 200000 | 300 | 20 | 6070 | N/D | 193930 | PASS |
+| `task_can` | 36 | 2.0 | 400 | 150 | 20 | 340 | N/D | 60 | PASS |
+| `task_sensors` | 32 | 20.0 | 5000 | 1200 | 20 | 1540 | N/D | 3460 | PASS |
+| `task_supervision` | 30 | 20.0 | 6000 | 1500 | 20 | 3190 | N/D | 2810 | PASS |
+| `task_tof` | 27 | 66.7 | 15000 | 1500 | 20 | 4840 | N/D | 10160 | PASS |
+| `task_uart` | 22 | 20.0 | 20000 | 300 | 20 | 5140 | N/D | 14860 | PASS |
+| `task_diag` | 12 | 100.0 | 100000 | 800 | 20 | 5940 | N/D | 94060 | PASS |
+| `task_sd` | 8 | 200.0 | 200000 | 300 | 20 | 6370 | N/D | 193630 | PASS |
 
 ### STM32H7 – Modalita `DEGRADED` (`ESTIMATED`)
 
 | Task | Prio | $T$ [ms] | $D$ [us] | $C$ [us] | $J$ [us] | $R_{RTA}$ [us] | $WCRT_{mis}$ [us] | Margine [us] | Esito |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `task_stop` | 40 | 10.0 | 2000 | 150 | 20 | 190 | N/D | 1810 | PASS |
-| `task_tof` | 32 | 66.7 | 20000 | 1500 | 20 | 1690 | N/D | 18310 | PASS |
-| `task_imu_mag` | 30 | 20.0 | 20000 | 1200 | 20 | 2890 | N/D | 17110 | PASS |
-| `task_degraded` | 28 | 20.0 | 20000 | 1000 | 20 | 3890 | N/D | 16110 | PASS |
-| `task_tx` | 25 | 20.0 | 20000 | 600 | 20 | 4490 | N/D | 15510 | PASS |
-| `task_diag` | 12 | 100.0 | 100000 | 800 | 20 | 5290 | N/D | 94710 | PASS |
-| `task_sd` | 8 | 200.0 | 200000 | 300 | 20 | 5570 | N/D | 194430 | PASS |
+| `task_can` | 36 | 2.0 | 400 | 150 | 20 | 340 | N/D | 60 | PASS |
+| `task_sensors` | 32 | 20.0 | 5000 | 1200 | 20 | 1540 | N/D | 3460 | PASS |
+| `task_supervision` | 30 | 20.0 | 6000 | 1500 | 20 | 3190 | N/D | 2810 | PASS |
+| `task_degraded` | 29 | 20.0 | 7000 | 1000 | 20 | 4340 | N/D | 2660 | PASS |
+| `task_tof` | 27 | 66.7 | 15000 | 1500 | 20 | 5840 | N/D | 9160 | PASS |
+| `task_uart` | 22 | 20.0 | 20000 | 300 | 20 | 6290 | N/D | 13710 | PASS |
+| `task_diag` | 12 | 100.0 | 100000 | 800 | 20 | 7090 | N/D | 92910 | PASS |
+| `task_sd` | 8 | 200.0 | 200000 | 300 | 20 | 7370 | N/D | 192630 | PASS |
 
 ### STM32G4 – Modalita `NORMAL` (`MEASURED_T10_STUB`)
 
@@ -134,35 +139,35 @@
 
 | Catena Critica | Latenza Totale [ms] | Limite [ms] | Margine [ms] | Esito |
 |---|---:|---:|---:|---|
-| Catena 1 (NORMAL via H7): Sonar frontale -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **174.00** | 250 | 76.00 | PASS |
-| Catena 2 (NORMAL via H7, emergenza <75cm): Sonar laterale +/-45 deg -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **240.40** | 250 | 9.60 | PASS |
+| Catena 1 (NORMAL via H7): Sonar frontale -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **171.96** | 250 | 78.04 | PASS |
+| Catena 2 (NORMAL via H7, emergenza <75cm): Sonar laterale +/-45 deg -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **238.36** | 250 | 11.64 | PASS |
 | Catena 3 (DEGRADED solo G4): Sonar frontale -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID | **140.52** | 250 | 109.48 | PASS |
 | Catena 4 (DEGRADED solo G4): Sonar laterale +/-45 deg -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID | **220.52** | 250 | 29.48 | PASS |
-| Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **117.20** | 250 | 132.80 | PASS |
+| Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **118.31** | 250 | 131.69 | PASS |
 | Catena 6 (E-Stop diretto): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety | **2.06** | 250 | 247.94 | PASS |
 
 ### Scomposizione contributi end-to-end
 
-- **Catena 1 (NORMAL via H7): Sonar frontale -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`174.00 ms`):
+- **Catena 1 (NORMAL via H7): Sonar frontale -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`171.96 ms`):
   - `attesa_slot_sonar_frontale (2x40ms)`: `80.000 ms`
   - `volo_eco_sonar_3m`: `18.000 ms`
   - `attesa_periodo_G4_sup`: `20.000 ms`
   - `WCRT_G4_sup_plus_tx`: `3.452 ms`
   - `WCRT_CAN_G4_SONAR_DIST_0x038`: `3.710 ms`
   - `attesa_periodo_H7_sup`: `20.000 ms`
-  - `WCRT_H7_sup_plus_tx`: `9.380 ms`
+  - `H7_consegna_a_istante_fisso_plus_WCRT_can`: `7.340 ms`
   - `WCRT_CAN_CMD_H7_0x020`: `2.090 ms`
   - `ESP32_pacing_plus_WCRT_fwd`: `5.009 ms`
   - `UART_ESP32_G0_14B`: `0.304 ms`
   - `G0_periodo_plus_WCRT_pid`: `12.060 ms`
-- **Catena 2 (NORMAL via H7, emergenza <75cm): Sonar laterale +/-45 deg -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`240.40 ms`):
+- **Catena 2 (NORMAL via H7, emergenza <75cm): Sonar laterale +/-45 deg -> G4 -> CAN G4_SONAR_DIST -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`238.36 ms`):
   - `attesa_slot_sonar_laterale (4x40ms)`: `160.000 ms`
   - `volo_eco_sonar_75cm`: `4.400 ms`
   - `attesa_periodo_G4_sup`: `20.000 ms`
   - `WCRT_G4_sup_plus_tx`: `3.452 ms`
   - `WCRT_CAN_G4_SONAR_DIST_0x038`: `3.710 ms`
   - `attesa_periodo_H7_sup`: `20.000 ms`
-  - `WCRT_H7_sup_plus_tx`: `9.380 ms`
+  - `H7_consegna_a_istante_fisso_plus_WCRT_can`: `7.340 ms`
   - `WCRT_CAN_CMD_H7_0x020`: `2.090 ms`
   - `ESP32_pacing_plus_WCRT_fwd`: `5.009 ms`
   - `UART_ESP32_G0_14B`: `0.304 ms`
@@ -185,11 +190,11 @@
   - `ESP32_pacing_plus_WCRT_fwd`: `5.009 ms`
   - `UART_ESP32_G0_14B`: `0.304 ms`
   - `G0_periodo_plus_WCRT_pid`: `12.060 ms`
-- **Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`117.20 ms`):
+- **Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID** (`118.31 ms`):
   - `periodo_ToF_15Hz`: `66.670 ms`
-  - `WCRT_H7_tof`: `1.690 ms`
+  - `WCRT_H7_tof`: `4.840 ms`
   - `attesa_periodo_H7_sup`: `20.000 ms`
-  - `WCRT_H7_sup_plus_tx`: `9.380 ms`
+  - `H7_consegna_a_istante_fisso_plus_WCRT_can`: `7.340 ms`
   - `WCRT_CAN_CMD_H7_0x020`: `2.090 ms`
   - `ESP32_pacing_plus_WCRT_fwd`: `5.009 ms`
   - `UART_ESP32_G0_14B`: `0.304 ms`
