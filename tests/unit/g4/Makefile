@@ -88,6 +88,56 @@ misra:
 		-Ihal_stub \
 		$(APP_PURE_SRCS) ../../../firmware/stm32_g4/App/Src/sr04.c \
 		../../../firmware/stm32_g4/App/Src/g4_app_bridge.c
+	$(CPPCHECK) --addon=misra --std=c11 --enable=style,warning,performance,portability \
+		--error-exitcode=1 --inline-suppr \
+		--suppress=missingIncludeSystem \
+		--suppress=unusedFunction \
+		--suppress=misra-c2012-2.3 \
+		--suppress=misra-c2012-2.4 \
+		--suppress=misra-c2012-2.5 \
+		--suppress=misra-c2012-8.7 \
+		--suppress="*:*/Drivers/*" \
+		--suppress="*:*/Middlewares/*" \
+		--suppress="*:*/Core/*" \
+		-DUSE_HAL_DRIVER -DSTM32G474xx -DG4_RTSA_STUB_MODE=0U -D__GNUC__=14 \
+		-I../../../firmware/common/inc \
+		-I../../../firmware/common/cantools \
+		-I../../../firmware/stm32_g4/App/Inc \
+		-I../../../firmware/stm32_g4/Core/Inc \
+		-I../../../firmware/stm32_g4/EmbeddedCoder/g4_supervisor \
+		-I../../../firmware/stm32_g4/Drivers/STM32G4xx_HAL_Driver/Inc \
+		-I../../../firmware/stm32_g4/Drivers/STM32G4xx_HAL_Driver/Inc/Legacy \
+		-I../../../firmware/stm32_g4/Drivers/CMSIS/Device/ST/STM32G4xx/Include \
+		-I../../../firmware/stm32_g4/Drivers/CMSIS/Include \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/include \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2 \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F \
+		../../../firmware/stm32_g4/App/Src/g4_rtsa_tasks.c
+	$(CPPCHECK) --addon=misra --std=c11 --enable=style,warning,performance,portability \
+		--error-exitcode=1 --inline-suppr \
+		--suppress=missingIncludeSystem \
+		--suppress=unusedFunction \
+		--suppress=misra-c2012-2.3 \
+		--suppress=misra-c2012-2.4 \
+		--suppress=misra-c2012-2.5 \
+		--suppress=misra-c2012-8.7 \
+		--suppress="*:*/Drivers/*" \
+		--suppress="*:*/Middlewares/*" \
+		--suppress="*:*/Core/*" \
+		-DUSE_HAL_DRIVER -DSTM32G474xx -DG4_RTSA_STUB_MODE=1U -D__GNUC__=14 \
+		-I../../../firmware/common/inc \
+		-I../../../firmware/common/cantools \
+		-I../../../firmware/stm32_g4/App/Inc \
+		-I../../../firmware/stm32_g4/Core/Inc \
+		-I../../../firmware/stm32_g4/EmbeddedCoder/g4_supervisor \
+		-I../../../firmware/stm32_g4/Drivers/STM32G4xx_HAL_Driver/Inc \
+		-I../../../firmware/stm32_g4/Drivers/STM32G4xx_HAL_Driver/Inc/Legacy \
+		-I../../../firmware/stm32_g4/Drivers/CMSIS/Device/ST/STM32G4xx/Include \
+		-I../../../firmware/stm32_g4/Drivers/CMSIS/Include \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/include \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2 \
+		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F \
+		../../../firmware/stm32_g4/App/Src/g4_rtsa_tasks.c
 
 clean:
 	rm -rf build

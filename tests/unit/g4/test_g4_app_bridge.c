@@ -537,6 +537,23 @@ static void test_degraded_recovery_and_tmp36_hw_fault(void)
 
 int main(void)
 {
+    /* In LOOPBACK, un frame non gestito da on_uart_frame (es. 0x21) non deve aggiornare stats/liveness */
+    {
+        g4_app_bridge_t lb;
+        rover_can_frame_t unknown_f;
+
+        g4_app_bridge_init(&lb, G4_CAN_MODE_NORMAL, G4_UART_MODE_LOOPBACK);
+        (void)memset(&unknown_f, 0, sizeof(unknown_f));
+        unknown_f.id = ROVER_CMD_G4_FRAME_ID;
+        unknown_f.dlc = ROVER_CAN_DLC;
+        EXPECT_TRUE(!g4_app_bridge_on_uart_frame(&lb, &unknown_f, 50U),
+                    "loopback frame non gestito deve restituire false");
+        EXPECT_TRUE(lb.uart_link.stats.rx_frames_ok == 0U,
+                    "frame non gestito non deve incrementare rx_frames_ok");
+        EXPECT_TRUE(!lb.uart_link.stats.has_rx_ok,
+                    "frame non gestito non deve marcare has_rx_ok");
+    }
+
     test_defensive_nulls();
     test_nominal_loop_sign_and_pacing();
     test_uart_backup_fallback();

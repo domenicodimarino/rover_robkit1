@@ -164,7 +164,8 @@ standard names. */
 #define USE_CUSTOM_SYSTICK_HANDLER_IMPLEMENTATION 0
 
 /* USER CODE BEGIN Defines */
-/* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
+/* Controllo overflow stack FreeRTOS (metodo 2: verifica pattern 0xA5 in fondo allo stack) */
+#define configCHECK_FOR_STACK_OVERFLOW           2
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */
