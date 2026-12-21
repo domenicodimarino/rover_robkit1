@@ -132,6 +132,8 @@ static g4_app_bridge_t   s_bridge;
 static sr04_t            s_sonars[G4_SONAR_COUNT];
 static volatile uint16_t s_adc_dma_buf[G4_ADC_DMA_CHANNELS];
 static uint32_t          s_can_service_div = 0U;
+static rover_can_frame_t s_can_estop_frame;
+static bool              s_can_estop_pending = false;
 static rover_can_frame_t s_uart_estop_frame;
 static bool              s_uart_estop_pending = false;
 #else
@@ -395,6 +397,7 @@ static void g4_can_rx_isr_cb(uint16_t frame_id)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
+        /* Deroga macro FreeRTOS portYIELD_FROM_ISR (costante 0xe000ed04 senza suffisso U e intrinseca __dsb). */
         /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
@@ -441,7 +444,8 @@ static g4_sonar_read_status_t g4_map_sr04_status(sr04_status_t st)
 /**
  * @brief Esegue un passo di trasmissione CAN + UART backup serializzato dentro s_mode_mutex.
  *
- * Ritenta la copia UART di 0x11 ESTOP_G4 qualora USART3 fosse risultata occupata in task_stop.
+ * Ritenta sia la TX CAN sia la copia UART di 0x11 ESTOP_G4 qualora FDCAN1 o USART3 fossero
+ * risultati occupati o temporaneamente in errore al momento dell'invio immediato in task_stop.
  */
 static void g4_transmit_one_step(uint32_t now_ms)
 {
@@ -450,20 +454,29 @@ static void g4_transmit_one_step(uint32_t now_ms)
     if (s_mode_mutex != NULL) {
         if (xSemaphoreTake(s_mode_mutex, pdMS_TO_TICKS(G4_MODE_MUTEX_TIMEOUT_MS)) == pdTRUE) {
             if (s_bridge.mode.tx_inhibited) {
+                s_can_estop_pending = false;
                 s_uart_estop_pending = false;
             } else {
+                if (s_can_estop_pending) {
+                    if (g4_can_send_frame(&s_can_estop_frame, now_ms) == G4_CAN_TX_OK) {
+                        s_can_estop_pending = false;
+                    }
+                }
                 if (s_uart_estop_pending) {
                     if (g4_uart_backup_send_frame(&s_uart_estop_frame)) {
                         s_uart_estop_pending = false;
                     }
                 }
                 if (g4_app_bridge_next_tx(&s_bridge, now_ms, &tx_can, NULL)) {
-                    (void)g4_can_send_frame(&tx_can, now_ms);
-                    if (!g4_uart_backup_send_frame(&tx_can)) {
-                        if (tx_can.id == ROVER_ESTOP_G4_FRAME_ID) {
-                            s_uart_estop_frame = tx_can;
-                            s_uart_estop_pending = true;
-                        }
+                    if ((g4_can_send_frame(&tx_can, now_ms) != G4_CAN_TX_OK) &&
+                        (tx_can.id == ROVER_ESTOP_G4_FRAME_ID)) {
+                        s_can_estop_frame = tx_can;
+                        s_can_estop_pending = true;
+                    }
+                    if ((!g4_uart_backup_send_frame(&tx_can)) &&
+                        (tx_can.id == ROVER_ESTOP_G4_FRAME_ID)) {
+                        s_uart_estop_frame = tx_can;
+                        s_uart_estop_pending = true;
                     }
                 }
             }
@@ -571,6 +584,7 @@ static void task_stop_fn(void *arg)
 
                     if ((pending_mask & G4_STOP_MASK_DEADLINE_MISS) != 0U) {
                         g4_app_bridge_notify_deadline_fault(&s_bridge);
+                        s_can_estop_pending = false;
                         s_uart_estop_pending = false;
                         enter_stop = true;
                     } else {
@@ -605,7 +619,11 @@ static void task_stop_fn(void *arg)
                             }
                             if (s_bridge.pending_estop_tx &&
                                 g4_app_bridge_next_tx(&s_bridge, now_ms, &estop_can, NULL)) {
-                                (void)g4_can_send_frame(&estop_can, now_ms);
+                                if ((g4_can_send_frame(&estop_can, now_ms) != G4_CAN_TX_OK) &&
+                                    (estop_can.id == ROVER_ESTOP_G4_FRAME_ID)) {
+                                    s_can_estop_frame = estop_can;
+                                    s_can_estop_pending = true;
+                                }
                                 if ((!g4_uart_backup_send_frame(&estop_can)) &&
                                     (estop_can.id == ROVER_ESTOP_G4_FRAME_ID)) {
                                     s_uart_estop_frame = estop_can;
@@ -681,13 +699,12 @@ static void task_joy_temp_fn(void *arg)
                 uint16_t tmp36_raw = 0U;
                 uint16_t batt_raw = 0U;
 
-                /* Difesa overrun ADC1 DMA: azzera OVR e riavvia DMA se la conversione si fosse fermata */
+                /* Difesa overrun ADC1 DMA: in scansione continua l'OVR non ferma l'ADC, quindi
+                 * riavvia sempre Stop+Start DMA per garantire il riallineamento dei 4 canali. */
                 if (__HAL_ADC_GET_FLAG(&hadc1, ADC_FLAG_OVR) != 0U) {
                     __HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_OVR);
-                    if ((hadc1.Instance->CR & ADC_CR_ADSTART) == 0U) {
-                        (void)HAL_ADC_Stop_DMA(&hadc1);
-                        (void)g4_adc_start_dma_quiet();
-                    }
+                    (void)HAL_ADC_Stop_DMA(&hadc1);
+                    (void)g4_adc_start_dma_quiet();
                 }
 
                 tmp36_raw = s_adc_dma_buf[2];
@@ -1091,6 +1108,7 @@ static void task_diag_fn(void *arg)
 
 void g4_rtsa_on_tim_ic_isr(const TIM_HandleTypeDef *htim)
 {
+    /* Macro CMSIS ST TIM1 espande l'indirizzo base intero del registro in TIM_TypeDef*. */
     /* cppcheck-suppress misra-c2012-11.4 */
     if ((htim != NULL) && (htim->Instance == TIM1)) {
         if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1) {
@@ -1754,6 +1772,7 @@ void g4_rtsa_on_button_isr(uint16_t gpio_pin)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
+        /* Deroga macro FreeRTOS portYIELD_FROM_ISR (costante 0xe000ed04 senza suffisso U e intrinseca __dsb). */
         /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
@@ -1810,6 +1829,7 @@ bool g4_rtsa_tasks_start(void)
     s_pending_stop_mask = 0U;
 #if (G4_RTSA_STUB_MODE == 0U)
     s_can_service_div = 0U;
+    s_can_estop_pending = false;
     s_uart_estop_pending = false;
 #else
     {
@@ -1830,6 +1850,7 @@ bool g4_rtsa_tasks_start(void)
         g4_supervisor_initialize();
         s_mode_state = s_bridge.mode;
 
+        /* Macro CMSIS ST GPIOA/GPIOB/GPIOC espandono gli indirizzi base interi in GPIO_TypeDef*. */
         /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_FRONT].trig_port = SONAR_FRONT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_FRONT].trig_pin = SONAR_FRONT_TRIG_Pin;
@@ -1837,6 +1858,7 @@ bool g4_rtsa_tasks_start(void)
         s_sonars[G4_SONAR_ID_FRONT].echo_channel = TIM_CHANNEL_1;
         s_sonars[G4_SONAR_ID_FRONT].offset_mm = SR04_DEFAULT_OFFSET_MM;
 
+        /* Macro CMSIS ST GPIOx: indirizzo base registro hardware -> GPIO_TypeDef*. */
         /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_LEFT].trig_port = SONAR_LEFT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_LEFT].trig_pin = SONAR_LEFT_TRIG_Pin;
@@ -1844,6 +1866,7 @@ bool g4_rtsa_tasks_start(void)
         s_sonars[G4_SONAR_ID_LEFT].echo_channel = TIM_CHANNEL_2;
         s_sonars[G4_SONAR_ID_LEFT].offset_mm = SR04_DEFAULT_OFFSET_MM;
 
+        /* Macro CMSIS ST GPIOx: indirizzo base registro hardware -> GPIO_TypeDef*. */
         /* cppcheck-suppress misra-c2012-11.4 */
         s_sonars[G4_SONAR_ID_RIGHT].trig_port = SONAR_RIGHT_TRIG_GPIO_Port;
         s_sonars[G4_SONAR_ID_RIGHT].trig_pin = SONAR_RIGHT_TRIG_Pin;
