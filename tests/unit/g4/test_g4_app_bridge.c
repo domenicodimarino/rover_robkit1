@@ -207,8 +207,8 @@ static void test_nominal_loop_sign_and_pacing(void)
     g4_app_bridge_record_sonar(&b, G4_SONAR_ID_FRONT, G4_SONAR_READ_VALID, 2500U, false, 10U);
     g4_app_bridge_record_sonar(&b, G4_SONAR_ID_LEFT, G4_SONAR_READ_VALID, 2200U, false, 10U);
     g4_app_bridge_record_sonar(&b, G4_SONAR_ID_RIGHT, G4_SONAR_READ_VALID, 2100U, false, 10U);
-    /* TMP36 ~25 C (750 mV -> raw ~931), VBAT ~8.0 V (~85% -> raw ~3310) */
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    /* TMP36 ~25 C (750 mV -> raw ~931), VBAT 4x AA ~6.0 V (100% -> raw ~1733) */
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
 
     /* Passo 1 (t=20 ms): joy_v=+800 (avanti), joy_w=+500 (SX/antiorario -> +1000 mrad/s!) */
     feed_nominal_can(&b, 20U, 800, 500, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
@@ -339,7 +339,7 @@ static void test_h7_isolation_no_double_fault_and_isolate_tx(void)
     reset_supervisor();
     g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_set_selftest_ok(&b, true);
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
 
     /* Avvio in OPERATIONAL con H7 e ESP32 vivi */
     for (k = 1U; k <= 3U; k++) {
@@ -388,7 +388,7 @@ static void test_estop_bypass_and_fail_silent(void)
     reset_supervisor();
     g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_set_selftest_ok(&b, true);
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
 
     feed_nominal_can(&b, 100U, 0, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
     (void)g4_app_bridge_build_supervisor_in(&b, 100U, &g4_supervisor_U);
@@ -435,7 +435,7 @@ static void test_remote_events_and_g0_encoder_fault(void)
     reset_supervisor();
     g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_set_selftest_ok(&b, true);
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
 
     /* Encoder SX guasto da G0 (0x40) -> bit5 in sensor_fault_mask -> DEGRADED_L2 */
     feed_nominal_can(&b, 20U, 1000, 0, ROVER_G0_FAULT_ENC_LEFT, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
@@ -499,7 +499,7 @@ static void test_degraded_recovery_and_tmp36_hw_fault(void)
     reset_supervisor();
     g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
     g4_app_bridge_set_selftest_ok(&b, true);
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
 
     /* 1. Entra in OPERATIONAL */
     for (k = 1U; k <= 3U; k++) {
@@ -512,7 +512,7 @@ static void test_degraded_recovery_and_tmp36_hw_fault(void)
     EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "avvio NORMAL");
 
     /* 2. Guasto HW TMP36 (ADC corto a GND = 0) -> bit 7 in sensor_fault_mask -> DEGRADED_L1 */
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 0U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 0U, 1733U, 10U);
     feed_nominal_can(&b, 80U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
     (void)g4_app_bridge_build_supervisor_in(&b, 80U, &g4_supervisor_U);
     EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0080U) != 0U, "TMP36 ADC=0 setta bit 7");
@@ -522,7 +522,7 @@ static void test_degraded_recovery_and_tmp36_hw_fault(void)
     EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_DEGRADED_L1, "mode sync DEGRADED_L1");
 
     /* 3. Ripristino TMP36 (raw = 931 -> ~25 C) + 55 cicli puliti (1.1 s) -> recovery DEGRADED -> NORMAL! */
-    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 3310U, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 10U);
     for (k = 5U; k <= 60U; k++) {
         uint32_t t = k * 20U;
         feed_nominal_can(&b, t, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);

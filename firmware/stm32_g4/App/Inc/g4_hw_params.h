@@ -49,11 +49,11 @@
 
 #define G4_BATT_DIVIDER_R1_OHM      (33000U)   /**< Resistenza lato V_BATT+ [Ohm] */
 #define G4_BATT_DIVIDER_R2_OHM      (10000U)   /**< Resistenza lato GND [Ohm] */
-#define G4_BATT_CELL_COUNT          (6U)       /**< Celle AA in serie sul pacco monitorato (6x o 4x) */
+#define G4_BATT_CELL_COUNT          (4U)       /**< Celle AA in serie sul pacco monitorato VCC1 (4x AA, 6 V nominali) */
 #define G4_BATT_CELL_EMPTY_MV       (1000U)    /**< 0% carica per cella alcalina [mV] */
 #define G4_BATT_CELL_FULL_MV        (1500U)    /**< 100% carica per cella alcalina [mV] */
-#define G4_BATT_WARN_MV             (G4_BATT_CELL_COUNT * 1200U) /**< ~25% carica: 7200 mV (6x AA) */
-#define G4_BATT_CRIT_MV             (G4_BATT_CELL_COUNT * 1100U) /**< ~10% carica: 6600 mV (6x AA) */
+#define G4_BATT_WARN_MV             (G4_BATT_CELL_COUNT * 1200U) /**< Pre-allarme (1,2 V/cella): 4800 mV su 4x AA */
+#define G4_BATT_CRIT_MV             (G4_BATT_CELL_COUNT * 1100U) /**< Soglia critica (1,1 V/cella): 4400 mV su 4x AA */
 #define G4_BATT_HYST_MV             (300U)     /**< Isteresi rientro batteria [mV] */
 
 #endif /* G4_HW_PARAMS_H */
