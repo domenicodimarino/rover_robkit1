@@ -58,10 +58,7 @@ void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(MOT_EN_FAULT_GPIO_Port, MOT_EN_FAULT_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(MOT_REF_GPIO_Port, MOT_REF_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOD, MOT_REF_Pin|MOT_STBY_RESET_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : SW1_Pin SW2_Pin */
   GPIO_InitStruct.Pin = SW1_Pin|SW2_Pin;

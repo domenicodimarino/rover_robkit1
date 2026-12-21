@@ -55,6 +55,7 @@
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
+extern TIM_HandleTypeDef htim17;
 extern DMA_HandleTypeDef hdma_usart1_rx;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 extern UART_HandleTypeDef huart1;
@@ -88,6 +89,8 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
+  /* Driver dei motori in standby: l'interrupt di TIM17 non gira più */
+  MOT_STBY_RESET_GPIO_Port->BRR = MOT_STBY_RESET_Pin;
 
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
@@ -158,6 +161,29 @@ void TIM6_DAC_LPTIM1_IRQHandler(void)
   /* USER CODE BEGIN TIM6_DAC_LPTIM1_IRQn 1 */
 
   /* USER CODE END TIM6_DAC_LPTIM1_IRQn 1 */
+}
+
+/**
+  * @brief This function handles TIM17 global interrupt.
+  */
+void TIM17_IRQHandler(void)
+{
+  /* USER CODE BEGIN TIM17_IRQn 0 */
+  /* PHASE_A alto da inizio periodo fino a CCR1, poi basso. Il livello si
+     decide dal contatore: un interrupt in ritardo non inverte la fase. */
+  TIM17->SR = ~(TIM_SR_UIF | TIM_SR_CC1IF);
+  if (TIM17->CNT < TIM17->CCR1)
+  {
+    MOT_R_PH_GPIO_Port->BSRR = MOT_R_PH_Pin;
+  }
+  else
+  {
+    MOT_R_PH_GPIO_Port->BRR = MOT_R_PH_Pin;
+  }
+  /* USER CODE END TIM17_IRQn 0 */
+  /* USER CODE BEGIN TIM17_IRQn 1 */
+
+  /* USER CODE END TIM17_IRQn 1 */
 }
 
 /**

@@ -34,12 +34,12 @@
 
 Con la ruota da 65 mm (circonferenza π × 0,065 m = 0,2042 m):
 
-| Parametro | Valore attuale | Valore misurato |
+| Parametro | Valore della dispensa | Valore misurato |
 |---|---:|---:|
 | ROVER_ENCODER_TICKS_PER_REV | 540 | 1092 |
 | ROVER_ENCODER_M_PER_TICK | 0,00037818 | 0,00018700 |
 
-Il cambio in rover_params.h riguarda anche l'odometria (T25): va concordato prima di applicarlo. La misura sarà ripetuta su 20 giri con le ruote mosse dai motori.
+Il 17/12 la misura è stata ripetuta su più giri, sempre girando le ruote a mano (G0 acceso, motori senza tensione): 1093,3 conteggi per giro a destra su 20 giri e 1094,2 a sinistra su 21 (g0_driver_motori_encoder.md, sezione 7). Lo scarto dello 0,1–0,2% viene dal riportare a mano il segno in alto: 1092 è confermato. Il valore è stato portato in rover_params.h, insieme all'odometria, nella PR #31.
 
 ## 4. Log
 
