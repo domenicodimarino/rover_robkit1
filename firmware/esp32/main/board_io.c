@@ -20,6 +20,7 @@
 #include "driver/rmt_tx.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -114,8 +115,14 @@ void board_io_init(void)
 
 #ifdef CONFIG_BRIDGE_LED_WS2812
     board_ws2812_init();
-#endif
     board_io_led_set_rgb(false, false, false);
+    if (s_ws2812_ready) {
+        int64_t init_wait_us = BOARD_WS2812_FRAME_US + BOARD_WS2812_RESET_US;
+        esp_rom_delay_us((uint32_t)init_wait_us);
+    }
+#else
+    board_io_led_set_rgb(false, false, false);
+#endif
 }
 
 void board_io_led_set_rgb(bool red, bool green, bool blue)
@@ -132,8 +139,8 @@ void board_io_led_set_rgb(bool red, bool green, bool blue)
                 int64_t now_us = esp_timer_get_time();
                 int64_t elapsed_us = now_us - last_tx_end_us;
 
-                if ((rmt_tx_wait_all_done(s_ws2812_chan, 0) == ESP_OK) &&
-                    (elapsed_us >= BOARD_WS2812_RESET_US)) {
+                if ((elapsed_us >= BOARD_WS2812_RESET_US) &&
+                    (rmt_tx_wait_all_done(s_ws2812_chan, 0) == ESP_OK)) {
                     static uint8_t ws2812_grb[3] = {0U, 0U, 0U};
                     rmt_transmit_config_t tx_cfg = {0};
 

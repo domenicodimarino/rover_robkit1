@@ -24,8 +24,9 @@
     #define BOARD_PIN_WCET_PROBE    (GPIO_NUM_8)  /**< Pin sonda GPIO opzionale per misure WCET */
     #ifdef CONFIG_BRIDGE_LED_WS2812
         #if ((CONFIG_BRIDGE_LED_WS2812_GPIO >= 4) && (CONFIG_BRIDGE_LED_WS2812_GPIO <= 8)) || \
+            ((CONFIG_BRIDGE_LED_WS2812_GPIO >= 19) && (CONFIG_BRIDGE_LED_WS2812_GPIO <= 20)) || \
             ((CONFIG_BRIDGE_LED_WS2812_GPIO >= 26) && (CONFIG_BRIDGE_LED_WS2812_GPIO <= 37))
-            #error "CONFIG_BRIDGE_LED_WS2812_GPIO non puo usare GPIO 4-8 (CAN/UART/WCET) o 26-37 (Flash/Octal PSRAM)"
+            #error "CONFIG_BRIDGE_LED_WS2812_GPIO non puo usare GPIO 4-8 (CAN/UART/WCET), 19-20 (USB-JTAG) o 26-37 (Flash/Octal PSRAM)"
         #endif
         #define BOARD_PIN_LED_WS2812 ((gpio_num_t)CONFIG_BRIDGE_LED_WS2812_GPIO) /**< Pin LED RGB WS2812 integrato */
     #else
