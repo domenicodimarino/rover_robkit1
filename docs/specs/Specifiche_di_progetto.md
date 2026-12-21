@@ -1,8 +1,14 @@
 # Specifiche di progetto – Mini Rover
 
-**Versione 1.6 – bozza da approvare in gruppo**
+**Versione 1.7 – bozza da approvare in gruppo**
 
 Questo documento dice **cosa costruiamo e con quali scelte**. Chi fa cosa lo decide il gruppo: ogni board ha un autore (H7, G4, G0, ESP32).
+
+**Correzioni della v1.7 (21/12, dalle revisioni della PR #40)**
+- Guasti dei motori (4.6): "motore che non risponde" e "motori fermi" valgono solo con un comando **sopra la zona morta**.
+- Misura della velocità delle ruote (4.2): conteggio degli impulsi o tempo tra gli impulsi, **da decidere** dopo le prove a gradino.
+- MISRA (4.0): rimando al punto aperto su `rover.c` di cantools.
+- Punti in discussione (sez. 6): chiusi i due punti della revisione della PR #21; aggiunto il comportamento dopo il giro di 180°.
 
 **Novità della v1.6 (20/12)**
 - **Ostacolo improvviso** (sez. 4.3): vale per tutti e tre i sonar; il rover ruota sul posto, senza avanzare, anche da fermo e con la levetta al centro (REQ-OBB-11 della traccia).
@@ -195,6 +201,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 - Il codice generato non si corregge a mano: si cambiano il modello e le impostazioni (`CastingMode = Standards`, `ParenthesesLevel = Maximum`; indici e calcoli senza segno).
 - Si controlla con `cppcheck --addon=misra --enable=style --std=c99` (copre una parte delle regole) prima di aprire o approvare una PR, anche sui file generati.
 - Sono escluse le librerie di terze parti non modificate (HAL e driver ST, MotionFX, FreeRTOS, Bluepad32); nei file di CubeMX vale per le parti scritte da noi.
+- **Oggi non è conforme** `rover.c`, generato da cantools: come renderlo conforme è un punto aperto (sez. 6).
 
 **Impostazioni dei modelli Simulink:**
 - niente `double` in nessun modello, tutto in `single`;
@@ -221,7 +228,7 @@ La traccia (sez. 5.3, AES) chiede anche di definire: stato globale e partizioni,
 ### 4.2 Velocità e controllo
 - Velocità massima 0,25 m/s, rotazione massima 2 rad/s.
 - **G0** esegue l'anello veloce ogni 10 ms:
-  - misura la velocità di ciascuna ruota dal tempo tra gli impulsi dell'encoder (più preciso del conteggio alle basse velocità, con timeout di velocità zero quando la ruota è ferma);
+  - misura la velocità di ciascuna ruota dal conteggio degli impulsi dell'encoder o dal tempo tra gli impulsi (più preciso alle basse velocità), da decidere dopo le prove a gradino (sez. 6); con il tempo tra gli impulsi serve un timeout di velocità zero quando la ruota è ferma;
   - applica le rampe di accelerazione (0,5 m/s²), frenata dolce (0,35 m/s²) e frenata di emergenza (≥ 1 m/s²);
   - converte velocità e rotazione desiderate nelle velocità delle due ruote (modello uniciclo) e regola ciascuna ruota con un **PID discreto a 10 ms con anti-windup a clamping**, progettato su G(s) = K/(τs+1).
 - **H7 e G4** (ogni 20 ms) mandano solo **dove andare** (velocità e rotazione desiderate) e **come frenare** (normale, dolce, emergenza), con **controllo di direzione diverso sulle due board**:
@@ -332,9 +339,9 @@ In modalità degradata:
 | G0 muto (ESP32 viva) | grave | 0x040 assente da 250 ms, o mai arrivato entro 2 s dall'accensione | stop |
 | Rail 6 V del G0 fuori range | grave | bit 7 di `g0_fault_flags` (0x040) | stop |
 | H7 e G4 morte | grave | ESP32 e G0 non ricevono comandi | stop |
-| Un motore non risponde | grave | ruota ferma anche se comandata, per 0,3 s | stop |
+| Un motore non risponde | grave | ruota ferma anche se comandata sopra la zona morta, per 0,3 s | stop |
 | Driver motori in errore | grave | segnale di guasto del driver | stop |
-| Motori fermi senza errore del driver | grave | nessuna ruota si muove per 0,5 s | stop |
+| Motori fermi senza errore del driver | grave | nessuna ruota si muove per 0,5 s, anche se comandata sopra la zona morta | stop |
 | Un encoder guasto | non grave | la ruota gira (lo confermano l'altro encoder e il giroscopio) ma l'encoder non conta | degradata, livello 2. Tutti e due gli encoder guasti → grave (come motore guasto), stop |
 | IMU guasta | non grave | non risponde, dati bloccati o impossibili, le due IMU non concordano | degradata, livello 1 |
 | Magnetometro (bussola) guasto | non grave | non risponde o dà valori bloccati | degradata, livello 1 |
@@ -347,6 +354,8 @@ In modalità degradata:
 | Batteria ≤ 10% per 2 s | grave | come sopra | stop |
 | Autotest dei sensori H7 non concluso | non grave | autotest non finito entro 2 s dall'accensione | degradata; se l'autotest finisce in ritardo la causa sparisce |
 | SD guasta | – | errore di scrittura | solo avviso |
+
+**Zona morta dei motori** (misurata sul kit, PR #24): la ruota parte da ferma solo da duty 0,30 e in moto si ferma sotto 0,15. Con un comando più basso la ruota ferma non è un guasto.
 
 ### 4.7 Comunicazione
 **Bus CAN a 500 kbit/s.** Ogni messaggio ha un numero di sequenza e un CRC, quindi i messaggi vecchi, ripetuti o rovinati si scartano.
@@ -533,9 +542,9 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 - 0,25 m/s come velocità massima, da confermare con le prove a terra;
 - finestra di tempo per riconoscere un ostacolo in movimento;
 - sonar guasti contati uno per uno o come un unico guasto;
-- misura della velocità delle ruote: tempo tra due impulsi o impulsi in una finestra fissa;
+- misura della velocità delle ruote: tempo tra due impulsi o impulsi in una finestra fissa (si decide dopo le prove a gradino);
 - arbitro dell'ESP32 e lettura del joypad scritti a mano in C invece che in Stateflow;
-- i due punti aperti da Alessandro nella revisione della PR #21;
+- dopo il giro di 180° (sez. 4.4 e 4.10): il rover avanza da solo o torna sotto il comando della levetta (oggi la G4 torna alla levetta)? La traccia (REQ-OPZ-04) dice che "procede avanzando in marcia normale"; H7 e G4 devono fare lo stesso;
 - come rendere conforme a MISRA `rover.c`, generato da cantools (oggi non lo è).
 
 ---
