@@ -112,6 +112,7 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
         "ll_pass": utilization <= ll_bound,
         "ll_d_pass": utilization_d <= ll_bound,
         "all_schedulable": all_schedulable,
+        "chain_output_instant_us": board.get("chain_output_instant_us"),
         "tasks": results,
     }
 
@@ -223,7 +224,9 @@ def compute_end_to_end_chains(
 
     g4_norm_chain_ms = _lookup_rta_ms(g4_norm, "task_supervision") + _lookup_rta_ms(g4_norm, "task_tx")
     g4_deg_chain_ms = _lookup_rta_ms(g4_deg, "task_degraded") + _lookup_rta_ms(g4_deg, "task_tx")
-    h7_chain_ms = _lookup_rta_ms(h7_norm, "task_supervision") + _lookup_rta_ms(h7_norm, "task_tx")
+    # H7: task_can consegna il comando a un istante fisso del ciclo, non appena la catena finisce
+    h7_chain_ms = float(h7_norm["chain_output_instant_us"]) / 1000.0 + _lookup_rta_ms(h7_norm, "task_can")
+    h7_chain_key = "H7_consegna_a_istante_fisso_plus_WCRT_can"
     esp_fwd_ms = 4.0 + _lookup_rta_ms(esp_norm, "task_can_rx_fwd")
     g0_act_ms = 10.0 + _lookup_rta_ms(g0_norm, "task_pid_ramps")
 
@@ -237,7 +240,7 @@ def compute_end_to_end_chains(
                 "WCRT_G4_sup_plus_tx": g4_norm_chain_ms,
                 "WCRT_CAN_G4_SONAR_DIST_0x038": _lookup_can_ms(can_res, "G4_SONAR_DIST"),
                 "attesa_periodo_H7_sup": 20.0,
-                "WCRT_H7_sup_plus_tx": h7_chain_ms,
+                h7_chain_key: h7_chain_ms,
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
@@ -253,7 +256,7 @@ def compute_end_to_end_chains(
                 "WCRT_G4_sup_plus_tx": g4_norm_chain_ms,
                 "WCRT_CAN_G4_SONAR_DIST_0x038": _lookup_can_ms(can_res, "G4_SONAR_DIST"),
                 "attesa_periodo_H7_sup": 20.0,
-                "WCRT_H7_sup_plus_tx": h7_chain_ms,
+                h7_chain_key: h7_chain_ms,
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
@@ -292,7 +295,7 @@ def compute_end_to_end_chains(
                 "periodo_ToF_15Hz": 66.67,
                 "WCRT_H7_tof": _lookup_rta_ms(h7_norm, "task_tof"),
                 "attesa_periodo_H7_sup": 20.0,
-                "WCRT_H7_sup_plus_tx": h7_chain_ms,
+                h7_chain_key: h7_chain_ms,
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
@@ -396,6 +399,15 @@ def render_markdown_report(
             f"| `{br['board_name']}` | {br['mcu']} | `{br['wcet_status']}` | `{br['mode']}` "
             f"| {br['utilization'] * 100.0:.2f}% | {br['utilization_d'] * 100.0:.2f}% "
             f"| {br['ll_bound'] * 100.0:.2f}% | {ud_str} | {rta_str} | {rta_str} |"
+        )
+
+    if not all(br["ll_d_pass"] for br in board_results):
+        lines.extend(
+            [
+                "",
+                "`CHECK` nel test $U_D$: il criterio e solo sufficiente e, superato il bound, non conclude. "
+                "Decide la RTA esatta. Succede dove le deadline sono molto piu corte dei periodi.",
+            ]
         )
 
     lines.extend(["", "---", "", "## 2. Dettaglio Response Time Analysis (RTA) per Board", ""])

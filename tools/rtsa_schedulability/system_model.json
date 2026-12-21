@@ -1,9 +1,9 @@
 {
   "meta": {
     "project": "Mini Rover STEVAL-ROBKIT1",
-    "version": "1.0",
-    "date": "2026-12-10",
-    "author": "Giovanni Adinolfi (P2 - STM32G4)",
+    "version": "1.1",
+    "date": "2026-12-21",
+    "author": "Giovanni Adinolfi (P2 - STM32G4); task set H7: Edmondo Battipaglia (P1 - STM32H7)",
     "end_to_end_limit_ms": 250.0
   },
   "boards": [
@@ -14,6 +14,7 @@
       "wcet_status": "ESTIMATED",
       "blocking_us": 20.0,
       "release_jitter_us": 20.0,
+      "chain_output_instant_us": 7000.0,
       "modes": ["NORMAL", "DEGRADED"],
       "tasks": [
         {
@@ -28,20 +29,20 @@
         },
         {
           "task_id": 1,
-          "name": "task_tof",
-          "priority": 32,
-          "period_us": 66667.0,
-          "deadline_us": 20000.0,
-          "wcet_us": 1500.0,
+          "name": "task_can",
+          "priority": 36,
+          "period_us": 2000.0,
+          "deadline_us": 400.0,
+          "wcet_us": 150.0,
           "measured_wcrt_us": null,
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
           "task_id": 2,
-          "name": "task_imu_mag",
-          "priority": 30,
+          "name": "task_sensors",
+          "priority": 32,
           "period_us": 20000.0,
-          "deadline_us": 20000.0,
+          "deadline_us": 5000.0,
           "wcet_us": 1200.0,
           "measured_wcrt_us": null,
           "modes": ["NORMAL", "DEGRADED"]
@@ -49,35 +50,45 @@
         {
           "task_id": 3,
           "name": "task_supervision",
-          "priority": 28,
+          "priority": 30,
           "period_us": 20000.0,
-          "deadline_us": 20000.0,
+          "deadline_us": 6000.0,
           "wcet_us": 1500.0,
           "measured_wcrt_us": null,
-          "modes": ["NORMAL"]
+          "modes": ["NORMAL", "DEGRADED"]
         },
         {
           "task_id": 4,
           "name": "task_degraded",
-          "priority": 28,
+          "priority": 29,
           "period_us": 20000.0,
-          "deadline_us": 20000.0,
+          "deadline_us": 7000.0,
           "wcet_us": 1000.0,
           "measured_wcrt_us": null,
           "modes": ["DEGRADED"]
         },
         {
           "task_id": 5,
-          "name": "task_tx",
-          "priority": 25,
-          "period_us": 20000.0,
-          "deadline_us": 20000.0,
-          "wcet_us": 600.0,
+          "name": "task_tof",
+          "priority": 27,
+          "period_us": 66667.0,
+          "deadline_us": 15000.0,
+          "wcet_us": 1500.0,
           "measured_wcrt_us": null,
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
           "task_id": 6,
+          "name": "task_uart",
+          "priority": 22,
+          "period_us": 20000.0,
+          "deadline_us": 20000.0,
+          "wcet_us": 300.0,
+          "measured_wcrt_us": null,
+          "modes": ["NORMAL", "DEGRADED"]
+        },
+        {
+          "task_id": 7,
           "name": "task_diag",
           "priority": 12,
           "period_us": 100000.0,
@@ -87,7 +98,7 @@
           "modes": ["NORMAL", "DEGRADED"]
         },
         {
-          "task_id": 7,
+          "task_id": 8,
           "name": "task_sd",
           "priority": 8,
           "period_us": 200000.0,
