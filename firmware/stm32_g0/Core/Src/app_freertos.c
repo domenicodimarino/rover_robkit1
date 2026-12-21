@@ -25,21 +25,29 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include "rover_params.h"
 #include "iwdg.h"
+#include "adc.h"
 #include "tim.h"
 #include "usart.h"
 #include "g0_deadline_check/g0_deadline_check.h"
 #include "g0_motor_driver/g0_motor_driver.h"
 #include "g0_imu/g0_imu.h"
+#include "g0_ident_seq/g0_ident_seq.h"
 #include "i2c.h"
 #include "lsm6dsr_reg.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+/* Sequenza di g0_ident_seq (build_g0_ident_seq.m): 13 livelli da 150 periodi */
+#define G0_SEQ_LIVELLI        (13U)
+#define G0_SEQ_PER_LIVELLO    (150U)
+#define G0_SEQ_CAMPIONI       (G0_SEQ_LIVELLI * G0_SEQ_PER_LIVELLO)
+
 typedef enum {
   G0_T_SAFETY = 0,
   G0_T_MOTOR,
@@ -69,6 +77,24 @@ typedef struct {
   bool fail;
   uint8_t n_miss;
 } g0_deadline_t;
+
+/* Misure della prova a gradino (G0-7), lette via SWD dopo la corsa.
+   Per ogni campione (10 ms) i conteggi del periodo di ogni ruota (avanti positivo);
+   il duty comandato è quello del livello = campione / G0_SEQ_PER_LIVELLO.
+   limitati: periodi in cui il driver ha ridotto il duty del canale A (limite sul gradino) */
+typedef struct {
+  uint32_t magic;
+  uint16_t n;
+  uint16_t saturati;
+  uint16_t limitati;
+  uint8_t stato;
+  uint8_t livelli;
+  uint16_t per_livello;
+  uint16_t vbatt_mv[G0_SEQ_LIVELLI];
+  int16_t duty_deci[G0_SEQ_LIVELLI];
+  int8_t ticks_r[G0_SEQ_CAMPIONI];
+  int8_t ticks_l[G0_SEQ_CAMPIONI];
+} g0_seq_log_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -124,6 +150,24 @@ typedef struct {
 /* Sblocco del bus: al massimo 9 impulsi su SCL, mezzo periodo 5 us (100 kHz) */
 #define G0_I2C_IMPULSI        (9U)
 #define G0_I2C_MEZZO_US       (5U)
+
+/* Prova a gradino: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0G7" */
+#define G0_SEQ_MAGIC          (0x37473047U)
+#define G0_SEQ_VUOTA          (0U)
+#define G0_SEQ_IN_CORSA       (1U)
+#define G0_SEQ_COMPLETA       (2U)
+#define G0_SEQ_INTERROTTA     (3U)
+/* Batteria a metà di ogni livello (75 di 150 periodi), a motore assestato */
+#define G0_SEQ_CAMPIONE_VBAT  (75U)
+/* VBAT su PA1 con partitore 12 k / 10 k: mV = lettura * 3300 * 22 / (4095 * 10) */
+#define G0_VBAT_NUM           (72600U)
+#define G0_VBAT_DEN           (40950U)
+#define G0_ADC_TIMEOUT_MS     (1U)
+/* SW2 avvia la corsa solo dopo essere stato visto rilasciato e poi premuto per 5 periodi */
+#define G0_SEQ_SW2_CICLI      (5U)
+/* Canale A modulato: duty applicato = 2 * CCR1 / periodo di TIM17 - 1 (driver) */
+#define G0_PH_PERIODO         (6400.0F)
+#define G0_SEQ_TOLL_DUTY      (0.005F)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -153,6 +197,10 @@ static bool g0_imu_pronta;
 static uint32_t g0_imu_letture;
 static uint32_t g0_imu_senza;
 static uint32_t g0_imu_err_i2c;
+/* Prova a gradino: SW2 (o il debugger con g0_seq_avvia) avvia una sola corsa per
+   accensione; le misure restano in g0_seq_log fino allo scarico via SWD */
+static volatile bool g0_seq_avvia;
+static volatile g0_seq_log_t g0_seq_log;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -208,6 +256,10 @@ static void g0_report(void);
 static void g0_motors_off(void);
 static void g0_phase_a_stop(void);
 static void g0_motor_step(void);
+static bool g0_seq_step(void);
+static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r);
+static int8_t g0_seq_satura(int16_t ticks);
+static uint16_t g0_vbatt_mv(void);
 static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static bool g0_imu_init(void);
@@ -281,6 +333,11 @@ void MX_FREERTOS_Init(void) {
   }
   (void)HAL_TIM_Base_Start(&htim14);
   g0_imu_initialize();
+  g0_ident_seq_initialize();
+  g0_seq_log.magic = G0_SEQ_MAGIC;
+  g0_seq_log.livelli = (uint8_t)G0_SEQ_LIVELLI;
+  g0_seq_log.per_livello = (uint16_t)G0_SEQ_PER_LIVELLO;
+  (void)HAL_ADCEx_Calibration_Start(&hadc1);
   /* PWM a zero e driver in standby fino al primo passo di tMotor */
   g0_motor_driver_initialize();
   (void)HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
@@ -724,11 +781,24 @@ static void g0_phase_a_stop(void)
 static void g0_motor_step(void)
 {
   const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
+  static uint16_t seq_cmd;
+  bool prova = g0_seq_step();
 
   g0_motor_driver_U.enable = !g0_fail_silent;
-  g0_motor_driver_U.duty_r = g0_duty_r;
-  g0_motor_driver_U.duty_l = g0_duty_l;
-  g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+  if (prova)
+  {
+    /* Duty della sequenza; il contatore dei comandi avanza a ogni periodo */
+    seq_cmd++;
+    g0_motor_driver_U.duty_r = g0_ident_seq_Y.duty_r;
+    g0_motor_driver_U.duty_l = g0_ident_seq_Y.duty_l;
+    g0_motor_driver_U.cmd_seq = seq_cmd;
+  }
+  else
+  {
+    g0_motor_driver_U.duty_r = g0_duty_r;
+    g0_motor_driver_U.duty_l = g0_duty_l;
+    g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+  }
   g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
   g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
   g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
@@ -785,6 +855,135 @@ static void g0_motor_step(void)
     }
   }
   taskEXIT_CRITICAL();
+
+  if (prova)
+  {
+    g0_seq_registra(y, g0_ident_seq_Y.duty_r);
+  }
+}
+
+/* Passo della sequenza a gradini: vero se in questo periodo comanda i motori.
+   Ferma con il fail-silent (anche SW1); una nuova corsa solo con le misure vuote */
+static bool g0_seq_step(void)
+{
+  const ExtY_g0_ident_seq_T *s = &g0_ident_seq_Y;
+  static bool sw2_rilasciato;
+  static uint8_t sw2_premuto;
+  bool avvia;
+
+  /* Un ingresso basso fin dall'accensione non avvia nulla */
+  if (HAL_GPIO_ReadPin(SW2_GPIO_Port, SW2_Pin) == GPIO_PIN_RESET)
+  {
+    if (sw2_rilasciato && (sw2_premuto < G0_SEQ_SW2_CICLI))
+    {
+      sw2_premuto++;
+    }
+  }
+  else
+  {
+    sw2_rilasciato = true;
+    sw2_premuto = 0U;
+  }
+  avvia = g0_seq_avvia || (sw2_premuto >= G0_SEQ_SW2_CICLI);
+
+  g0_ident_seq_U.avvia = avvia && (g0_seq_log.stato == G0_SEQ_VUOTA);
+  g0_ident_seq_U.ferma = g0_fail_silent;
+  g0_ident_seq_step();
+
+  if (s->registra && (g0_seq_log.stato == G0_SEQ_VUOTA))
+  {
+    /* Dopo la corsa il driver torna ai duty del debugger: si riparte da fermo */
+    g0_duty_r = 0.0F;
+    g0_duty_l = 0.0F;
+    g0_seq_log.stato = G0_SEQ_IN_CORSA;
+  }
+  else if ((!s->registra) && (g0_seq_log.stato == G0_SEQ_IN_CORSA))
+  {
+    g0_seq_log.stato = (s->fine && (g0_seq_log.n == (uint16_t)G0_SEQ_CAMPIONI)) ?
+                       G0_SEQ_COMPLETA : G0_SEQ_INTERROTTA;
+  }
+  else
+  {
+    /* nessun cambio */
+  }
+  return s->registra;
+}
+
+/* Salva i conteggi del periodo, il duty di ogni livello al suo inizio e, a metà di
+   ogni livello, la tensione della batteria. Una sequenza più lunga del buffer
+   risulta interrotta */
+static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r)
+{
+  uint16_t n = g0_seq_log.n;
+
+  if (n < (uint16_t)G0_SEQ_CAMPIONI)
+  {
+    uint16_t livello = n / (uint16_t)G0_SEQ_PER_LIVELLO;
+    uint16_t passo = n % (uint16_t)G0_SEQ_PER_LIVELLO;
+
+    g0_seq_log.ticks_r[n] = g0_seq_satura(y->ticks_r);
+    g0_seq_log.ticks_l[n] = g0_seq_satura(y->ticks_l);
+    if (passo == 0U)
+    {
+      float deci = duty_r * 1000.0F;
+      g0_seq_log.duty_deci[livello] = (int16_t)((deci >= 0.0F) ? (deci + 0.5F) : (deci - 0.5F));
+    }
+    if (passo == (uint16_t)G0_SEQ_CAMPIONE_VBAT)
+    {
+      g0_seq_log.vbatt_mv[livello] = g0_vbatt_mv();
+    }
+    if (y->mod_a)
+    {
+      float applicato = ((2.0F * (float)y->ccr_ph_a) / G0_PH_PERIODO) - 1.0F;
+      if (fabsf(applicato - duty_r) > G0_SEQ_TOLL_DUTY)
+      {
+        g0_seq_log.limitati++;
+      }
+    }
+    g0_seq_log.n = (uint16_t)(n + 1U);
+  }
+  else
+  {
+    g0_seq_log.stato = G0_SEQ_INTERROTTA;
+  }
+}
+
+/* Conteggi del periodo in un byte (circa 14 a duty 0,9); i valori tagliati si contano */
+static int8_t g0_seq_satura(int16_t ticks)
+{
+  int16_t v = ticks;
+
+  if (v > (int16_t)INT8_MAX)
+  {
+    v = (int16_t)INT8_MAX;
+    g0_seq_log.saturati++;
+  }
+  else if (v < (int16_t)INT8_MIN)
+  {
+    v = (int16_t)INT8_MIN;
+    g0_seq_log.saturati++;
+  }
+  else
+  {
+    /* nel campo */
+  }
+  return (int8_t)v;
+}
+
+/* Tensione della batteria in mV (ADC1 canale 1, PA1); 0 se la conversione non riesce */
+static uint16_t g0_vbatt_mv(void)
+{
+  uint32_t mv = 0U;
+
+  if (HAL_ADC_Start(&hadc1) == HAL_OK)
+  {
+    if (HAL_ADC_PollForConversion(&hadc1, G0_ADC_TIMEOUT_MS) == HAL_OK)
+    {
+      mv = (HAL_ADC_GetValue(&hadc1) * G0_VBAT_NUM) / G0_VBAT_DEN;
+    }
+    (void)HAL_ADC_Stop(&hadc1);
+  }
+  return (uint16_t)mv;
 }
 
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic)

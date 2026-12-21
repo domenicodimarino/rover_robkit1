@@ -6,6 +6,7 @@ Ogni cartella contiene il codice C generato da un modello in `models/matlab_stat
 |---|---|---|
 | `g0_motor_driver/` | `g0_motor_driver.slx` | tMotor (10 ms) |
 | `g0_imu/` | `g0_imu.slx` | tImuOdo (20 ms) |
+| `g0_ident_seq/` | `g0_ident_seq.slx` | tMotor (10 ms), solo durante le prove a gradino (G0-7) |
 | `g0_deadline_check/` | `g0_deadline_check.slx` | rientrante, un'istanza per task periodico, a ogni job |
 | `g0_filtro_test/` | `g0_filtro_test.slx` | solo prova SIL della catena di generazione, non chiamato dal firmware |
 
@@ -27,4 +28,4 @@ Nessuna segnalazione sulle regole mandatory e required.
 
 | Regola | Categoria | File | Motivo |
 |---|---|---|---|
-| 8.7 | advisory | `g0_motor_driver.c`, `g0_imu.c`, `g0_deadline_check.c`, `g0_filtro_test.c` | `<modello>_initialize()`, `<modello>_step()`, gli ingressi `<modello>_U` e il puntatore `<modello>_M` sono l'interfaccia del modello, dichiarata `extern` nel `.h` generato: funzioni e ingressi li usano `app_freertos.c` e le prove SIL (`g0_filtro_test` solo la prova SIL). In `g0_deadline_check.c`, rientrante, la segnalazione riguarda solo le due funzioni. Il puntatore `<modello>_M` fa parte dell'interfaccia standard di Embedded Coder e non si toglie dalla configurazione. cppcheck analizza un file alla volta e non vede gli usi negli altri file. |
+| 8.7 | advisory | `g0_motor_driver.c`, `g0_imu.c`, `g0_deadline_check.c`, `g0_filtro_test.c`, `g0_ident_seq.c` | `<modello>_initialize()`, `<modello>_step()`, gli ingressi `<modello>_U` e il puntatore `<modello>_M` sono l'interfaccia del modello, dichiarata `extern` nel `.h` generato: funzioni e ingressi li usano `app_freertos.c` e le prove SIL (`g0_filtro_test` solo la prova SIL). In `g0_deadline_check.c`, rientrante, la segnalazione riguarda solo le due funzioni. Il puntatore `<modello>_M` fa parte dell'interfaccia standard di Embedded Coder e non si toglie dalla configurazione. cppcheck analizza un file alla volta e non vede gli usi negli altri file. |

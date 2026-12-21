@@ -7,6 +7,7 @@ function run_g0_codegen()
 %     g0_deadline_check -> sil_g0_deadline/
 %     g0_motor_driver   -> sil_g0_motor_driver/
 %     g0_imu            -> sil_g0_imu/
+%     g0_ident_seq      -> sil_g0_ident_seq/
 %   I modelli non vengono modificati.
 %
 % Mini Rover STEVAL-ROBKIT1
@@ -20,6 +21,7 @@ silDir = fullfile(repo, 'tests', 'unit', 'sil_g0_filtro');
 dlDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_deadline');
 mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
 imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
+isDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_ident_seq');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -33,6 +35,9 @@ end
 if ~exist(fullfile(mdlDir, 'g0_imu.slx'), 'file')
     build_g0_imu();
 end
+if ~exist(fullfile(mdlDir, 'g0_ident_seq.slx'), 'file')
+    build_g0_ident_seq();
+end
 if ~exist(silDir, 'dir')
     mkdir(silDir);
 end
@@ -44,6 +49,9 @@ if ~exist(mdDir, 'dir')
 end
 if ~exist(imDir, 'dir')
     mkdir(imDir);
+end
+if ~exist(isDir, 'dir')
+    mkdir(isDir);
 end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
@@ -73,7 +81,11 @@ scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
 genera_modello(mdlDir, work, ecRoot, 'g0_imu');
 scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
 
-fprintf('Codice in %s, vettori SIL in %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir);
+[us, ys] = simula_ident_seq(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_ident_seq');
+scrivi_vettori_ident_seq(fullfile(isDir, 'sil_vectors.h'), us, ys);
+
+fprintf('Codice in %s, vettori SIL in %s, %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir, isDir);
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -395,6 +407,61 @@ for k = 1:n
             letterale_float(y.acc(k, 1)), letterale_float(y.acc(k, 2)), letterale_float(y.acc(k, 3)), ...
             letterale_float(y.gyr(k, 1)), letterale_float(y.gyr(k, 2)), letterale_float(y.gyr(k, 3)), ...
             bool_c(y.guasto(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_ident_seq(mdlDir)
+% Sequenza di prova (2400 periodi): avvia per 15 periodi e corsa completa
+% (1950 campioni); seconda corsa interrotta da ferma al periodo 2200; avvia e
+% ferma insieme in Attesa (nessuna partenza); poi di nuovo Attesa.
+mdl = 'g0_ident_seq';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 2400;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+u.avvia = (k >= 5 & k < 20) | (k >= 2000 & k < 2010) | (k >= 2300 & k < 2310);
+u.ferma = (k >= 2200 & k < 2250) | (k >= 2300 & k < 2310);
+
+ds = Simulink.SimulationData.Dataset;
+ds = ds.addElement(timeseries(u.avvia, t), 'avvia');
+ds = ds.addElement(timeseries(u.ferma, t), 'ferma');
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+uscite = {'duty_r', 'duty_l', 'registra', 'livello', 'fine'};
+for i = 1:numel(uscite)
+    y.(uscite{i}) = out.yout.getElement(i).Values.Data;
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_ident_seq(file, u, y)
+n = numel(u.avvia);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_ident_seq.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_SEQ_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    bool avvia;\n    bool ferma;\n    float duty_r;\n    float duty_l;\n' ...
+              '    bool registra;\n    uint8_t livello;\n    bool fine;\n} sil_seq_sample_t;\n\n']);
+fprintf(fid, 'static const sil_seq_sample_t SIL_SEQ_VECTORS[SIL_SEQ_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { %s, %s, %s, %s, %s, %uU, %s },\n', ...
+            bool_c(u.avvia(k)), bool_c(u.ferma(k)), ...
+            letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
+            bool_c(y.registra(k)), y.livello(k), bool_c(y.fine(k)));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);
