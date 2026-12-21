@@ -20,6 +20,9 @@ void board_io_init(void);
 
 /**
  * @brief Imposta il colore del LED RGB di stato tenendo conto della polarita hardware.
+ * @note  Con `CONFIG_BRIDGE_LED_WS2812` attivo la chiamata e non bloccante e best-effort:
+ *        se il mutex e occupato o la finestra di reset WS2812B non e ancora trascorsa,
+ *        l'aggiornamento viene scartato senza aggiornare la cache per consentire il retry.
  * @param red   true per accendere il canale rosso.
  * @param green true per accendere il canale verde.
  * @param blue  true per accendere il canale blu.
