@@ -13,7 +13,7 @@
   - Cinematica diretta: `(omega_R_meas, omega_L_meas) -> (v_meas, omega_meas)`.
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_unicycle/` (solo `float`, zero `double`, zero divisioni a runtime).
 - **`models/matlab_stateflow/kinematics/rover_odometry.slx`** (`Ts = 0.02 s`, `20 ms` per task odometria G0):
-  - Integrazione Midpoint da tick encoder `int32` (`1092 tick/giro` = `3 impulsi/giro motore x 4 fronti x riduttore 1:91`, confermato empiricamente su kit G0 in `g0_encoder_impulsi_giro.md`; $K_{\text{enc}} = 0.00018700\text{ m/tick}$ allineato tra modello e `ROVER_ENCODER_M_PER_TICK` in `rover_params.h`, con parametri `r_R`, `r_L` separati per calibrazione UMBmark).
+  - Integrazione Midpoint da tick encoder `int32` (`1092 tick/giro` confermati empiricamente su kit G0 in `g0_encoder_impulsi_giro.md`: `3 impulsi/giro motore x 4 fronti x riduttore ~1:91` dedotto, mentre `UM3457` riporta `1:45` teorico; $K_{\text{enc}} = 0.00018700\text{ m/tick}$ allineato tra modello e `ROVER_ENCODER_M_PER_TICK` in `rover_params.h`, con parametri `r_R`, `r_L` separati per calibrazione UMBmark).
   - Normalizzazione angolo `normalize_angle` in $[-\pi, \pi)$ a complessita costante **O(1)** (zero loop, WCET deterministico) + `reset_pose` (comportamento intenzionale: quando `reset_pose == true`, la posa in uscita viene forzata a `(0, 0, 0)` scartando gli eventuali tick encoder di quel singolo ciclo di reset).
   - Codice C generato in `firmware/stm32_g0/EmbeddedCoder/rover_odometry/` (`cosf`/`sinf`, solo `float`).
 
