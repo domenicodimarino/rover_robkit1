@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Sun Dec 20 22:12:08 2026
+ * C/C++ source code generated on : Mon Dec 21 16:22:07 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -36,15 +36,25 @@
 #define rtmSetErrorStatus(rtm, val)    ((rtm)->errorStatus = (val))
 #endif
 
+/* Block signals (default storage) */
+typedef struct {
+  uint8_t scelta;                      /* '<Root>/Pulsante' */
+} B_g0_ident_seq_T;
+
 /* Block states (default storage) for system '<Root>' */
 typedef struct {
   uint16_t n_per;                      /* '<Root>/Sequenza' */
-  uint8_t is_c3_g0_ident_seq;          /* '<Root>/Sequenza' */
+  uint8_t is_c1_g0_ident_seq;          /* '<Root>/Sequenza' */
+  uint8_t n_rimb;                      /* '<Root>/Pulsante' */
+  uint8_t n_pausa;                     /* '<Root>/Pulsante' */
+  uint8_t is_c3_g0_ident_seq;          /* '<Root>/Pulsante' */
 } DW_g0_ident_seq_T;
 
 /* External inputs (root inport signals with default storage) */
 typedef struct {
-  bool avvia;                          /* '<Root>/avvia' */
+  bool sw2;                            /* '<Root>/sw2' */
+  bool abilita;                        /* '<Root>/abilita' */
+  uint8_t prova_dbg;                   /* '<Root>/prova_dbg' */
   bool ferma;                          /* '<Root>/ferma' */
 } ExtU_g0_ident_seq_T;
 
@@ -55,12 +65,19 @@ typedef struct {
   bool registra;                       /* '<Root>/registra' */
   uint8_t livello;                     /* '<Root>/livello' */
   bool fine;                           /* '<Root>/fine' */
+  uint8_t prova;                       /* '<Root>/prova' */
+  uint8_t livelli;                     /* '<Root>/livelli' */
+  uint16_t periodi;                    /* '<Root>/periodi' */
+  uint8_t pressioni;                   /* '<Root>/pressioni' */
 } ExtY_g0_ident_seq_T;
 
 /* Real-time Model Data Structure */
 struct tag_RTM_g0_ident_seq_T {
   const char * volatile errorStatus;
 };
+
+/* Block signals (default storage) */
+extern B_g0_ident_seq_T g0_ident_seq_B;
 
 /* Block states (default storage) */
 extern DW_g0_ident_seq_T g0_ident_seq_DW;
@@ -93,7 +110,8 @@ extern RT_MODEL_g0_ident_seq_T *const g0_ident_seq_M;
  * Here is the system hierarchy for this model
  *
  * '<Root>' : 'g0_ident_seq'
- * '<S1>'   : 'g0_ident_seq/Sequenza'
+ * '<S1>'   : 'g0_ident_seq/Pulsante'
+ * '<S2>'   : 'g0_ident_seq/Sequenza'
  */
 #endif                                 /* g0_ident_seq_h_ */
 

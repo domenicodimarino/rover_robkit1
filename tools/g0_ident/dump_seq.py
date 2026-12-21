@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Scarico via SWD delle misure della prova a gradino del G0 e conversione in CSV.
+"""Scarico via SWD delle misure delle prove sui motori del G0 e conversione in CSV.
 
 Il firmware del G0 salva in RAM la struttura ``g0_seq_log`` (``app_freertos.c``):
 per ogni periodo di 10 ms i conteggi encoder del periodo delle due ruote (un byte
@@ -9,7 +9,8 @@ Questo script legge la struttura con ``STM32_Programmer_CLI`` in modalità hot
 plug (nessun reset: la RAM resta com'è) e scrive il CSV nello schema ``motor`` di
 ``docs/specs/log_format.md`` (Sez. 3.1), leggibile da ``tools/motor_id/identify.py``.
 
-Il duty di ogni livello è quello registrato dal G0; se è diverso dalla tabella di
+La prova (gradini, zona morta, velocità) è quella registrata dal G0. Anche il duty di
+ogni livello è quello registrato; se è diverso dalla tabella di
 ``build_g0_ident_seq.m`` lo script lo segnala. ``limitati`` conta i periodi in cui il
 driver ha ridotto il duty del canale A (gradino troppo grande per la velocità della
 ruota): se non è zero, ``pwm_r_pct`` non è il duty applicato in quei periodi.
@@ -52,9 +53,14 @@ DEFAULT_OUT_DIR = REPO / "tests" / "integration" / "results" / "edc"
 SEQ_SCRIPT = REPO / "models" / "matlab_stateflow" / "g0" / "build_g0_ident_seq.m"
 SYMBOL = "g0_seq_log"
 
-# Intestazione di g0_seq_log_t: magic, n, saturati, limitati, stato, livelli, per_livello
-HEADER = struct.Struct("<IHHHBBH")
-MAGIC = 0x37473047
+# Intestazione di g0_seq_log_t: magic, n, saturati, limitati, stato, livelli, per_livello,
+# prova, max_livelli; i dump del 21/12/2026 ("G0G7") non hanno gli ultimi due campi
+HEADER = struct.Struct("<IHHHBBHBB")
+MAGIC = 0x38473047
+HEADER_G7 = struct.Struct("<IHHHBBH")
+MAGIC_G7 = 0x37473047
+CAMPIONI_MAX = 1950
+PROVE = {1: "step_openloop", 2: "zona_morta", 3: "velocita"}
 STATI = {0: "vuota", 1: "in_corsa", 2: "completa", 3: "interrotta"}
 
 _CUBE_IDE = "/Applications/STM32CubeIDE.app/Contents/Eclipse/plugins/*/tools/bin/"
@@ -69,6 +75,7 @@ class SeqLog:
     limitati: int
     stato: str
     per_livello: int
+    prova: int
     vbatt_mv: tuple[int, ...]
     duty_deci: tuple[int, ...]
     ticks_r: tuple[int, ...]
@@ -79,18 +86,31 @@ def parse_seq_log(raw: bytes) -> SeqLog:
     """Decodifica i byte di ``g0_seq_log`` (little endian, allineamento del Cortex-M0+)."""
     if len(raw) < HEADER.size:
         raise ValueError(f"Dati troppo corti: {len(raw)} byte")
-    magic, n, saturati, limitati, stato, livelli, per_livello = HEADER.unpack_from(raw, 0)
-    if magic != MAGIC:
+    magic = struct.unpack_from("<I", raw, 0)[0]
+    if magic == MAGIC:
+        (_, n, saturati, limitati, stato, livelli, per_livello,
+         prova, max_livelli) = HEADER.unpack_from(raw, 0)
+        off_vbat = HEADER.size
+        capacita = CAMPIONI_MAX
+        if stato == 0:
+            raise ValueError("Nessuna corsa registrata (stato vuota)")
+    elif magic == MAGIC_G7:
+        _, n, saturati, limitati, stato, livelli, per_livello = HEADER_G7.unpack_from(raw, 0)
+        prova, max_livelli = 1, livelli
+        off_vbat = HEADER_G7.size
+        capacita = livelli * per_livello
+    else:
         raise ValueError(f"Firma non valida: 0x{magic:08X} (attesa 0x{MAGIC:08X})")
     if livelli == 0 or per_livello == 0:
         raise ValueError("Numero di livelli o periodi per livello nullo")
     campioni = livelli * per_livello
-    off_vbat = HEADER.size
-    off_duty = off_vbat + 2 * livelli
-    off_r = off_duty + 2 * livelli
-    off_l = off_r + campioni
-    if len(raw) < off_l + campioni:
-        raise ValueError(f"Dati troppo corti: {len(raw)} byte, attesi {off_l + campioni}")
+    if livelli > max_livelli or campioni > capacita:
+        raise ValueError(f"{livelli} livelli da {per_livello} periodi oltre la capacità")
+    off_duty = off_vbat + 2 * max_livelli
+    off_r = off_duty + 2 * max_livelli
+    off_l = off_r + capacita
+    if len(raw) < off_l + capacita:
+        raise ValueError(f"Dati troppo corti: {len(raw)} byte, attesi {off_l + capacita}")
     if n > campioni:
         raise ValueError(f"Campioni registrati {n} oltre la capacità {campioni}")
     vbatt = struct.unpack_from(f"<{livelli}H", raw, off_vbat)
@@ -103,6 +123,7 @@ def parse_seq_log(raw: bytes) -> SeqLog:
         limitati=limitati,
         stato=STATI.get(stato, f"sconosciuto_{stato}"),
         per_livello=per_livello,
+        prova=prova,
         vbatt_mv=tuple(vbatt),
         duty_deci=tuple(duty),
         ticks_r=tuple(ticks_r),
@@ -110,12 +131,12 @@ def parse_seq_log(raw: bytes) -> SeqLog:
     )
 
 
-def read_levels(script: Path = SEQ_SCRIPT) -> tuple[float, ...]:
-    """Legge la tabella dei livelli di duty da ``build_g0_ident_seq.m``."""
+def read_levels(prova: int = 1, script: Path = SEQ_SCRIPT) -> tuple[float, ...]:
+    """Legge la tabella dei livelli di duty di una prova da ``build_g0_ident_seq.m``."""
     text = script.read_text(encoding="utf-8")
-    match = re.search(r"^livelli\s*=\s*\[([^\]]*)\];", text, re.MULTILINE)
+    match = re.search(rf"^prove\({prova}\)\.livelli\s*=\s*\[([^\]]*)\];", text, re.MULTILINE)
     if match is None:
-        raise ValueError(f"Tabella 'livelli' non trovata in {script}")
+        raise ValueError(f"Livelli della prova {prova} non trovati in {script}")
     return tuple(float(v) for v in match.group(1).split())
 
 
@@ -191,15 +212,15 @@ def read_ram_swd(programmer: str, address: int, size: int) -> bytes:
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Scarica via SWD le misure della prova a gradino del G0 e salva il CSV 'motor'."
+        description="Scarica via SWD le misure delle prove sui motori del G0 e salva il CSV 'motor'."
     )
     p.add_argument("--elf", type=Path, default=DEFAULT_ELF,
                    help="Firmware caricato sulla scheda (per l'indirizzo di g0_seq_log).")
     p.add_argument("--bin", type=Path,
                    help="Usa un dump già salvato invece di leggere la scheda.")
     p.add_argument("--save-bin", type=Path, help="Salva anche il dump grezzo.")
-    p.add_argument("--description", default="step_openloop",
-                   help="Descrizione per il nome del file (default: step_openloop).")
+    p.add_argument("--description",
+                   help="Descrizione per il nome del file (default: nome della prova).")
     p.add_argument("--surface", default="banco",
                    help="Superficie della prova: banco (ruote sollevate) o pavimento.")
     p.add_argument("--fw-commit", help="Commit del firmware caricato.")
@@ -224,14 +245,16 @@ def main(argv: list[str] | None = None) -> int:
 
     log = parse_seq_log(raw)
     samples = build_samples(log)
-    attesi = tuple(pwm_pct_to_deci(100.0 * v) for v in read_levels())
+    attesi = tuple(pwm_pct_to_deci(100.0 * v) for v in read_levels(log.prova))
     if log.duty_deci != attesi:
         print(f"Attenzione: duty registrati {log.duty_deci} diversi da build_g0_ident_seq.m",
               file=sys.stderr)
+    descrizione = args.description or PROVE.get(log.prova, f"prova_{log.prova}")
     meta = {
         "board": "g0",
         "date": datetime.now().strftime("%Y-%m-%d"),
-        "test": args.description,
+        "test": descrizione,
+        "prova": str(log.prova),
         "surface": args.surface,
         "source": "g0_seq_log via SWD",
         "stato": log.stato,
@@ -243,9 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         meta["fw_commit"] = args.fw_commit.strip()
     if args.notes:
         meta["notes"] = args.notes.strip()
-    out = args.out if args.out is not None else args.out_dir / build_log_filename(args.description)
+    out = args.out if args.out is not None else args.out_dir / build_log_filename(descrizione)
     count = write_motor_csv(out, samples, meta)
-    print(f"{count} campioni ({log.stato}, saturati {log.saturati}, "
+    print(f"Prova {log.prova} ({PROVE.get(log.prova, 'sconosciuta')}): {count} campioni ({log.stato}, saturati {log.saturati}, "
           f"limitati {log.limitati}) -> {out}")
     if log.stato != "completa":
         print("Attenzione: corsa non completa", file=sys.stderr)

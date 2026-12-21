@@ -6,7 +6,7 @@ Ogni cartella contiene il codice C generato da un modello in `models/matlab_stat
 |---|---|---|
 | `g0_motor_driver/` | `g0_motor_driver.slx` | tMotor (10 ms) |
 | `g0_imu/` | `g0_imu.slx` | tImuOdo (20 ms) |
-| `g0_ident_seq/` | `g0_ident_seq.slx` | tMotor (10 ms), solo durante le prove a gradino (G0-7) |
+| `g0_ident_seq/` | `g0_ident_seq.slx` | tMotor (10 ms), solo durante le prove sui motori (G0-7) |
 | `g0_deadline_check/` | `g0_deadline_check.slx` | rientrante, un'istanza per task periodico, a ogni job |
 | `g0_filtro_test/` | `g0_filtro_test.slx` | solo prova SIL della catena di generazione, non chiamato dal firmware |
 

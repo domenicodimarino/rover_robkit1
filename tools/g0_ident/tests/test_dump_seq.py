@@ -9,8 +9,11 @@ import tempfile
 import unittest
 
 from tools.g0_ident.dump_seq import (
+    CAMPIONI_MAX,
     HEADER,
+    HEADER_G7,
     MAGIC,
+    MAGIC_G7,
     build_samples,
     main,
     parse_seq_log,
@@ -20,6 +23,7 @@ from tools.motor_id.common import read_motor_csv
 
 LIVELLI = 13
 PER_LIVELLO = 150
+MAX_LIVELLI = 30
 CAMPIONI = LIVELLI * PER_LIVELLO
 
 
@@ -27,17 +31,19 @@ DUTY = [0, 400, 600, 800, 600, 400, 0, -400, -600, -800, -600, -400, 0]
 
 
 def _dump(n: int, ticks_r: list[int], ticks_l: list[int], *, stato: int = 2,
-          magic: int = MAGIC) -> bytes:
-    """Byte di g0_seq_log come in RAM (struttura da 3968 byte)."""
-    pad_r = ticks_r + [0] * (CAMPIONI - len(ticks_r))
-    pad_l = ticks_l + [0] * (CAMPIONI - len(ticks_l))
-    vbatt = [6000 + 10 * i for i in range(LIVELLI)]
-    return (HEADER.pack(magic, n, 1, 2, stato, LIVELLI, PER_LIVELLO)
-            + struct.pack(f"<{LIVELLI}H", *vbatt)
-            + struct.pack(f"<{LIVELLI}h", *DUTY)
-            + struct.pack(f"<{CAMPIONI}b", *pad_r)
-            + struct.pack(f"<{CAMPIONI}b", *pad_l)
-            + b"\x00\x00")
+          magic: int = MAGIC, prova: int = 1, duty: list[int] | None = None,
+          per_livello: int = PER_LIVELLO) -> bytes:
+    """Byte di g0_seq_log come in RAM (struttura da 4036 byte)."""
+    duty = DUTY if duty is None else duty
+    pad_r = ticks_r + [0] * (CAMPIONI_MAX - len(ticks_r))
+    pad_l = ticks_l + [0] * (CAMPIONI_MAX - len(ticks_l))
+    zeri = [0] * (MAX_LIVELLI - len(duty))
+    vbatt = [6000 + 10 * i for i in range(len(duty))] + zeri
+    return (HEADER.pack(magic, n, 1, 2, stato, len(duty), per_livello, prova, MAX_LIVELLI)
+            + struct.pack(f"<{MAX_LIVELLI}H", *vbatt)
+            + struct.pack(f"<{MAX_LIVELLI}h", *(duty + zeri))
+            + struct.pack(f"<{CAMPIONI_MAX}b", *pad_r)
+            + struct.pack(f"<{CAMPIONI_MAX}b", *pad_l))
 
 
 class TestDumpSeq(unittest.TestCase):
@@ -51,6 +57,37 @@ class TestDumpSeq(unittest.TestCase):
         # gradini entro 0,4 (limite del driver sul canale A)
         passi = [abs(b - a) for a, b in zip(livelli, livelli[1:])]
         self.assertLessEqual(max(passi), 0.4 + 1e-9)
+
+    def test_prove_del_modello(self) -> None:
+        for prova, livelli, massimo in ((2, 30, 0.5), (3, 13, 0.9)):
+            v = read_levels(prova)
+            self.assertEqual(len(v), livelli)
+            self.assertEqual(max(v), massimo)
+            self.assertEqual(min(v), -massimo)
+            meta = livelli // 2
+            avanti, indietro = (v[:meta], v[meta:]) if prova == 2 else (v[:7], v[6:])
+            self.assertEqual([-x for x in avanti], [x + 0.0 for x in indietro])
+
+    def test_zona_morta(self) -> None:
+        duty = [round(1000 * v) for v in read_levels(2)]
+        log = parse_seq_log(_dump(CAMPIONI, [1] * CAMPIONI, [2] * CAMPIONI, prova=2,
+                                  duty=duty, per_livello=65))
+        self.assertEqual((log.prova, len(log.vbatt_mv)), (2, 30))
+        self.assertEqual(list(log.duty_deci), duty)
+        self.assertEqual(build_samples(log)[66].pwm_r_pct, 150)
+
+    def test_formato_precedente(self) -> None:
+        raw = (HEADER_G7.pack(MAGIC_G7, CAMPIONI, 0, 0, 2, LIVELLI, PER_LIVELLO)
+               + struct.pack(f"<{LIVELLI}H", *([6000] * LIVELLI))
+               + struct.pack(f"<{LIVELLI}h", *DUTY)
+               + struct.pack(f"<{CAMPIONI}b", *([3] * CAMPIONI))
+               + struct.pack(f"<{CAMPIONI}b", *([4] * CAMPIONI)) + b"\x00\x00")
+        log = parse_seq_log(raw)
+        self.assertEqual((log.prova, log.ticks_r[-1], log.ticks_l[0]), (1, 3, 4))
+
+    def test_nessuna_corsa(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_seq_log(_dump(0, [], [], stato=0))
 
     def test_decodifica(self) -> None:
         ticks_r = [(k % 30) - 15 for k in range(CAMPIONI)]
