@@ -85,7 +85,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (13 episodi, copertura completa Spec v1.7)
+    % 2. Generazione vettori SIL multi-episodio (14 episodi, copertura completa Spec v1.7 + review #61)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -103,10 +103,11 @@ function run_g4_supervisor_codegen()
     [in_e11, out_e11] = build_sil_episode_11(model_name, ts); % Scenario 8c: consenso H7<->G4 (disaccordo v e h7_mode solo loggato)
     [in_e12, out_e12] = build_sil_episode_12(model_name, ts); % Spec v1.7: ostacolo improvviso sonar SX da fermo (>=45 deg + rearm) + G0 muto (fc=8)
     [in_e13, out_e13] = build_sil_episode_13(model_name, ts); % Spec v1.7: guida manuale Regole 1-3-6 + AUTO graduale <=1m -> rotazione >=45 deg
+    [in_e14, out_e14] = build_sil_episode_14(model_name, ts); % Review #61: pareti vicine 800/650 mm (retro/rotazione/sblocco) + curva + sfondo 2.8m + ToF
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10, in_e11, in_e12, in_e13}, ...
-        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10, out_e11, out_e12, out_e13});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10, in_e11, in_e12, in_e13, in_e14}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10, out_e11, out_e12, out_e13, out_e14});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -445,6 +446,30 @@ function [inp, out] = build_sil_episode_13(model_name, ts)
     inp.v_right_mms(93:end)    = int16(0);
     inp.sonar_front_mm(127:end)= uint16(2200);
     inp.g0_alive(140:160)      = uint8(0);    % G0 muto al 13o ciclo (k=152) -> FAULT_STOP (fc=8)
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_14(model_name, ts)
+    % Review PR #61: pareti 800/650 mm (retro, rotazione, sblocco AUTO/MAN), ToF retro, DEGRADED ToF 45 deg
+    N = 120;
+    inp = base_inp(N, ts);
+    inp.sonar_left_mm(1:25)    = uint16(800);
+    inp.sonar_right_mm(1:25)   = uint16(800);
+    inp.sonar_front_mm(6:25)   = uint16(600);
+    inp.joy_y(6:10)            = int16(800);
+    inp.joy_y(11:16)           = int16(-1000);
+    inp.joy_x(17:22)           = int16(-500);
+    inp.sonar_left_mm(26:50)   = uint16(650);
+    inp.sonar_right_mm(26:50)  = uint16(650);
+    inp.sonar_front_mm(26:29)  = uint16(2500);
+    inp.sonar_front_mm(30:35)  = uint16(600);
+    inp.sonar_front_mm(36:50)  = uint16(2500);
+    inp.joy_y(36:42)           = int16(800);
+    inp.tof_min_mm(52:58)      = uint16(120);
+    inp.joy_y(52:58)           = int16(-1000);
+    inp.joy_buttons(62:63)     = uint8(8); % AUTONOMOUS
+    inp.sensor_fault_mask(64:120) = uint16(16); % IMU fault -> DEGRADED_L1
+    inp.tof_min_mm(68:69)      = uint16(120); % 2 cicli ToF basso -> completa 33 cicli (~45 deg)
     out = sim_episode(model_name, inp);
 end
 

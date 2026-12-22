@@ -531,7 +531,7 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
         bool g0_alive = is_fresh(ctx->has_g0_wheel_rx,
                                  ctx->g0_wheel_rx_ms,
                                  now_ms,
-                                 ((uint32_t)2U * (uint32_t)ROVER_PERIOD_SUPERVISOR_MS));
+                                 ((uint32_t)ROVER_PERIOD_SUPERVISOR_MS + (uint32_t)5U));
         uint16_t sf_mask = 0U;
         g4_link_source_t src_tof;
         g4_link_source_t src_att;

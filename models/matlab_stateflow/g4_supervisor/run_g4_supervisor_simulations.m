@@ -181,7 +181,50 @@ function results = run_g4_supervisor_simulations()
     assert(out3c.w_cmd_mrads(42) == -1200, 'S3c: continua rotazione fino ad almeno 45 deg (33 cicli)');
     assert(out3c.v_cmd_mms(50) == 0 && out3c.w_cmd_mrads(50) == 0, ...
         'S3c: dopo >=45 deg con fronte libero si ferma e re-arma senza ri-triggerare sul 550 mm residuo');
-    fprintf('[PASS] Scenario 3: Ostacolo improvviso 3 sonar (SX libero, parita DX, laterale da fermo >=45 deg + rearm)\n');
+
+    % S3d: Review PR #61 - Ostacolo improvviso con pareti vicine (senza lati liberi):
+    %   A) pareti 800 mm + improvviso 600 mm: avanti resta fermo, retro (-100) e rotazione (+1000) passano (Regole 4-5)
+    %   B) pareti fisse 650 mm + improvviso 600 mm poi tolto (2500 mm): si sblocca subito in MANUAL e AUTONOMOUS
+    %   C) leggera curva in marcia (v_L=220, v_R=160, dv=60 <= 135) + improvviso DX (2500->400): reagisce!
+    N3d = 75;
+    in3d = make_default_inputs(N3d, ts);
+    in3d.sonar_left_mm(1:25)  = uint16(800);
+    in3d.sonar_right_mm(1:25) = uint16(800);
+    in3d.sonar_front_mm(6:25) = uint16(600); % improvviso 2500 -> 600 senza lati liberi
+    in3d.joy_y(6:10)          = int16(800);  % avanti -> resta fermo (v=0, brake=2)
+    in3d.joy_y(11:16)         = int16(-1000);% retro -> passa (-100, brake=0)
+    in3d.joy_y(17:22)         = int16(0);
+    in3d.joy_x(17:22)         = int16(-500); % rotazione sul posto SX -> passa (+1000, brake=0)
+    % k=26..35: pareti fisse 650 mm (gia presenti, salto 800->650 = 150 < 300), poi ostacolo 600->2500 mm
+    in3d.sonar_left_mm(26:55)  = uint16(650);
+    in3d.sonar_right_mm(26:55) = uint16(650);
+    in3d.sonar_front_mm(26:29) = uint16(2500);
+    in3d.sonar_front_mm(30:35) = uint16(600);  % improvviso 2500 -> 600 con pareti fisse 650 mm
+    in3d.sonar_front_mm(36:55) = uint16(2500); % ostacolo tolto!
+    in3d.joy_y(36:44)          = int16(800);   % in MANUAL deve ripartire (+200)!
+    in3d.joy_buttons(45:46)    = uint8(8);     % CLICK_AUTO -> AUTONOMOUS: deve andare (+180)!
+    % k=58..75: leggera curva in marcia (220/160) + improvviso su sonar DX (2500->400) -> frena emergenza!
+    in3d.joy_buttons(56:57)    = uint8(8);     % torna MANUAL
+    in3d.sonar_left_mm(56:75)  = uint16(2500);
+    in3d.sonar_right_mm(56:62) = uint16(2500);
+    in3d.sonar_right_mm(63:75) = uint16(400);  % improvviso DX durante curva leggera!
+    in3d.joy_y(58:75)          = int16(800);
+    in3d.v_left_mms(58:68)     = int16(220);
+    in3d.v_right_mms(58:68)    = int16(160);   % dv = 60 <= 135 -> curva leggera, NON sospende improvviso!
+    out3d = run_one_sim(model_name, in3d, ts);
+    assert(out3d.v_cmd_mms(8) == 0 && out3d.w_cmd_mrads(8) == 0 && out3d.brake_mode(8) == 2, ...
+        'S3d: improvviso senza lati liberi con levetta avanti resta fermo');
+    assert(out3d.v_cmd_mms(14) == -100 && out3d.brake_mode(14) == 0, ...
+        'S3d: improvviso senza lati liberi lascia passare retromarcia in manuale (Regole 4-5)');
+    assert(out3d.v_cmd_mms(20) == 0 && out3d.w_cmd_mrads(20) == 1000 && out3d.brake_mode(20) == 0, ...
+        'S3d: improvviso senza lati liberi lascia passare rotazione sul posto in manuale (Regole 4-5)');
+    assert(out3d.v_cmd_mms(40) == 200 && out3d.brake_mode(40) == 0, ...
+        'S3d: rimosso ostacolo davanti con pareti fisse 650 mm riparte avanti in MANUAL');
+    assert(out3d.v_cmd_mms(50) == 180 && out3d.drive_mode(50) == 1, ...
+        'S3d: rimosso ostacolo davanti con pareti fisse 650 mm avanza in AUTONOMOUS');
+    assert(out3d.v_cmd_mms(65) == 0 && out3d.brake_mode(65) == 2, ...
+        'S3d: improvviso laterale DX durante leggera curva in marcia attiva frenata emergenza');
+    fprintf('[PASS] Scenario 3: Ostacolo improvviso 3 sonar + pareti vicine (retro/rotazione/sblocco) + curva leggera\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 4: Ostacolo in movimento (1500..3000 mm, L -> F in 15 cicli)
@@ -219,8 +262,24 @@ function results = run_g4_supervisor_simulations()
     in4b.sonar_left_mm(16:end)= uint16(3500); % lato SX esce dalla fascia mentre F e R erano gia a 2500!
     out4b = run_one_sim(model_name, in4b, ts);
     assert(all(out4b.w_cmd_mrads(10:end) == 0), 'S4b: pareti statiche in 1500..3000 non devono triggerare evitamento');
-    fprintf('[PASS] Scenario 4: Ostacolo in movimento L->F (v=%d, w=%d) + zero falsi trigger su statici\n', ...
-        out4.v_cmd_mms(55), out4.w_cmd_mrads(55));
+
+    % S4c: Ostacolo in movimento su sfondo < 3 m (2800 mm): stacco >= 200 mm su SX (2200) poi F (2100) -> sterza SX!
+    N4c = 70;
+    in4c = make_default_inputs(N4c, ts);
+    in4c.joy_y(:)             = int16(800);
+    in4c.v_left_mms(:)        = int16(200);
+    in4c.v_right_mms(:)       = int16(200);
+    in4c.sonar_front_mm(:)    = uint16(2800);
+    in4c.sonar_left_mm(:)     = uint16(2800);
+    in4c.sonar_right_mm(:)    = uint16(2800);
+    in4c.sonar_left_mm(15:20) = uint16(2200); % stacco 600 mm >= 200 mm
+    in4c.sonar_front_mm(35:40)= uint16(2100); % age = 20 cicli, stacco 700 mm >= 200 mm
+    in4c.v_left_mms(36:60)    = int16(146);
+    in4c.v_right_mms(36:60)   = int16(254);
+    out4c = run_one_sim(model_name, in4c, ts);
+    assert(out4c.v_cmd_mms(42) == 200 && out4c.w_cmd_mrads(42) >= 800, ...
+        'S4c: ostacolo in movimento su sfondo 2.8 m deve comunque sterzare verso SX (+800)');
+    fprintf('[PASS] Scenario 4: Ostacolo in movimento L->F (sfondo >3m e 2.8m) + zero falsi trigger su statici\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 5: Rotazione 180 deg (CLICK_180) + Retromarcia diretta con levetta indietro (Spec. Sez. 4.4)
@@ -292,6 +351,15 @@ function results = run_g4_supervisor_simulations()
         'S6: ToF <= 150 mm da fermo in AUTO -> rotazione lato libero (parita DX -1200)');
     assert(out6.brake_mode(122) == 2 && out6.v_cmd_mms(122) == 0, 'S6: Cliff -> EMERGENCY');
     assert(out6.brake_mode(148) == 2 && out6.v_cmd_mms(148) == 0, 'S6: Pitch > 20 deg -> EMERGENCY');
+
+    % S6b: ToF <= 150 mm in OPERATIONAL MANUAL da fermo -> consente retromarcia (-100, Regola 4)
+    N6b = 20;
+    in6b = make_default_inputs(N6b, ts);
+    in6b.tof_min_mm(5:15) = uint16(120);
+    in6b.joy_y(5:15)      = int16(-1000);
+    out6b = run_one_sim(model_name, in6b, ts);
+    assert(out6b.v_cmd_mms(10) == -100 && out6b.brake_mode(10) == 0, ...
+        'S6b: ToF <= 150 mm in OPERATIONAL MANUAL da fermo consente retromarcia (-100)');
     fprintf('[PASS] Scenario 6: Boot senza joypad (MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch\n');
 
     % -------------------------------------------------------------------------
@@ -490,6 +558,18 @@ function results = run_g4_supervisor_simulations()
     out7j = run_one_sim(model_name, in7j, ts);
     assert(out7j.fsm_state(6) == 3 && out7j.estop_req(6) == 1 && out7j.fault_code(6) == 5, ...
         'S7j: entrambi gli encoder guasti via g0_fault_flags=0x0C -> FAULT_STOP (fault_code=5)');
+
+    % Sub-run 7k: DEGRADED AUTONOMOUS con ToF <= 150 mm per 2 cicli -> completa comunque 45 deg (33 cicli)!
+    N7k = 60;
+    in7k = make_default_inputs(N7k, ts);
+    in7k.joy_buttons(3:4)       = uint8(8); % AUTONOMOUS
+    in7k.sensor_fault_mask(5:55)= uint16(16); % IMU fault -> DEGRADED_L1
+    in7k.tof_min_mm(10:11)      = uint16(120); % ToF basso solo per 2 cicli (k=10..11)
+    out7k = run_one_sim(model_name, in7k, ts);
+    assert(out7k.fsm_state(25) == 2 && out7k.w_cmd_mrads(25) == -1200 && out7k.v_cmd_mms(25) == 0, ...
+        'S7k: ToF <= 150 mm in DEGRADED AUTO continua la rotazione fino a 45 deg anche dopo ToF libero');
+    assert(out7k.v_cmd_mms(46) == 120 && out7k.w_cmd_mrads(46) == 0, ...
+        'S7k: riparte a 120 mm/s dopo completati i 33 cicli (~45 deg)');
 
     fprintf('[PASS] Scenario 7: DEGRADED_L1/L2 + AUTO/MAN DEGRADED + ToF bit5 + retro in moto + doppio encoder grave\n');
 
