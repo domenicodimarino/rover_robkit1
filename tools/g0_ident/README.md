@@ -16,6 +16,15 @@ Stesso duty sulle due ruote, 19,5 s e 1950 campioni a 10 ms per ogni prova. Si v
 - Un tasto già basso all'accensione non conta. Si fa una sola corsa per accensione.
 - Con il debugger la prova parte anche scrivendo `g0_seq_avvia` = 1, 2 o 3.
 
+Le prove del controllo delle ruote danno velocità e rotazione al posto del duty e passano da rampe, uniciclo e `g0_motor_ctrl`. Partono solo dal debugger, con i LED spenti; 10 livelli da 1,95 s:
+
+| `g0_seq_avvia` | Prova | Livelli |
+|---:|---|---|
+| 4 | marcia | `0 → 0,05 → 0,10 → 0,15 → 0,20 → 0,10 → 0 → -0,10 → -0,20 → 0` m/s |
+| 5 | manovre | `0 → 0,10 → -0,10` m/s, `2 → -2` rad/s sul posto, `0,20` m/s con `2` rad/s, `0,20` m/s, frenata dolce, `0,20` m/s, frenata di emergenza |
+
+Uno stop dell'ESP32, un suo comando che muove il rover o lo frena in emergenza, i comandi scaduti e il fail-silent interrompono qualsiasi prova.
+
 Il driver limita il duty del canale A (ruota destra) a ±0,4 da quello che corrisponde alla velocità della ruota (1570 conteggi/s per duty 1):
 
 - nelle prove 1 e 3 i gradini in salita passano interi solo se al livello precedente la destra è abbastanza veloce (circa 314 conteggi/s prima di 0,6, 471 prima di 0,7, 785 prima di 0,9). A 0,4 sul banco la destra faceva 450–540 conteggi/s: nella prova 3 qualche periodo limitato è normale, la velocità a regime resta valida ma il transitorio della destra non si usa per τ;
@@ -27,16 +36,17 @@ Il G0 conta i periodi in cui il duty è stato ridotto (`limitati`): se non è ze
 
 | Campo | Contenuto |
 |---|---|
-| `magic` | `0x38473047` ("G0G8" in memoria); lo script legge anche i dump "G0G7", senza `prova` e `max_livelli` |
+| `magic` | `0x39473047` ("G0G9" in memoria); lo script legge anche i dump "G0G8", senza `duty_r` e `duty_l`, e "G0G7", anche senza `prova` e `max_livelli` |
 | `n` | campioni registrati (1950 a corsa completa) |
 | `saturati` | conteggi del periodo tagliati a ±127 (atteso 0: circa 14 a duty 0,9) |
 | `limitati` | periodi in cui il driver ha ridotto il duty del canale A |
-| `stato` | 0 vuota, 1 in corsa, 2 completa, 3 interrotta (fail-silent) |
+| `stato` | 0 vuota, 1 in corsa, 2 completa, 3 interrotta (fail-silent, stop o comandi scaduti) |
 | `livelli`, `per_livello` | livelli della prova e periodi per livello |
-| `prova`, `max_livelli` | 1, 2 o 3; dimensione delle due tabelle seguenti (30) |
+| `prova`, `max_livelli` | da 1 a 5; dimensione delle due tabelle seguenti (30) |
 | `vbatt_mv[30]` | batteria (PA1, partitore 12 k / 10 k) a metà di ogni livello |
-| `duty_deci[30]` | duty comandato di ogni livello, in decimi di % (lo script avvisa se è diverso da `build_g0_ident_seq.m`) |
+| `duty_deci[30]` | duty comandato di ogni livello, in decimi di %, o velocità in mm/s nelle prove 4 e 5 (lo script avvisa se è diverso da `build_g0_ident_seq.m`) |
 | `ticks_r[1950]`, `ticks_l[1950]` | conteggi del periodo di ogni ruota, avanti positivo |
+| `duty_r[1950]`, `duty_l[1950]` | duty chiesto al driver in ogni periodo, in centesimi |
 
 ## Procedura
 
@@ -59,7 +69,10 @@ Il CSV va in `tests/integration/results/edc/` con il nome di `log_format.md` Sez
 ```bash
 python3 -m tools.motor_id.identify <csv della prova 1> --omega-source encoder   # versione della PR #36
 python3 -m tools.g0_ident.zona_morta <csv di una prova>
+python3 -m tools.g0_ident.pid_banco <csv della prova 4 o 5>
 ```
+
+`pid_banco` stampa, per ogni livello e ruota, errore a regime, sovraelongazione, assestamento e duty.
 
 `zona_morta` stampa la velocità di ogni livello (ultimi 300 ms) di qualsiasi prova, quindi anche quella a 0,9 della prova 3. Per la prova 2 dà anche, per ogni ruota e verso, il primo duty in salita con la ruota in moto (partenza da ferma) e l'ultimo duty in discesa con la ruota ancora in moto (arresto; n.d. se la ruota non si è vista fermare). La risoluzione è 0,05. A terra le due ruote sono legate dal telaio: se una parte prima, il rover gira e può trascinare l'altra; vale il risultato ripetuto su più corse.
 

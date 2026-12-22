@@ -2,7 +2,9 @@ function build_g0_comandi(forza)
 %BUILD_G0_COMANDI Crea il modello g0_comandi.slx.
 %   Stato dei comandi ricevuti dall'ESP32, chiamato ogni 10 ms da tMotor:
 %   - Attesa:  nessun comando valido dall'accensione, riferimenti a zero;
-%   - Attivo:  riferimenti uguali all'ultimo comando valido;
+%   - Attivo:  riferimenti uguali all'ultimo comando valido; una frenata di
+%     emergenza resta finché il rover non è fermo (ingresso fermo), anche se
+%     il comando cambia prima;
 %   - Scaduto: nessun comando per ROVER_TIMEOUT_G0_CMD_MS (rover_params.h),
 %     riferimenti a zero con frenata dolce; riparte da solo al primo comando;
 %   - Estop:   stop di emergenza, riferimenti a zero con frenata di emergenza;
@@ -44,7 +46,7 @@ ch.SampleTime     = num2str(Ts);
 ch.ExecuteAtInitialization = true;
 
 ingressi = {'cmd_nuovo', 'boolean'; 'v_cmd', 'int16'; 'omega_cmd', 'int16'; ...
-            'freno_cmd', 'uint8'; 'estop_nuovo', 'boolean'};
+            'freno_cmd', 'uint8'; 'estop_nuovo', 'boolean'; 'fermo', 'boolean'};
 uscite   = {'stato', 'uint8'; 'v_rif', 'int16'; 'omega_rif', 'int16'; 'freno_rif', 'uint8'};
 for k = 1:size(ingressi, 1)
     d = Stateflow.Data(ch);
@@ -54,22 +56,29 @@ for k = 1:size(uscite, 1)
     d = Stateflow.Data(ch);
     d.Name = uscite{k, 1}; d.Scope = 'Output'; d.DataType = uscite{k, 2};
 end
-d = Stateflow.Data(ch); d.Name = 'n'; d.Scope = 'Local'; d.DataType = 'uint8';
+locali = {'n', 'uint8'; 'v_ult', 'int16'; 'omega_ult', 'int16'; 'freno_ult', 'uint8'; 'tenuta', 'boolean'};
+for k = 1:size(locali, 1)
+    d = Stateflow.Data(ch);
+    d.Name = locali{k, 1}; d.Scope = 'Local'; d.DataType = locali{k, 2};
+end
 
 N = round(timeout_comandi_ms(mdlDir) / 1000 / Ts);
-fermo = 'v_rif = int16(0);\nomega_rif = int16(0);\n';
-copia = 'v_rif = v_cmd;\nomega_rif = omega_cmd;\nfreno_rif = freno_cmd;\n';
+azzera = 'v_rif = int16(0);\nomega_rif = int16(0);\n';
+riceve = ['v_ult = v_cmd;\nomega_ult = omega_cmd;\nfreno_ult = freno_cmd;\n' ...
+          'if freno_cmd >= uint8(2)\n  tenuta = true;\nend\n'];
+applica = ['if fermo && freno_ult < uint8(2)\n  tenuta = false;\nend\n' ...
+           'if tenuta\n  ' strrep(azzera, '\n', '\n  ') 'freno_rif = uint8(2);\n' ...
+           'else\n  v_rif = v_ult;\n  omega_rif = omega_ult;\n  freno_rif = freno_ult;\nend\n'];
 
 sAtt = stato(ch, [40 40 200 130], ...
-    ['Attesa\nentry:\nstato = uint8(0);\nn = uint8(0);\n' fermo 'freno_rif = uint8(0);']);
-sOk = stato(ch, [420 40 240 250], ...
-    ['Attivo\nentry:\nstato = uint8(1);\nn = uint8(0);\n' copia ...
-     'during:\nif cmd_nuovo\n  n = uint8(0);\n  v_rif = v_cmd;\n  omega_rif = omega_cmd;\n' ...
-     '  freno_rif = freno_cmd;\nelse\n  n = n + 1;\nend']);
+    ['Attesa\nentry:\nstato = uint8(0);\nn = uint8(0);\n' azzera 'freno_rif = uint8(0);']);
+sOk = stato(ch, [420 40 240 370], ...
+    ['Attivo\nentry:\nstato = uint8(1);\nn = uint8(0);\ntenuta = false;\n' riceve applica ...
+     'during:\nif cmd_nuovo\n  n = uint8(0);\n' riceve 'else\n  n = n + 1;\nend\n' applica]);
 sSc = stato(ch, [840 40 200 130], ...
-    ['Scaduto\nentry:\nstato = uint8(2);\n' fermo 'freno_rif = uint8(1);']);
-sEs = stato(ch, [420 440 240 190], ...
-    ['Estop\nentry:\nstato = uint8(3);\nn = uint8(0);\n' fermo 'freno_rif = uint8(2);\n' ...
+    ['Scaduto\nentry:\nstato = uint8(2);\n' azzera 'freno_rif = uint8(1);']);
+sEs = stato(ch, [420 560 240 190], ...
+    ['Estop\nentry:\nstato = uint8(3);\nn = uint8(0);\n' azzera 'freno_rif = uint8(2);\n' ...
      sprintf('during:\\nif estop_nuovo\\n  n = uint8(0);\\nelseif n < %d\\n  n = n + 1;\\nend', N)]);
 
 t = Stateflow.Transition(ch);

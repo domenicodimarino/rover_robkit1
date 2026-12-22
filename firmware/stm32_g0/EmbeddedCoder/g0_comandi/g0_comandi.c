@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 21 12:52:39 2026
+ * C/C++ source code generated on : Tue Dec 22 14:12:45 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -39,6 +39,50 @@ ExtY_g0_comandi_T g0_comandi_Y;
 static RT_MODEL_g0_comandi_T g0_comandi_M_;
 RT_MODEL_g0_comandi_T *const g0_comandi_M = &g0_comandi_M_;
 
+/* Forward declaration for local functions */
+static void g0_comandi_enter_atomic_Attivo(void);
+
+/* Function for Chart: '<Root>/Stati' */
+static void g0_comandi_enter_atomic_Attivo(void)
+{
+  /* Outport: '<Root>/stato' */
+  g0_comandi_Y.stato = 1U;
+  g0_comandi_DW.n = 0U;
+
+  /* Inport: '<Root>/v_cmd' */
+  g0_comandi_DW.v_ult = g0_comandi_U.v_cmd;
+
+  /* Inport: '<Root>/omega_cmd' */
+  g0_comandi_DW.omega_ult = g0_comandi_U.omega_cmd;
+
+  /* Inport: '<Root>/freno_cmd' */
+  g0_comandi_DW.freno_ult = g0_comandi_U.freno_cmd;
+  g0_comandi_DW.tenuta = (g0_comandi_U.freno_cmd >= ((uint8_t)2));
+
+  /* Inport: '<Root>/fermo' */
+  g0_comandi_DW.tenuta = (((!g0_comandi_U.fermo) || (g0_comandi_DW.freno_ult >=
+    ((uint8_t)2))) && (g0_comandi_DW.tenuta));
+  if (g0_comandi_DW.tenuta) {
+    /* Outport: '<Root>/v_rif' */
+    g0_comandi_Y.v_rif = 0;
+
+    /* Outport: '<Root>/omega_rif' */
+    g0_comandi_Y.omega_rif = 0;
+
+    /* Outport: '<Root>/freno_rif' */
+    g0_comandi_Y.freno_rif = 2U;
+  } else {
+    /* Outport: '<Root>/v_rif' */
+    g0_comandi_Y.v_rif = g0_comandi_DW.v_ult;
+
+    /* Outport: '<Root>/omega_rif' */
+    g0_comandi_Y.omega_rif = g0_comandi_DW.omega_ult;
+
+    /* Outport: '<Root>/freno_rif' */
+    g0_comandi_Y.freno_rif = g0_comandi_DW.freno_ult;
+  }
+}
+
 /* Model step function */
 void g0_comandi_step(void)
 {
@@ -47,6 +91,10 @@ void g0_comandi_step(void)
   /* Chart: '<Root>/Stati' incorporates:
    *  Inport: '<Root>/cmd_nuovo'
    *  Inport: '<Root>/estop_nuovo'
+   *  Inport: '<Root>/fermo'
+   *  Inport: '<Root>/freno_cmd'
+   *  Inport: '<Root>/omega_cmd'
+   *  Inport: '<Root>/v_cmd'
    */
   switch (g0_comandi_DW.is_c3_g0_comandi) {
    case g0_comandi_IN_Attesa:
@@ -54,25 +102,7 @@ void g0_comandi_step(void)
     g0_comandi_Y.stato = 0U;
     if ((g0_comandi_U.cmd_nuovo) && (!g0_comandi_U.estop_nuovo)) {
       g0_comandi_DW.is_c3_g0_comandi = g0_comandi_IN_Attivo;
-
-      /* Outport: '<Root>/stato' */
-      g0_comandi_Y.stato = 1U;
-      g0_comandi_DW.n = 0U;
-
-      /* Outport: '<Root>/v_rif' incorporates:
-       *  Inport: '<Root>/v_cmd'
-       */
-      g0_comandi_Y.v_rif = g0_comandi_U.v_cmd;
-
-      /* Outport: '<Root>/omega_rif' incorporates:
-       *  Inport: '<Root>/omega_cmd'
-       */
-      g0_comandi_Y.omega_rif = g0_comandi_U.omega_cmd;
-
-      /* Outport: '<Root>/freno_rif' incorporates:
-       *  Inport: '<Root>/freno_cmd'
-       */
-      g0_comandi_Y.freno_rif = g0_comandi_U.freno_cmd;
+      g0_comandi_enter_atomic_Attivo();
     } else if (g0_comandi_U.estop_nuovo) {
       g0_comandi_DW.is_c3_g0_comandi = g0_comandi_IN_Estop;
 
@@ -131,30 +161,44 @@ void g0_comandi_step(void)
 
       /* Outport: '<Root>/freno_rif' */
       g0_comandi_Y.freno_rif = 2U;
-    } else if (g0_comandi_U.cmd_nuovo) {
-      g0_comandi_DW.n = 0U;
-
-      /* Outport: '<Root>/v_rif' incorporates:
-       *  Inport: '<Root>/v_cmd'
-       */
-      g0_comandi_Y.v_rif = g0_comandi_U.v_cmd;
-
-      /* Outport: '<Root>/omega_rif' incorporates:
-       *  Inport: '<Root>/omega_cmd'
-       */
-      g0_comandi_Y.omega_rif = g0_comandi_U.omega_cmd;
-
-      /* Outport: '<Root>/freno_rif' incorporates:
-       *  Inport: '<Root>/freno_cmd'
-       */
-      g0_comandi_Y.freno_rif = g0_comandi_U.freno_cmd;
     } else {
-      tmp = ((uint32_t)g0_comandi_DW.n) + 1U;
-      if ((((uint32_t)g0_comandi_DW.n) + 1U) > ((uint32_t)255U)) {
-        tmp = 255U;
+      if (g0_comandi_U.cmd_nuovo) {
+        g0_comandi_DW.n = 0U;
+        g0_comandi_DW.v_ult = g0_comandi_U.v_cmd;
+        g0_comandi_DW.omega_ult = g0_comandi_U.omega_cmd;
+        g0_comandi_DW.freno_ult = g0_comandi_U.freno_cmd;
+        g0_comandi_DW.tenuta = ((g0_comandi_U.freno_cmd >= ((uint8_t)2)) ||
+          (g0_comandi_DW.tenuta));
+      } else {
+        tmp = ((uint32_t)g0_comandi_DW.n) + 1U;
+        if ((((uint32_t)g0_comandi_DW.n) + 1U) > ((uint32_t)255U)) {
+          tmp = 255U;
+        }
+
+        g0_comandi_DW.n = (uint8_t)tmp;
       }
 
-      g0_comandi_DW.n = (uint8_t)tmp;
+      g0_comandi_DW.tenuta = (((!g0_comandi_U.fermo) || (g0_comandi_DW.freno_ult
+        >= ((uint8_t)2))) && (g0_comandi_DW.tenuta));
+      if (g0_comandi_DW.tenuta) {
+        /* Outport: '<Root>/v_rif' */
+        g0_comandi_Y.v_rif = 0;
+
+        /* Outport: '<Root>/omega_rif' */
+        g0_comandi_Y.omega_rif = 0;
+
+        /* Outport: '<Root>/freno_rif' */
+        g0_comandi_Y.freno_rif = 2U;
+      } else {
+        /* Outport: '<Root>/v_rif' */
+        g0_comandi_Y.v_rif = g0_comandi_DW.v_ult;
+
+        /* Outport: '<Root>/omega_rif' */
+        g0_comandi_Y.omega_rif = g0_comandi_DW.omega_ult;
+
+        /* Outport: '<Root>/freno_rif' */
+        g0_comandi_Y.freno_rif = g0_comandi_DW.freno_ult;
+      }
     }
     break;
 
@@ -169,25 +213,7 @@ void g0_comandi_step(void)
     if (((g0_comandi_U.cmd_nuovo) && (!g0_comandi_U.estop_nuovo)) && (tmp >=
          ((uint32_t)25U))) {
       g0_comandi_DW.is_c3_g0_comandi = g0_comandi_IN_Attivo;
-
-      /* Outport: '<Root>/stato' */
-      g0_comandi_Y.stato = 1U;
-      g0_comandi_DW.n = 0U;
-
-      /* Outport: '<Root>/v_rif' incorporates:
-       *  Inport: '<Root>/v_cmd'
-       */
-      g0_comandi_Y.v_rif = g0_comandi_U.v_cmd;
-
-      /* Outport: '<Root>/omega_rif' incorporates:
-       *  Inport: '<Root>/omega_cmd'
-       */
-      g0_comandi_Y.omega_rif = g0_comandi_U.omega_cmd;
-
-      /* Outport: '<Root>/freno_rif' incorporates:
-       *  Inport: '<Root>/freno_cmd'
-       */
-      g0_comandi_Y.freno_rif = g0_comandi_U.freno_cmd;
+      g0_comandi_enter_atomic_Attivo();
     } else if (g0_comandi_U.estop_nuovo) {
       g0_comandi_DW.n = 0U;
     } else if (g0_comandi_DW.n < ((uint8_t)25)) {
@@ -203,25 +229,7 @@ void g0_comandi_step(void)
     g0_comandi_Y.stato = 2U;
     if ((g0_comandi_U.cmd_nuovo) && (!g0_comandi_U.estop_nuovo)) {
       g0_comandi_DW.is_c3_g0_comandi = g0_comandi_IN_Attivo;
-
-      /* Outport: '<Root>/stato' */
-      g0_comandi_Y.stato = 1U;
-      g0_comandi_DW.n = 0U;
-
-      /* Outport: '<Root>/v_rif' incorporates:
-       *  Inport: '<Root>/v_cmd'
-       */
-      g0_comandi_Y.v_rif = g0_comandi_U.v_cmd;
-
-      /* Outport: '<Root>/omega_rif' incorporates:
-       *  Inport: '<Root>/omega_cmd'
-       */
-      g0_comandi_Y.omega_rif = g0_comandi_U.omega_cmd;
-
-      /* Outport: '<Root>/freno_rif' incorporates:
-       *  Inport: '<Root>/freno_cmd'
-       */
-      g0_comandi_Y.freno_rif = g0_comandi_U.freno_cmd;
+      g0_comandi_enter_atomic_Attivo();
     } else if (g0_comandi_U.estop_nuovo) {
       g0_comandi_DW.is_c3_g0_comandi = g0_comandi_IN_Estop;
 

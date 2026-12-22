@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 21 16:22:07 2026
+ * C/C++ source code generated on : Tue Dec 22 14:12:54 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -53,8 +53,11 @@ RT_MODEL_g0_ident_seq_T *const g0_ident_seq_M = &g0_ident_seq_M_;
 
 /* Forward declaration for local functions */
 static uint8_t g0_ident_seq_richiesta(void);
+static void g0_ident_se_enter_atomic_Attesa(void);
 static void g0_ident_seq_dimensioni(uint8_t p, uint8_t *l, uint16_t *q);
-static float g0_ident_seq_duty_livello(uint8_t p, uint8_t n);
+static float g0_ident_seq_valore_livello(uint8_t p, uint8_t n);
+static float g0_ident_seq_omega_livello(uint8_t p, uint8_t n);
+static uint8_t g0_ident_seq_freno_livello(uint8_t p, uint8_t n);
 
 /* Function for Chart: '<Root>/Sequenza' */
 static uint8_t g0_ident_seq_richiesta(void)
@@ -64,10 +67,10 @@ static uint8_t g0_ident_seq_richiesta(void)
 
   /* Inport: '<Root>/prova_dbg' */
   if ((g0_ident_seq_U.prova_dbg >= ((uint8_t)1)) && (g0_ident_seq_U.prova_dbg <=
-       ((uint8_t)3))) {
+       ((uint8_t)5))) {
     p = g0_ident_seq_U.prova_dbg;
   } else if ((g0_ident_seq_B.scelta >= ((uint8_t)1)) && (g0_ident_seq_B.scelta <=
-              ((uint8_t)3))) {
+              ((uint8_t)5))) {
     p = g0_ident_seq_B.scelta;
   } else {
     /* no actions */
@@ -78,22 +81,59 @@ static uint8_t g0_ident_seq_richiesta(void)
 }
 
 /* Function for Chart: '<Root>/Sequenza' */
+static void g0_ident_se_enter_atomic_Attesa(void)
+{
+  /* Outport: '<Root>/duty_r' */
+  g0_ident_seq_Y.duty_r = 0.0F;
+
+  /* Outport: '<Root>/duty_l' */
+  g0_ident_seq_Y.duty_l = 0.0F;
+
+  /* Outport: '<Root>/v_rif' */
+  g0_ident_seq_Y.v_rif = 0.0F;
+
+  /* Outport: '<Root>/omega_rif' */
+  g0_ident_seq_Y.omega_rif = 0.0F;
+
+  /* Outport: '<Root>/freno_rif' */
+  g0_ident_seq_Y.freno_rif = 0U;
+
+  /* Outport: '<Root>/registra' */
+  g0_ident_seq_Y.registra = false;
+
+  /* Outport: '<Root>/livello' */
+  g0_ident_seq_Y.livello = 0U;
+
+  /* Outport: '<Root>/prova' */
+  g0_ident_seq_Y.prova = 0U;
+
+  /* Outport: '<Root>/livelli' */
+  g0_ident_seq_Y.livelli = 0U;
+
+  /* Outport: '<Root>/periodi' */
+  g0_ident_seq_Y.periodi = 0U;
+
+  /* Outport: '<Root>/fine' */
+  g0_ident_seq_Y.fine = false;
+}
+
+/* Function for Chart: '<Root>/Sequenza' */
 static void g0_ident_seq_dimensioni(uint8_t p, uint8_t *l, uint16_t *q)
 {
-  static const uint8_t b[3] = { 13U, 30U, 13U };
+  static const uint8_t b[5] = { 13U, 30U, 13U, 10U, 10U };
 
-  static const uint8_t c[3] = { 150U, 65U, 150U };
+  static const uint8_t c[5] = { 150U, 65U, 150U, 195U, 195U };
 
   *l = 0U;
   *q = 0U;
-  if ((p >= ((uint8_t)1)) && (p <= ((uint8_t)3))) {
+  if ((p >= ((uint8_t)1)) && (p <= ((uint8_t)5))) {
     *l = b[((int32_t)p) - 1];
     *q = (uint16_t)c[((int32_t)p) - 1];
   }
 }
 
 /* Function for Chart: '<Root>/Sequenza' */
-static float g0_ident_seq_duty_livello(uint8_t p, uint8_t n)
+static float g0_ident_seq_valore_livello(uint8_t p, uint8_t n)
 {
   int8_t c;
   static const int8_t b[13] = { 0, 40, 60, 80, 60, 40, 0, -40, -60, -80, -60,
@@ -106,6 +146,10 @@ static float g0_ident_seq_duty_livello(uint8_t p, uint8_t n)
   static const int8_t f[13] = { 0, 40, 70, 90, 90, 60, 0, -40, -70, -90, -90,
     -60, 0 };
 
+  static const int8_t g[10] = { 0, 5, 10, 15, 20, 10, 0, -10, -20, 0 };
+
+  static const int8_t h[10] = { 0, 10, -10, 0, 0, 20, 20, 0, 20, 0 };
+
   c = 0;
   if (((p == ((uint8_t)1)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)13))) {
     c = b[((int32_t)n) - 1];
@@ -115,11 +159,45 @@ static float g0_ident_seq_duty_livello(uint8_t p, uint8_t n)
   } else if (((p == ((uint8_t)3)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)13)))
   {
     c = f[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)4)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)10)))
+  {
+    c = g[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)5)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)10)))
+  {
+    c = h[((int32_t)n) - 1];
   } else {
     /* no actions */
   }
 
   return ((float)c) / 100.0F;
+}
+
+/* Function for Chart: '<Root>/Sequenza' */
+static float g0_ident_seq_omega_livello(uint8_t p, uint8_t n)
+{
+  float w;
+  static const int8_t b[10] = { 0, 0, 0, 20, -20, 20, 0, 0, 0, 0 };
+
+  w = 0.0F;
+  if (((p == ((uint8_t)5)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)10))) {
+    w = ((float)b[((int32_t)n) - 1]) / 10.0F;
+  }
+
+  return w;
+}
+
+/* Function for Chart: '<Root>/Sequenza' */
+static uint8_t g0_ident_seq_freno_livello(uint8_t p, uint8_t n)
+{
+  uint8_t f;
+  static const uint8_t b[10] = { 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 2U };
+
+  f = 0U;
+  if (((p == ((uint8_t)5)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)10))) {
+    f = b[((int32_t)n) - 1];
+  }
+
+  return f;
 }
 
 /* Model step function */
@@ -235,9 +313,6 @@ void g0_ident_seq_step(void)
    */
   switch (g0_ident_seq_DW.is_c1_g0_ident_seq) {
    case g0_ident_seq_IN_Attesa:
-    /* Outport: '<Root>/registra' */
-    g0_ident_seq_Y.registra = false;
-
     /* Outport: '<Root>/fine' */
     g0_ident_seq_Y.fine = false;
     d = ((g0_ident_seq_richiesta() > ((uint8_t)0)) && (!g0_ident_seq_U.ferma));
@@ -256,26 +331,45 @@ void g0_ident_seq_step(void)
        */
       g0_ident_seq_Y.livello = 1U;
       g0_ident_seq_DW.n_per = 1U;
+      if (g0_ident_seq_Y.prova >= ((uint8_t)4)) {
+        /* Outport: '<Root>/v_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.v_rif = g0_ident_seq_valore_livello(g0_ident_seq_Y.prova,
+          1);
 
-      /* Outport: '<Root>/duty_r' incorporates:
-       *  Outport: '<Root>/livello'
+        /* Outport: '<Root>/omega_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.omega_rif = g0_ident_seq_omega_livello
+          (g0_ident_seq_Y.prova, 1);
+
+        /* Outport: '<Root>/freno_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.freno_rif = g0_ident_seq_freno_livello
+          (g0_ident_seq_Y.prova, 1);
+      } else {
+        /* Outport: '<Root>/duty_r' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.duty_r = g0_ident_seq_valore_livello(g0_ident_seq_Y.prova,
+          1);
+
+        /* Outport: '<Root>/duty_l' incorporates:
+         *  Outport: '<Root>/duty_r'
+         */
+        g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
+      }
+
+      /* Outport: '<Root>/registra' incorporates:
        *  Outport: '<Root>/prova'
        */
-      g0_ident_seq_Y.duty_r = g0_ident_seq_duty_livello(g0_ident_seq_Y.prova, 1);
-
-      /* Outport: '<Root>/duty_l' incorporates:
-       *  Outport: '<Root>/duty_r'
-       */
-      g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
-
-      /* Outport: '<Root>/registra' */
       g0_ident_seq_Y.registra = true;
     }
     break;
 
    case g0_ident_seq_IN_Corsa:
-    /* Outport: '<Root>/registra' */
-    g0_ident_seq_Y.registra = true;
     if ((g0_ident_seq_U.ferma) || ((g0_ident_seq_Y.livello >=
           g0_ident_seq_Y.livelli) && (g0_ident_seq_DW.n_per >=
           g0_ident_seq_Y.periodi))) {
@@ -286,6 +380,15 @@ void g0_ident_seq_step(void)
 
       /* Outport: '<Root>/duty_l' */
       g0_ident_seq_Y.duty_l = 0.0F;
+
+      /* Outport: '<Root>/v_rif' */
+      g0_ident_seq_Y.v_rif = 0.0F;
+
+      /* Outport: '<Root>/omega_rif' */
+      g0_ident_seq_Y.omega_rif = 0.0F;
+
+      /* Outport: '<Root>/freno_rif' */
+      g0_ident_seq_Y.freno_rif = 0U;
 
       /* Outport: '<Root>/registra' */
       g0_ident_seq_Y.registra = false;
@@ -313,18 +416,36 @@ void g0_ident_seq_step(void)
       /* Outport: '<Root>/livello' */
       g0_ident_seq_Y.livello = (uint8_t)tmp;
       g0_ident_seq_DW.n_per = 1U;
+      if (g0_ident_seq_Y.prova >= ((uint8_t)4)) {
+        /* Outport: '<Root>/v_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.v_rif = g0_ident_seq_valore_livello(g0_ident_seq_Y.prova,
+          g0_ident_seq_Y.livello);
 
-      /* Outport: '<Root>/duty_r' incorporates:
-       *  Outport: '<Root>/livello'
-       *  Outport: '<Root>/prova'
-       */
-      g0_ident_seq_Y.duty_r = g0_ident_seq_duty_livello(g0_ident_seq_Y.prova,
-        g0_ident_seq_Y.livello);
+        /* Outport: '<Root>/omega_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.omega_rif = g0_ident_seq_omega_livello
+          (g0_ident_seq_Y.prova, g0_ident_seq_Y.livello);
 
-      /* Outport: '<Root>/duty_l' incorporates:
-       *  Outport: '<Root>/duty_r'
-       */
-      g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
+        /* Outport: '<Root>/freno_rif' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.freno_rif = g0_ident_seq_freno_livello
+          (g0_ident_seq_Y.prova, g0_ident_seq_Y.livello);
+      } else {
+        /* Outport: '<Root>/duty_r' incorporates:
+         *  Outport: '<Root>/livello'
+         */
+        g0_ident_seq_Y.duty_r = g0_ident_seq_valore_livello(g0_ident_seq_Y.prova,
+          g0_ident_seq_Y.livello);
+
+        /* Outport: '<Root>/duty_l' incorporates:
+         *  Outport: '<Root>/duty_r'
+         */
+        g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
+      }
     } else {
       g0_ident_seq_DW.n_per = (uint16_t)((int32_t)(((int32_t)
         g0_ident_seq_DW.n_per) + 1));
@@ -332,36 +453,13 @@ void g0_ident_seq_step(void)
     break;
 
    default:
-    /* Outport: '<Root>/registra' */
-    /* case IN_Fine: */
-    g0_ident_seq_Y.registra = false;
-
     /* Outport: '<Root>/fine' */
+    /* case IN_Fine: */
     g0_ident_seq_Y.fine = true;
     d = ((g0_ident_seq_richiesta() == ((uint8_t)0)) && (!g0_ident_seq_U.ferma));
     if (d) {
       g0_ident_seq_DW.is_c1_g0_ident_seq = g0_ident_seq_IN_Attesa;
-
-      /* Outport: '<Root>/duty_r' */
-      g0_ident_seq_Y.duty_r = 0.0F;
-
-      /* Outport: '<Root>/duty_l' */
-      g0_ident_seq_Y.duty_l = 0.0F;
-
-      /* Outport: '<Root>/livello' */
-      g0_ident_seq_Y.livello = 0U;
-
-      /* Outport: '<Root>/prova' */
-      g0_ident_seq_Y.prova = 0U;
-
-      /* Outport: '<Root>/livelli' */
-      g0_ident_seq_Y.livelli = 0U;
-
-      /* Outport: '<Root>/periodi' */
-      g0_ident_seq_Y.periodi = 0U;
-
-      /* Outport: '<Root>/fine' */
-      g0_ident_seq_Y.fine = false;
+      g0_ident_se_enter_atomic_Attesa();
     }
     break;
   }
@@ -377,6 +475,7 @@ void g0_ident_seq_initialize(void)
 
   /* Chart: '<Root>/Sequenza' */
   g0_ident_seq_DW.is_c1_g0_ident_seq = g0_ident_seq_IN_Attesa;
+  g0_ident_se_enter_atomic_Attesa();
 }
 
 /*

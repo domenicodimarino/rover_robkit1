@@ -9,7 +9,10 @@ Questo script legge la struttura con ``STM32_Programmer_CLI`` in modalità hot
 plug (nessun reset: la RAM resta com'è) e scrive il CSV nello schema ``motor`` di
 ``docs/specs/log_format.md`` (Sez. 3.1), leggibile da ``tools/motor_id/identify.py``.
 
-La prova (gradini, zona morta, velocità) è quella registrata dal G0. Anche il duty di
+Nelle prove del controllo (4 e 5) i livelli sono velocità e il duty è salvato a ogni
+periodo, in centesimi: ``pwm_*_pct`` è quello chiesto dal controllo.
+
+La prova (gradini, zona morta, velocità, controllo) è quella registrata dal G0. Anche il duty di
 ogni livello è quello registrato; se è diverso dalla tabella di
 ``build_g0_ident_seq.m`` lo script lo segnala. ``limitati`` conta i periodi in cui il
 driver ha ridotto il duty del canale A (gradino troppo grande per la velocità della
@@ -54,13 +57,16 @@ SEQ_SCRIPT = REPO / "models" / "matlab_stateflow" / "g0" / "build_g0_ident_seq.m
 SYMBOL = "g0_seq_log"
 
 # Intestazione di g0_seq_log_t: magic, n, saturati, limitati, stato, livelli, per_livello,
-# prova, max_livelli; i dump del 21/12/2026 ("G0G7") non hanno gli ultimi due campi
+# prova, max_livelli; i dump "G0G8" non hanno i duty di ogni periodo in coda, quelli del
+# 21/12/2026 ("G0G7") neanche gli ultimi due campi
 HEADER = struct.Struct("<IHHHBBHBB")
-MAGIC = 0x38473047
+MAGIC = 0x39473047
+MAGIC_G8 = 0x38473047
 HEADER_G7 = struct.Struct("<IHHHBBH")
 MAGIC_G7 = 0x37473047
 CAMPIONI_MAX = 1950
-PROVE = {1: "step_openloop", 2: "zona_morta", 3: "velocita"}
+PROVE = {1: "step_openloop", 2: "zona_morta", 3: "velocita", 4: "pid_marcia", 5: "pid_manovre"}
+PROVA_CTRL = 4
 STATI = {0: "vuota", 1: "in_corsa", 2: "completa", 3: "interrotta"}
 
 _CUBE_IDE = "/Applications/STM32CubeIDE.app/Contents/Eclipse/plugins/*/tools/bin/"
@@ -80,6 +86,8 @@ class SeqLog:
     duty_deci: tuple[int, ...]
     ticks_r: tuple[int, ...]
     ticks_l: tuple[int, ...]
+    duty_r: tuple[int, ...] = ()
+    duty_l: tuple[int, ...] = ()
 
 
 def parse_seq_log(raw: bytes) -> SeqLog:
@@ -87,7 +95,7 @@ def parse_seq_log(raw: bytes) -> SeqLog:
     if len(raw) < HEADER.size:
         raise ValueError(f"Dati troppo corti: {len(raw)} byte")
     magic = struct.unpack_from("<I", raw, 0)[0]
-    if magic == MAGIC:
+    if magic in (MAGIC, MAGIC_G8):
         (_, n, saturati, limitati, stato, livelli, per_livello,
          prova, max_livelli) = HEADER.unpack_from(raw, 0)
         off_vbat = HEADER.size
@@ -109,14 +117,20 @@ def parse_seq_log(raw: bytes) -> SeqLog:
     off_duty = off_vbat + 2 * max_livelli
     off_r = off_duty + 2 * max_livelli
     off_l = off_r + capacita
-    if len(raw) < off_l + capacita:
-        raise ValueError(f"Dati troppo corti: {len(raw)} byte, attesi {off_l + capacita}")
+    attesi = off_l + (3 if magic == MAGIC else 1) * capacita
+    if len(raw) < attesi:
+        raise ValueError(f"Dati troppo corti: {len(raw)} byte, attesi {attesi}")
     if n > campioni:
         raise ValueError(f"Campioni registrati {n} oltre la capacità {campioni}")
     vbatt = struct.unpack_from(f"<{livelli}H", raw, off_vbat)
     duty = struct.unpack_from(f"<{livelli}h", raw, off_duty)
     ticks_r = struct.unpack_from(f"<{n}b", raw, off_r)
     ticks_l = struct.unpack_from(f"<{n}b", raw, off_l)
+    duty_r: tuple[int, ...] = ()
+    duty_l: tuple[int, ...] = ()
+    if magic == MAGIC:
+        duty_r = struct.unpack_from(f"<{n}b", raw, off_l + capacita)
+        duty_l = struct.unpack_from(f"<{n}b", raw, off_l + 2 * capacita)
     return SeqLog(
         n=n,
         saturati=saturati,
@@ -128,11 +142,13 @@ def parse_seq_log(raw: bytes) -> SeqLog:
         duty_deci=tuple(duty),
         ticks_r=tuple(ticks_r),
         ticks_l=tuple(ticks_l),
+        duty_r=tuple(duty_r),
+        duty_l=tuple(duty_l),
     )
 
 
 def read_levels(prova: int = 1, script: Path = SEQ_SCRIPT) -> tuple[float, ...]:
-    """Legge la tabella dei livelli di duty di una prova da ``build_g0_ident_seq.m``."""
+    """Legge la tabella dei livelli (duty, o velocità in m/s dalla prova 4) di una prova da ``build_g0_ident_seq.m``."""
     text = script.read_text(encoding="utf-8")
     match = re.search(rf"^prove\({prova}\)\.livelli\s*=\s*\[([^\]]*)\];", text, re.MULTILINE)
     if match is None:
@@ -153,7 +169,11 @@ def build_samples(
     enc_r = 0
     enc_l = 0
     for k in range(log.n):
-        pwm = log.duty_deci[(k - 1) // log.per_livello] if k > 0 else 0
+        if log.prova >= PROVA_CTRL:
+            pwm_r = 10 * log.duty_r[k - 1] if k > 0 else 0
+            pwm_l = 10 * log.duty_l[k - 1] if k > 0 else 0
+        else:
+            pwm_r = pwm_l = log.duty_deci[(k - 1) // log.per_livello] if k > 0 else 0
         livello = k // log.per_livello
         enc_r += log.ticks_r[k]
         enc_l += log.ticks_l[k]
@@ -162,8 +182,8 @@ def build_samples(
         samples.append(
             MotorSample(
                 t_ms=k * NOMINAL_TS_MS,
-                pwm_l_pct=pwm,
-                pwm_r_pct=pwm,
+                pwm_l_pct=pwm_l,
+                pwm_r_pct=pwm_r,
                 enc_l_ticks=enc_l,
                 enc_r_ticks=enc_r,
                 vel_l_mms=max(INT16_MIN, min(INT16_MAX, vel_l)),
@@ -247,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     samples = build_samples(log)
     attesi = tuple(pwm_pct_to_deci(100.0 * v) for v in read_levels(log.prova))
     if log.duty_deci != attesi:
-        print(f"Attenzione: duty registrati {log.duty_deci} diversi da build_g0_ident_seq.m",
+        print(f"Attenzione: livelli registrati {log.duty_deci} diversi da build_g0_ident_seq.m",
               file=sys.stderr)
     descrizione = args.description or PROVE.get(log.prova, f"prova_{log.prova}")
     meta = {

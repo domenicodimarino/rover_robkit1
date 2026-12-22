@@ -38,6 +38,7 @@ static void passo(bool cmd, bool estop)
     g0_comandi_U.v_cmd = 100;
     g0_comandi_U.omega_cmd = -200;
     g0_comandi_U.freno_cmd = 0U;
+    g0_comandi_U.fermo = false;
     g0_comandi_U.estop_nuovo = estop;
     g0_comandi_step();
 }
@@ -67,6 +68,7 @@ int main(void)
         g0_comandi_U.omega_cmd = v->omega_cmd;
         g0_comandi_U.freno_cmd = v->freno_cmd;
         g0_comandi_U.estop_nuovo = v->estop_nuovo;
+        g0_comandi_U.fermo = v->fermo;
         g0_comandi_step();
         if ((g0_comandi_Y.stato != v->stato) || (g0_comandi_Y.v_rif != v->v_rif) ||
             (g0_comandi_Y.omega_rif != v->omega_rif) || (g0_comandi_Y.freno_rif != v->freno_rif)) {
@@ -98,6 +100,20 @@ int main(void)
     }
     passo(true, false);
     verifica((errati == 0U) && (g0_comandi_Y.stato == ATTIVO), "stop: uscita solo dopo ROVER_TIMEOUT_G0_CMD_MS");
+
+    /* Un solo comando di emergenza, poi comandi normali: si riparte solo da fermi */
+    g0_comandi_U.freno_cmd = (uint8_t)ROVER_BRAKE_EMERGENCY;
+    g0_comandi_U.cmd_nuovo = true;
+    g0_comandi_step();
+    for (uint32_t k = 0U; k < 50U; k++) {
+        passo(true, false);
+        errati += ((g0_comandi_Y.v_rif == 0) &&
+                   (g0_comandi_Y.freno_rif == (uint8_t)ROVER_BRAKE_EMERGENCY)) ? 0U : 1U;
+    }
+    g0_comandi_U.fermo = true;
+    g0_comandi_step();
+    verifica((errati == 0U) && (g0_comandi_Y.v_rif == 100) && (g0_comandi_Y.freno_rif == 0U),
+             "emergenza: tenuta fino a rover fermo");
 
     return ((errati == 0U) && (s_ko == 0U)) ? 0 : 1;
 }

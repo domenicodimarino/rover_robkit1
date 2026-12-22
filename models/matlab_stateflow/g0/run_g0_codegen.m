@@ -1,4 +1,4 @@
-function run_g0_codegen()
+function run_g0_codegen(solo)
 %RUN_G0_CODEGEN Genera il codice C (Embedded Coder) dei modelli del G0.
 %   Per ogni modello simula gli ingressi di prova, genera il codice in
 %   firmware/stm32_g0/EmbeddedCoder/<modello>/ con GENERATED_INFO.md e scrive
@@ -9,11 +9,18 @@ function run_g0_codegen()
 %     g0_imu            -> sil_g0_imu/
 %     g0_ident_seq      -> sil_g0_ident_seq/
 %     g0_comandi        -> sil_g0_comandi/
+%     g0_motor_ctrl     -> sil_g0_motor_ctrl/
 %   I modelli non vengono modificati.
+%   RUN_G0_CODEGEN('g0_motor_ctrl') rigenera solo il modello indicato.
 %
 % Mini Rover STEVAL-ROBKIT1
 % Copyright (C) 2026 Mini Rover Team
 % SPDX-License-Identifier: GPL-3.0-or-later
+
+if nargin < 1
+    solo = '';
+end
+fare = @(m) isempty(solo) || strcmp(solo, m);
 
 mdlDir = fileparts(mfilename('fullpath'));
 repo   = fileparts(fileparts(fileparts(mdlDir)));
@@ -24,6 +31,7 @@ mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
 imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
 isDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_ident_seq');
 cmDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_comandi');
+mcDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_ctrl');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -43,6 +51,9 @@ end
 if ~exist(fullfile(mdlDir, 'g0_comandi.slx'), 'file')
     build_g0_comandi();
 end
+if ~exist(fullfile(mdlDir, 'g0_motor_ctrl.slx'), 'file')
+    build_g0_motor_ctrl();
+end
 if ~exist(silDir, 'dir')
     mkdir(silDir);
 end
@@ -61,6 +72,9 @@ end
 if ~exist(cmDir, 'dir')
     mkdir(cmDir);
 end
+if ~exist(mcDir, 'dir')
+    mkdir(mcDir);
+end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
 work = fullfile(tempdir, 'rover_g0_codegen');
@@ -73,32 +87,43 @@ ripristina = onCleanup(@() Simulink.fileGenControl('setConfig', 'config', cfg));
 Simulink.fileGenControl('set', 'CacheFolder', work, 'CodeGenFolder', work, ...
                         'createDir', true);
 
-[t, u, y] = simula_filtro_test(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_filtro_test');
-scrivi_vettori(fullfile(silDir, 'sil_vectors.h'), t, u, y);
+if fare('g0_filtro_test')
+    [t, u, y] = simula_filtro_test(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_filtro_test');
+    scrivi_vettori(fullfile(silDir, 'sil_vectors.h'), t, u, y);
+end
+if fare('g0_deadline_check')
+    casi = simula_deadline_check(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_deadline_check');
+    scrivi_vettori_deadline(fullfile(dlDir, 'sil_vectors.h'), casi);
+end
+if fare('g0_motor_driver')
+    [um, ym] = simula_motor_driver(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_motor_driver');
+    scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
+end
+if fare('g0_imu')
+    [ui, yi] = simula_imu(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_imu');
+    scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
+end
+if fare('g0_ident_seq')
+    [us, ys] = simula_ident_seq(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_ident_seq');
+    scrivi_vettori_ident_seq(fullfile(isDir, 'sil_vectors.h'), us, ys);
+end
+if fare('g0_comandi')
+    [uc, yc] = simula_comandi(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_comandi');
+    scrivi_vettori_comandi(fullfile(cmDir, 'sil_vectors.h'), uc, yc);
+end
+if fare('g0_motor_ctrl')
+    [uc, yc] = simula_motor_ctrl(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_motor_ctrl');
+    scrivi_vettori_motor_ctrl(fullfile(mcDir, 'sil_vectors.h'), uc, yc);
+end
 
-casi = simula_deadline_check(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_deadline_check');
-scrivi_vettori_deadline(fullfile(dlDir, 'sil_vectors.h'), casi);
-
-[um, ym] = simula_motor_driver(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_motor_driver');
-scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
-
-[ui, yi] = simula_imu(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_imu');
-scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
-
-[us, ys] = simula_ident_seq(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_ident_seq');
-scrivi_vettori_ident_seq(fullfile(isDir, 'sil_vectors.h'), us, ys);
-
-[uc, yc] = simula_comandi(mdlDir);
-genera_modello(mdlDir, work, ecRoot, 'g0_comandi');
-scrivi_vettori_comandi(fullfile(cmDir, 'sil_vectors.h'), uc, yc);
-
-fprintf('Codice in %s, vettori SIL in %s, %s, %s, %s, %s e %s\n', ...
-        ecRoot, silDir, dlDir, mdDir, imDir, isDir, cmDir);
+fprintf('Codice in %s, vettori SIL in %s\n', ecRoot, fullfile(repo, 'tests', 'unit'));
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -429,7 +454,8 @@ function [u, y] = simula_comandi(mdlDir)
 % Sequenza di prova (400 periodi): attesa, comandi ogni 2 periodi, una pausa di
 % 24 periodi (non scade) e una più lunga (scade), ripresa, stop ripetuto ogni 5
 % periodi con comandi presenti, ripresa dopo 25 periodi senza stop, stop singolo
-% seguito da silenzio, stop da scaduto e insieme a un comando.
+% seguito da silenzio, stop da scaduto e insieme a un comando; frenate di
+% emergenza che finiscono prima e dopo che il rover è fermo.
 mdl = 'g0_comandi';
 load_system(fullfile(mdlDir, [mdl '.slx']));
 Ts = str2double(get_param(mdl, 'FixedStep'));
@@ -444,9 +470,10 @@ u.v_cmd     = int16(mod(k * 13, 501) - 250);
 u.omega_cmd = int16(2000 - mod(k * 37, 4001));
 u.freno_cmd = uint8(mod(floor(k / 7), 3));
 u.estop_nuovo = (k >= 150 & k <= 180 & mod(k, 5) == 0) | k == 230 | k == 330 | k == 380;
+u.fermo = mod(k, 23) >= 18;
 
 ds = Simulink.SimulationData.Dataset;
-nomi = {'cmd_nuovo', 'v_cmd', 'omega_cmd', 'freno_cmd', 'estop_nuovo'};
+nomi = {'cmd_nuovo', 'v_cmd', 'omega_cmd', 'freno_cmd', 'estop_nuovo', 'fermo'};
 for i = 1:numel(nomi)
     ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
 end
@@ -476,13 +503,13 @@ fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
 fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
 fprintf(fid, '#define SIL_COMANDI_LEN (%dU)\n\n', n);
 fprintf(fid, ['typedef struct {\n    bool cmd_nuovo;\n    int16_t v_cmd;\n    int16_t omega_cmd;\n' ...
-              '    uint8_t freno_cmd;\n    bool estop_nuovo;\n    uint8_t stato;\n    int16_t v_rif;\n' ...
+              '    uint8_t freno_cmd;\n    bool estop_nuovo;\n    bool fermo;\n    uint8_t stato;\n    int16_t v_rif;\n' ...
               '    int16_t omega_rif;\n    uint8_t freno_rif;\n} sil_comandi_sample_t;\n\n']);
 fprintf(fid, 'static const sil_comandi_sample_t SIL_COMANDI_VECTORS[SIL_COMANDI_LEN] = {\n');
 for k = 1:n
-    fprintf(fid, '    { %s, %d, %d, %uU, %s, %uU, %d, %d, %uU },\n', ...
+    fprintf(fid, '    { %s, %d, %d, %uU, %s, %s, %uU, %d, %d, %uU },\n', ...
             bool_c(u.cmd_nuovo(k)), u.v_cmd(k), u.omega_cmd(k), u.freno_cmd(k), ...
-            bool_c(u.estop_nuovo(k)), y.stato(k), y.v_rif(k), y.omega_rif(k), y.freno_rif(k));
+            bool_c(u.estop_nuovo(k)), bool_c(u.fermo(k)), y.stato(k), y.v_rif(k), y.omega_rif(k), y.freno_rif(k));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);
@@ -492,11 +519,12 @@ function [u, y] = simula_ident_seq(mdlDir)
 % Prove in ordine: SW2 premuto già all'accensione (ignorato), una pressione con
 % rimbalzi -> prova 1, due pressioni -> prova 2 (con pressioni ignorate durante la
 % corsa), prova 3 dal debugger, prova 2 interrotta da ferma, quattro pressioni
-% (annullate) e una quinta prima dei 2 s (ignorata), ferma insieme alla richiesta, numero di prova non valido.
+% (annullate) e una quinta prima dei 2 s (ignorata), ferma insieme alla richiesta,
+% numero di prova non valido, prove 4 e 5 complete.
 mdl = 'g0_ident_seq';
 load_system(fullfile(mdlDir, [mdl '.slx']));
 Ts = str2double(get_param(mdl, 'FixedStep'));
-n  = 8000;
+n  = 12200;
 t  = (0:n - 1)' * Ts;
 k  = (0:n - 1)';
 
@@ -505,7 +533,8 @@ u.sw2 = tra(0, 20) | tra(50, 52) | tra(54, 57) | tra(60, 80) | ...
         tra(2400, 2420) | tra(2450, 2470) | tra(3000, 3030) | ...
         tra(7000, 7010) | tra(7030, 7040) | tra(7060, 7070) | tra(7090, 7100) | tra(7250, 7260);
 u.abilita   = ~tra(2700, 4700);
-u.prova_dbg = uint8(3 * tra(4800, 4810) + 2 * tra(6800, 6810) + tra(7400, 7410) + 9 * tra(7500, 7510));
+u.prova_dbg = uint8(3 * tra(4800, 4810) + 2 * tra(6800, 6810) + tra(7400, 7410) + 9 * tra(7500, 7510) + ...
+                    4 * tra(8000, 8010) + 5 * tra(10100, 10110));
 u.ferma     = tra(6900, 6950) | tra(7395, 7420);
 
 ds = Simulink.SimulationData.Dataset;
@@ -518,7 +547,8 @@ in  = in.setExternalInput(ds);
 in  = in.setModelParameter('StopTime', num2str(t(end)), ...
                            'SaveOutput', 'on', 'SaveFormat', 'Dataset');
 out = sim(in);
-uscite = {'duty_r', 'duty_l', 'registra', 'livello', 'fine', 'prova', 'livelli', 'periodi', 'pressioni'};
+uscite = {'duty_r', 'duty_l', 'registra', 'livello', 'fine', 'prova', 'livelli', 'periodi', 'pressioni', ...
+          'v_rif', 'omega_rif', 'freno_rif'};
 for i = 1:numel(uscite)
     y.(uscite{i}) = squeeze(out.yout.getElement(i).Values.Data);
 end
@@ -530,7 +560,8 @@ function scrivi_vettori_ident_seq(file, u, y)
 n = numel(u.sw2);
 tutto = [double(u.sw2), double(u.abilita), double(u.prova_dbg), double(u.ferma), ...
          double(y.duty_r), double(y.duty_l), double(y.registra), double(y.livello), ...
-         double(y.fine), double(y.prova), double(y.livelli), double(y.periodi), double(y.pressioni)];
+         double(y.fine), double(y.prova), double(y.livelli), double(y.periodi), double(y.pressioni), ...
+         double(y.v_rif), double(y.omega_rif), double(y.freno_rif)];
 inizi = find([true; any(diff(tutto, 1, 1) ~= 0, 2)]);
 volte = diff([inizi; n + 1]);
 fid = fopen(file, 'w');
@@ -548,15 +579,93 @@ fprintf(fid, '#define SIL_SEQ_RIGHE   (%dU)\n#define SIL_SEQ_PERIODI (%dU)\n\n',
 fprintf(fid, ['typedef struct {\n    uint16_t volte;\n    bool sw2;\n    bool abilita;\n    uint8_t prova_dbg;\n' ...
               '    bool ferma;\n    float duty_r;\n    float duty_l;\n    bool registra;\n    uint8_t livello;\n' ...
               '    bool fine;\n    uint8_t prova;\n    uint8_t livelli;\n    uint16_t periodi;\n' ...
-              '    uint8_t pressioni;\n} sil_seq_sample_t;\n\n']);
+              '    uint8_t pressioni;\n    float v_rif;\n    float omega_rif;\n    uint8_t freno_rif;\n} sil_seq_sample_t;\n\n']);
 fprintf(fid, 'static const sil_seq_sample_t SIL_SEQ_VECTORS[SIL_SEQ_RIGHE] = {\n');
 for i = 1:numel(inizi)
     k = inizi(i);
-    fprintf(fid, '    { %dU, %s, %s, %uU, %s, %s, %s, %s, %uU, %s, %uU, %uU, %uU, %uU },\n', volte(i), ...
+    fprintf(fid, '    { %dU, %s, %s, %uU, %s, %s, %s, %s, %uU, %s, %uU, %uU, %uU, %uU, %s, %s, %uU },\n', volte(i), ...
             bool_c(u.sw2(k)), bool_c(u.abilita(k)), u.prova_dbg(k), bool_c(u.ferma(k)), ...
             letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
             bool_c(y.registra(k)), y.livello(k), bool_c(y.fine(k)), ...
-            y.prova(k), y.livelli(k), y.periodi(k), y.pressioni(k));
+            y.prova(k), y.livelli(k), y.periodi(k), y.pressioni(k), ...
+            letterale_float(y.v_rif(k)), letterale_float(y.omega_rif(k)), y.freno_rif(k));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_motor_ctrl(mdlDir)
+% Sequenza di prova (900 periodi) ad anello aperto, con la velocità misurata
+% imposta: partenza da ferma e stacco, inseguimento con errore nei due versi,
+% saturazione e rientro, limite di velocità in curva, riferimento sotto la soglia,
+% inversione in moto, ruota destra bloccata e sblocco, controllo spento e riacceso.
+mdl = 'g0_motor_ctrl';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 900;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+rampa = @(da, a, k0, passi) da + (a - da) * min(max((k - k0) / passi, 0), 1);
+u.attivo  = k >= 5 & ~(k >= 700 & k < 720);
+rr = rampa(0, 4, 10, 30) + rampa(0, 4, 200, 20) - rampa(0, 7.7, 300, 30) ...
+     - rampa(0, 4.3, 350, 60) + rampa(0, 4, 500, 20) + rampa(0, 3, 640, 20);
+rl = rampa(0, 3, 10, 30) - rampa(0, 1, 200, 20) - rampa(0, 1.7, 300, 30) ...
+     + rampa(0, 5, 350, 60) - rampa(0, 9, 500, 40) + rampa(0, 3.7, 600, 40);
+u.w_rif_r = single(rr);
+u.w_rif_l = single(rl);
+cont = 1092 / (2 * pi);
+vr = cont * [zeros(4, 1); u.w_rif_r(1:end - 4)] .* (1 + 0.1 * sin(k / 9));
+vl = cont * [zeros(6, 1); u.w_rif_l(1:end - 6)] .* (1 + 0.1 * cos(k / 7));
+vr(k < 25) = 0;
+vl(k < 30) = 0;
+vr(k >= 220 & k < 290) = 500;      % sotto il riferimento: il duty satura
+vr(k >= 500 & k < 640) = 0;        % ruota destra bloccata
+u.vel_r = single(round(vr / 10) * 10);
+u.vel_l = single(round(vl / 10) * 10);
+
+ds = Simulink.SimulationData.Dataset;
+nomi = {'attivo', 'w_rif_r', 'w_rif_l', 'vel_r', 'vel_l'};
+for i = 1:numel(nomi)
+    ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
+end
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+uscite = {'duty_r', 'duty_l', 'saturo_r', 'saturo_l', 'bloccata_r', 'bloccata_l'};
+for i = 1:numel(uscite)
+    y.(uscite{i}) = squeeze(out.yout.getElement(i).Values.Data);
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_motor_ctrl(file, u, y)
+n = numel(u.attivo);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_motor_ctrl.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_CTRL_LEN (%dU)\n\n', n);
+fprintf(fid, ['typedef struct {\n    bool attivo;\n    float w_rif_r;\n    float w_rif_l;\n' ...
+              '    float vel_r;\n    float vel_l;\n    float duty_r;\n    float duty_l;\n' ...
+              '    bool saturo_r;\n    bool saturo_l;\n    bool bloccata_r;\n    bool bloccata_l;\n' ...
+              '} sil_ctrl_sample_t;\n\n']);
+fprintf(fid, 'static const sil_ctrl_sample_t SIL_CTRL_VECTORS[SIL_CTRL_LEN] = {\n');
+for k = 1:n
+    fprintf(fid, '    { %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s },\n', bool_c(u.attivo(k)), ...
+            letterale_float(u.w_rif_r(k)), letterale_float(u.w_rif_l(k)), ...
+            letterale_float(u.vel_r(k)), letterale_float(u.vel_l(k)), ...
+            letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
+            bool_c(y.saturo_r(k)), bool_c(y.saturo_l(k)), ...
+            bool_c(y.bloccata_r(k)), bool_c(y.bloccata_l(k)));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);

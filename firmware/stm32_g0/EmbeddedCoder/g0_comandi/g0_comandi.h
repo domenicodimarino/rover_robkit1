@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Mon Dec 21 12:52:39 2026
+ * C/C++ source code generated on : Tue Dec 22 14:12:45 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -38,8 +38,12 @@
 
 /* Block states (default storage) for system '<Root>' */
 typedef struct {
+  int16_t v_ult;                       /* '<Root>/Stati' */
+  int16_t omega_ult;                   /* '<Root>/Stati' */
   uint8_t n;                           /* '<Root>/Stati' */
+  uint8_t freno_ult;                   /* '<Root>/Stati' */
   uint8_t is_c3_g0_comandi;            /* '<Root>/Stati' */
+  bool tenuta;                         /* '<Root>/Stati' */
 } DW_g0_comandi_T;
 
 /* External inputs (root inport signals with default storage) */
@@ -49,6 +53,7 @@ typedef struct {
   int16_t omega_cmd;                   /* '<Root>/omega_cmd' */
   uint8_t freno_cmd;                   /* '<Root>/freno_cmd' */
   bool estop_nuovo;                    /* '<Root>/estop_nuovo' */
+  bool fermo;                          /* '<Root>/fermo' */
 } ExtU_g0_comandi_T;
 
 /* External outputs (root outports fed by signals with default storage) */

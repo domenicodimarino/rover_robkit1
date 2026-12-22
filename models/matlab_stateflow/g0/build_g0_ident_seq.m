@@ -1,12 +1,16 @@
 function build_g0_ident_seq(forza)
 %BUILD_G0_IDENT_SEQ Crea il modello g0_ident_seq.slx.
-%   Sequenze di duty per le prove sui motori (G0-7), chiamate ogni 10 ms da
-%   tMotor; le due ruote ricevono lo stesso duty. Ogni prova va avanti e poi
+%   Sequenze per le prove sui motori, chiamate ogni 10 ms da tMotor. Nelle
+%   prove 1..3 le due ruote ricevono lo stesso duty; le prove 4 e 5 danno
+%   velocità e rotazione al controllo delle ruote e partono solo dal debugger. Ogni prova va avanti e poi
 %   torna indietro, con al massimo 1950 campioni:
 %     1  gradini: 13 livelli da 1,5 s sopra la zona morta, per K e tau
 %     2  zona morta: 30 livelli da 0,65 s, salita da ferma a passi di 0,05
 %        (soglia di partenza) e discesa in moto (soglia di arresto)
 %     3  velocità: 13 livelli da 1,5 s fino a 0,9, tenuto per 3 s
+%     4  controllo, marcia: 10 livelli da 1,95 s da 0,05 a 0,20 m/s
+%     5  controllo, manovre: inversione, rotazione sul posto, curva,
+%        frenata dolce e di emergenza da 0,20 m/s
 %   Il driver limita il duty del canale A (ruota destra) a 0,4 da quello della
 %   velocità: nella prova 2 i livelli 0,45 e 0,50 passano interi solo se la
 %   ruota destra è già in moto.
@@ -16,8 +20,9 @@ function build_g0_ident_seq(forza)
 %   - Sequenza (Stateflow): Attesa -> Corsa (scelta dal pulsante o prova_dbg)
 %     -> Fine (a fine sequenza o con ferma) -> Attesa senza richieste.
 %   - Ingressi: sw2 (vero = premuto), abilita (falso: pulsante ignorato),
-%     prova_dbg (1..3 dal debugger, 0 = nessuna), ferma.
-%   - Uscite: duty_r e duty_l, registra (vero in Corsa: il campione va
+%     prova_dbg (1..5 dal debugger, 0 = nessuna), ferma.
+%   - Uscite: duty_r e duty_l (zero nelle prove 4 e 5), v_rif [m/s] e
+%     omega_rif [rad/s] (zero nelle prove 1..3), freno_rif, registra (vero in Corsa: il campione va
 %     salvato), livello (1..livelli in Corsa, 0 fuori), fine (vero in Fine),
 %     prova, livelli e periodi (periodi per livello) della corsa in atto,
 %     pressioni (contate finora, per i LED).
@@ -43,6 +48,14 @@ prove(2).livelli = [0 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5 0.4 0.3 0.25 0.2 0.15 
 prove(2).durata  = 65;
 prove(3).livelli = [0 0.4 0.7 0.9 0.9 0.6 0 -0.4 -0.7 -0.9 -0.9 -0.6 0];
 prove(3).durata  = 150;
+% Prove del controllo: livelli = velocità [m/s], omega = rotazione [rad/s]
+prove(4).livelli = [0 0.05 0.1 0.15 0.2 0.1 0 -0.1 -0.2 0];
+prove(4).omega   = [0 0 0 0 0 0 0 0 0 0];
+prove(4).durata  = 195;
+prove(5).livelli = [0 0.1 -0.1 0 0 0.2 0.2 0 0.2 0];
+prove(5).omega   = [0 0 0 2 -2 2 0 0 0 0];
+prove(5).freno   = [0 0 0 0 0 0 0 1 0 2];
+prove(5).durata  = 195;
 
 if exist(file, 'file') && ~forza
     fprintf('%s esiste già: nessuna modifica.\n', file);
@@ -68,6 +81,8 @@ for i = 1:numel(uscite)
     add_block('simulink/Sinks/Out1', [mdl '/' uscite{i}], 'Position', [620 28 + 40 * i 650 42 + 40 * i]);
 end
 add_block('simulink/Sinks/Out1', [mdl '/pressioni'], 'Position', [620 388 650 402]);
+add_block('simulink/Sinks/Out1', [mdl '/v_rif'], 'Position', [620 428 650 442]);
+add_block('simulink/Sinks/Out1', [mdl '/omega_rif'], 'Position', [620 468 650 482]);
 
 add_line(mdl, 'sw2/1',       'Pulsante/1', 'autorouting', 'smart');
 add_line(mdl, 'abilita/1',   'Pulsante/2', 'autorouting', 'smart');
@@ -77,7 +92,11 @@ add_line(mdl, 'ferma/1',     'Sequenza/3', 'autorouting', 'smart');
 for i = 1:numel(uscite)
     add_line(mdl, sprintf('Sequenza/%d', i), [uscite{i} '/1'], 'autorouting', 'smart');
 end
+add_block('simulink/Sinks/Out1', [mdl '/freno_rif'], 'Position', [620 508 650 522]);
+add_line(mdl, 'Sequenza/11', 'freno_rif/1', 'autorouting', 'smart');
 add_line(mdl, 'Pulsante/2', 'pressioni/1', 'autorouting', 'smart');
+add_line(mdl, 'Sequenza/9', 'v_rif/1', 'autorouting', 'smart');
+add_line(mdl, 'Sequenza/10', 'omega_rif/1', 'autorouting', 'smart');
 
 g0_codegen_config(mdl, Ts);
 set_param(mdl, 'StopTime', '20');
@@ -134,6 +153,9 @@ dato(ch, 'fine',      'Output', 'boolean');
 dato(ch, 'prova',     'Output', 'uint8');
 dato(ch, 'livelli',   'Output', 'uint8');
 dato(ch, 'periodi',   'Output', 'uint16');
+dato(ch, 'v_rif',     'Output', 'single');
+dato(ch, 'omega_rif', 'Output', 'single');
+dato(ch, 'freno_rif', 'Output', 'uint8');
 dato(ch, 'n_per',     'Local',  'uint16');
 
 % Prova richiesta: prima il debugger, poi il pulsante; 0 = nessuna
@@ -146,9 +168,9 @@ funzione(ch, 'richiesta', [40 300 200 50], 'p = richiesta()', ...
      '    p = scelta;'
      'end'}, {'p', 'uint8'});
 
-% Duty del livello n della prova p; fuori dalle tabelle 0. Le tabelle, in
-% centesimi, restano costanti in flash nel codice generato
-righe = {'function d = duty_livello(p, n)'};
+% Valore (duty o velocità) del livello n della prova p; fuori dalle tabelle 0.
+% Le tabelle, in centesimi, restano costanti in flash nel codice generato
+righe = {'function d = valore_livello(p, n)'};
 for i = 1:numel(prove)
     righe{end + 1} = sprintf('T%d = int8(%s);', i, mat2str(round(100 * prove(i).livelli))); %#ok<AGROW>
 end
@@ -164,8 +186,24 @@ for i = 1:numel(prove)
                      sprintf('    c = T%d(n);', i)}]; %#ok<AGROW>
 end
 righe = [righe, {'end', 'd = single(c) / single(100);'}];
-funzione(ch, 'duty_livello', [40 380 200 50], 'd = duty_livello(p, n)', righe, ...
+funzione(ch, 'valore_livello', [40 380 200 50], 'd = valore_livello(p, n)', righe, ...
          {'p', 'uint8'; 'n', 'uint8'; 'd', 'single'});
+
+% Rotazione del livello n nelle prove del controllo, in decimi di rad/s
+funzione(ch, 'omega_livello', [40 540 200 50], 'w = omega_livello(p, n)', ...
+    {'function w = omega_livello(p, n)'
+     sprintf('W = int8(%s);', mat2str(round(10 * prove(5).omega)))
+     'w = single(0);'
+     sprintf('if p == uint8(5) && n >= uint8(1) && n <= uint8(%d)', numel(prove(5).omega))
+     '    w = single(W(n)) / single(10);'
+     'end'}, {'p', 'uint8'; 'n', 'uint8'; 'w', 'single'});
+funzione(ch, 'freno_livello', [40 620 200 50], 'f = freno_livello(p, n)', ...
+    {'function f = freno_livello(p, n)'
+     sprintf('F = uint8(%s);', mat2str(prove(5).freno))
+     'f = uint8(0);'
+     sprintf('if p == uint8(5) && n >= uint8(1) && n <= uint8(%d)', numel(prove(5).freno))
+     '    f = F(n);'
+     'end'}, {'p', 'uint8'; 'n', 'uint8'; 'f', 'uint8'});
 
 nl = arrayfun(@(p) numel(p.livelli), prove);
 du = [prove.durata];
@@ -180,15 +218,19 @@ funzione(ch, 'dimensioni', [40 460 200 50], '[l, q] = dimensioni(p)', ...
      '    q = ND(p);'
      'end'}, {'p', 'uint8'; 'l', 'uint8'; 'q', 'uint16'});
 
-spento = ['duty_r = single(0);\nduty_l = single(0);\nregistra = false;\nlivello = uint8(0);\n' ...
+riferimenti = ['if prova >= uint8(4)\n  v_rif = valore_livello(prova, livello);\n' ...
+    '  omega_rif = omega_livello(prova, livello);\n' ...
+    '  freno_rif = freno_livello(prova, livello);\nelse\n' ...
+    '  duty_r = valore_livello(prova, livello);\n  duty_l = duty_r;\nend\n'];
+spento = ['duty_r = single(0);\nduty_l = single(0);\nv_rif = single(0);\nomega_rif = single(0);\nfreno_rif = uint8(0);\nregistra = false;\nlivello = uint8(0);\n' ...
           'prova = uint8(0);\nlivelli = uint8(0);\nperiodi = uint16(0);\n'];
 s1 = stato(ch, [40 40 200 190], ['Attesa\nentry:\n' spento 'fine = false;']);
-s2 = stato(ch, [340 40 300 260], ...
+s2 = stato(ch, [340 40 300 330], ...
     ['Corsa\nentry:\nprova = richiesta();\n[livelli, periodi] = dimensioni(prova);\n' ...
      'livello = uint8(1);\nn_per = uint16(1);\n' ...
-     'duty_r = duty_livello(prova, livello);\nduty_l = duty_r;\nregistra = true;\n' ...
+     riferimenti 'registra = true;\n' ...
      'during:\nif n_per >= periodi\n  livello = livello + 1;\n  n_per = uint16(1);\n' ...
-     '  duty_r = duty_livello(prova, livello);\n  duty_l = duty_r;\n' ...
+     riferimenti ...
      'else\n  n_per = n_per + 1;\nend']);
 s3 = stato(ch, [740 40 200 190], ['Fine\nentry:\n' spento 'fine = true;']);
 

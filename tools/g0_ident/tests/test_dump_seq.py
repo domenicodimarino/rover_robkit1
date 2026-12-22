@@ -14,6 +14,7 @@ from tools.g0_ident.dump_seq import (
     HEADER_G7,
     MAGIC,
     MAGIC_G7,
+    MAGIC_G8,
     build_samples,
     main,
     parse_seq_log,
@@ -33,7 +34,7 @@ DUTY = [0, 400, 600, 800, 600, 400, 0, -400, -600, -800, -600, -400, 0]
 def _dump(n: int, ticks_r: list[int], ticks_l: list[int], *, stato: int = 2,
           magic: int = MAGIC, prova: int = 1, duty: list[int] | None = None,
           per_livello: int = PER_LIVELLO) -> bytes:
-    """Byte di g0_seq_log come in RAM (struttura da 4036 byte)."""
+    """Byte di g0_seq_log come in RAM (struttura da 7936 byte; 4036 nel formato G0G8)."""
     duty = DUTY if duty is None else duty
     pad_r = ticks_r + [0] * (CAMPIONI_MAX - len(ticks_r))
     pad_l = ticks_l + [0] * (CAMPIONI_MAX - len(ticks_l))
@@ -43,7 +44,8 @@ def _dump(n: int, ticks_r: list[int], ticks_l: list[int], *, stato: int = 2,
             + struct.pack(f"<{MAX_LIVELLI}H", *vbatt)
             + struct.pack(f"<{MAX_LIVELLI}h", *(duty + zeri))
             + struct.pack(f"<{CAMPIONI_MAX}b", *pad_r)
-            + struct.pack(f"<{CAMPIONI_MAX}b", *pad_l))
+            + struct.pack(f"<{CAMPIONI_MAX}b", *pad_l)
+            + (b"" if magic == MAGIC_G8 else bytes([30] * CAMPIONI_MAX + [226] * CAMPIONI_MAX)))
 
 
 class TestDumpSeq(unittest.TestCase):
@@ -84,6 +86,19 @@ class TestDumpSeq(unittest.TestCase):
                + struct.pack(f"<{CAMPIONI}b", *([4] * CAMPIONI)) + b"\x00\x00")
         log = parse_seq_log(raw)
         self.assertEqual((log.prova, log.ticks_r[-1], log.ticks_l[0]), (1, 3, 4))
+
+    def test_formato_g8(self) -> None:
+        log = parse_seq_log(_dump(CAMPIONI, [3] * CAMPIONI, [4] * CAMPIONI, magic=MAGIC_G8))
+        self.assertEqual((log.ticks_l[-1], log.duty_r), (4, ()))
+        self.assertEqual(build_samples(log)[151].pwm_r_pct, 400)
+
+    def test_prova_del_controllo(self) -> None:
+        livelli = [round(1000 * v) for v in read_levels(4)]
+        log = parse_seq_log(_dump(CAMPIONI, [3] * CAMPIONI, [2] * CAMPIONI, prova=4,
+                                  duty=livelli, per_livello=195))
+        self.assertEqual(list(log.duty_deci), livelli)
+        riga = build_samples(log)[500]
+        self.assertEqual((riga.pwm_r_pct, riga.pwm_l_pct), (300, -300))
 
     def test_nessuna_corsa(self) -> None:
         with self.assertRaises(ValueError):

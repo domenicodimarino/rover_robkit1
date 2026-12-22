@@ -38,6 +38,9 @@
 #include "g0_imu/g0_imu.h"
 #include "g0_ident_seq/g0_ident_seq.h"
 #include "g0_comandi/g0_comandi.h"
+#include "g0_motor_ctrl/g0_motor_ctrl.h"
+#include "rover_braking_ramps/rover_braking_ramps.h"
+#include "rover_unicycle/rover_unicycle.h"
 #include "rover_odometry/rover_odometry.h"
 #include "g0_uart_link.h"
 #include "i2c.h"
@@ -82,7 +85,8 @@ typedef struct {
 
 /* Misure delle prove sui motori (G0-7), lette via SWD dopo la corsa.
    Per ogni campione (10 ms) i conteggi del periodo di ogni ruota (avanti positivo);
-   il duty comandato è quello del livello = campione / per_livello.
+   il livello è campione / per_livello: duty nelle prove 1..3 (duty_deci in decimi di %),
+   velocità in mm/s nelle prove del controllo, con il duty di ogni periodo in centesimi.
    limitati: periodi in cui il driver ha ridotto il duty del canale A (limite sul gradino) */
 typedef struct {
   uint32_t magic;
@@ -98,6 +102,8 @@ typedef struct {
   int16_t duty_deci[G0_SEQ_MAX_LIVELLI];
   int8_t ticks_r[G0_SEQ_CAMPIONI];
   int8_t ticks_l[G0_SEQ_CAMPIONI];
+  int8_t duty_r[G0_SEQ_CAMPIONI];
+  int8_t duty_l[G0_SEQ_CAMPIONI];
 } g0_seq_log_t;
 /* USER CODE END PTD */
 
@@ -156,8 +162,10 @@ typedef struct {
 #define G0_I2C_IMPULSI        (9U)
 #define G0_I2C_MEZZO_US       (5U)
 
-/* Prove sui motori: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0G8" */
-#define G0_SEQ_MAGIC          (0x38473047U)
+/* Prove sui motori: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0G9" */
+#define G0_SEQ_MAGIC          (0x39473047U)
+/* Prima prova con riferimenti di velocità al posto dei duty (build_g0_ident_seq.m) */
+#define G0_SEQ_PROVA_CTRL     (4U)
 #define G0_SEQ_VUOTA          (0U)
 #define G0_SEQ_IN_CORSA       (1U)
 #define G0_SEQ_COMPLETA       (2U)
@@ -184,6 +192,12 @@ typedef struct {
 #define G0_CMD_ATTIVO         (1U)
 #define G0_CMD_SCADUTO        (2U)
 #define G0_CMD_ESTOP          (3U)
+/* Sotto questa velocità una ruota è ferma [conteggi/s] (vel_moto in g0_pid_params.m) */
+#define G0_VEL_FERMA          (50.0F)
+
+/* 1 = all'avvio, a motori spenti, misura i tempi di un passo del controllo delle ruote */
+#define G0_MISURA_CTRL        (0)
+#define G0_MISURA_PASSI       (400U)
 
 /* VBAT su PA1 con partitore 12 k / 10 k: mV = lettura * 3300 * 22 / (4095 * 10) */
 #define G0_VBAT_NUM           (72600U)
@@ -210,8 +224,8 @@ static volatile bool g0_fail_silent;
 static volatile TickType_t g0_fail_tick;
 static volatile TickType_t g0_safe_tick;
 static volatile TickType_t g0_odo_release;
-/* Duty con segno delle ruote [-1, 1], positivo = avanti; per ora scritto dal debugger,
-   che incrementa g0_duty_seq a ogni scrittura: fermo per ROVER_TIMEOUT_G0_CMD_MS (250 ms), duty a zero */
+/* Duty con segno delle ruote [-1, 1], positivo = avanti, scritto dal debugger quando non ci
+   sono comandi dell'ESP32 né prove in corso; il debugger incrementa g0_duty_seq a ogni scrittura: fermo per ROVER_TIMEOUT_G0_CMD_MS (250 ms), duty a zero */
 static volatile float g0_duty_r;
 static volatile float g0_duty_l;
 static volatile uint32_t g0_duty_seq;
@@ -221,7 +235,7 @@ static bool g0_imu_pronta;
 static uint32_t g0_imu_letture;
 static uint32_t g0_imu_senza;
 static uint32_t g0_imu_err_i2c;
-/* Prove sui motori: le pressioni di SW2 (o il debugger con g0_seq_avvia = 1..3) scelgono
+/* Prove sui motori: le pressioni di SW2 (o il debugger con g0_seq_avvia = 1..5) scelgono
    la prova; una sola corsa per accensione, le misure restano in g0_seq_log fino allo
    scarico via SWD */
 static volatile uint8_t g0_seq_avvia;
@@ -242,6 +256,12 @@ static int32_t g0_ticks_r;
 static int32_t g0_ticks_l;
 /* Batteria in mV: l'ADC lo legge solo tTelemetry, in media ogni 50 ms */
 static volatile uint16_t g0_vbatt;
+/* Durata massima della catena rampe, uniciclo e controllo delle ruote [us] */
+static volatile uint16_t g0_ctrl_us;
+#if (G0_MISURA_CTRL != 0)
+static volatile uint16_t g0_misura_max;
+static volatile uint32_t g0_misura_tot;
+#endif
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -297,6 +317,10 @@ static void g0_report(void);
 static void g0_motors_off(void);
 static void g0_phase_a_stop(void);
 static void g0_motor_step(void);
+static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno);
+#if (G0_MISURA_CTRL != 0)
+static void g0_misura_ctrl(void);
+#endif
 static bool g0_seq_step(void);
 static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r);
 static int8_t g0_seq_satura(int16_t ticks);
@@ -384,6 +408,12 @@ void MX_FREERTOS_Init(void) {
   g0_seq_log.magic = G0_SEQ_MAGIC;
   g0_seq_log.max_livelli = (uint8_t)G0_SEQ_MAX_LIVELLI;
   g0_comandi_initialize();
+  rover_braking_ramps_initialize();
+  rover_unicycle_initialize();
+  g0_motor_ctrl_initialize();
+#if (G0_MISURA_CTRL != 0)
+  g0_misura_ctrl();
+#endif
   rover_odometry_initialize();
   g0_link_rx_init(&g0_rx);
   (void)HAL_ADCEx_Calibration_Start(&hadc1);
@@ -845,21 +875,44 @@ static void g0_phase_a_stop(void)
 static void g0_motor_step(void)
 {
   const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
+  const ExtY_g0_ident_seq_T *s = &g0_ident_seq_Y;
   static uint16_t seq_cmd;
   bool scaduto;
   bool prova;
+  bool prova_ctrl;
+  bool comandi;
 
   g0_comandi_passo();
   scaduto = (g0_comandi_Y.stato == G0_CMD_SCADUTO);
   prova = g0_seq_step();
+  prova_ctrl = prova && (s->prova >= G0_SEQ_PROVA_CTRL);
+  comandi = (!prova) && (g0_comandi_Y.stato == G0_CMD_ATTIVO);
+
+  /* Velocità e rotazione dalla prova o dall'ESP32; altrimenti il controllo è azzerato */
+  if (prova_ctrl)
+  {
+    g0_ctrl_step(!g0_fail_silent, s->v_rif, s->omega_rif, s->freno_rif);
+  }
+  else
+  {
+    g0_ctrl_step(comandi && (!g0_fail_silent), (float)g0_comandi_Y.v_rif * 0.001F,
+                 (float)g0_comandi_Y.omega_rif * 0.001F, g0_comandi_Y.freno_rif);
+  }
 
   g0_motor_driver_U.enable = (!g0_fail_silent) && (g0_comandi_Y.stato != G0_CMD_ESTOP);
-  if (prova)
+  if (prova_ctrl || comandi)
   {
-    /* Duty della sequenza; il contatore dei comandi avanza a ogni periodo */
+    /* Il contatore dei comandi avanza a ogni periodo: la scadenza è già in g0_comandi */
     seq_cmd++;
-    g0_motor_driver_U.duty_r = g0_ident_seq_Y.duty_r;
-    g0_motor_driver_U.duty_l = g0_ident_seq_Y.duty_l;
+    g0_motor_driver_U.duty_r = g0_motor_ctrl_Y.duty_r;
+    g0_motor_driver_U.duty_l = g0_motor_ctrl_Y.duty_l;
+    g0_motor_driver_U.cmd_seq = seq_cmd;
+  }
+  else if (prova)
+  {
+    seq_cmd++;
+    g0_motor_driver_U.duty_r = s->duty_r;
+    g0_motor_driver_U.duty_l = s->duty_l;
     g0_motor_driver_U.cmd_seq = seq_cmd;
   }
   else
@@ -929,23 +982,88 @@ static void g0_motor_step(void)
 
   if (prova)
   {
-    g0_seq_registra(y, g0_ident_seq_Y.duty_r);
+    g0_seq_registra(y, g0_motor_driver_U.duty_r);
   }
 }
 
+/* Catena di velocità: rampe, uniciclo e controllo delle due ruote, con le velocità misurate
+   al passo precedente di g0_motor_driver. Non attiva: rampe e controllo azzerati */
+static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno)
+{
+  uint16_t t0 = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
+  uint16_t durata;
+
+  rover_braking_ramps_U.reset_ramp = !attivo;
+  rover_braking_ramps_U.v_target_ms = v;
+  rover_braking_ramps_U.omega_target_rads = omega;
+  rover_braking_ramps_U.brake_mode = freno;
+  rover_braking_ramps_step();
+
+  rover_unicycle_U.v_cmd = rover_braking_ramps_Y.v_ramp_ms;
+  rover_unicycle_U.omega_cmd = rover_braking_ramps_Y.omega_ramp_rads;
+  rover_unicycle_step();
+
+  g0_motor_ctrl_U.attivo = attivo;
+  g0_motor_ctrl_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
+  g0_motor_ctrl_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
+  g0_motor_ctrl_U.vel_r = g0_motor_driver_Y.vel_r;
+  g0_motor_ctrl_U.vel_l = g0_motor_driver_Y.vel_l;
+  g0_motor_ctrl_step();
+
+  durata = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
+  if (durata > g0_ctrl_us)
+  {
+    g0_ctrl_us = durata;
+  }
+}
+
+#if (G0_MISURA_CTRL != 0)
+/* Tempi della catena prima dell'avvio dei task, con i motori spenti: curve oltre il limite,
+   inversioni e velocità misurate diverse dai riferimenti, per passare da tutti i rami */
+static void g0_misura_ctrl(void)
+{
+  uint16_t t0;
+  uint16_t durata;
+
+  for (uint32_t i = 0U; i < G0_MISURA_PASSI; i++)
+  {
+    float v = ((i % 200U) < 100U) ? 0.2F : -0.2F;
+
+    g0_motor_driver_Y.vel_r = ((i % 40U) < 5U) ? 0.0F : (v * 4871.3F);
+    g0_motor_driver_Y.vel_l = v * 3917.7F;
+    t0 = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
+    g0_ctrl_step(true, v, 1.7F, (uint8_t)ROVER_BRAKE_NONE);
+    durata = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
+    g0_misura_tot += durata;
+    if (durata > g0_misura_max)
+    {
+      g0_misura_max = durata;
+    }
+  }
+  g0_motor_driver_Y.vel_r = 0.0F;
+  g0_motor_driver_Y.vel_l = 0.0F;
+  g0_ctrl_step(false, 0.0F, 0.0F, (uint8_t)ROVER_BRAKE_NONE);
+  g0_ctrl_us = 0U;
+}
+#endif
+
 /* Passo delle prove sui motori: vero se in questo periodo comanda i motori.
-   Ferma con il fail-silent (anche SW1), lo stop o i comandi dell'ESP32 scaduti; una nuova corsa solo con le misure vuote.
+   Ferma con il fail-silent (anche SW1), lo stop, i comandi dell'ESP32 scaduti o che muovono il rover; una nuova corsa solo con le misure vuote.
    LED accesi = pressioni contate, poi numero della prova; spenti se interrotta */
 static bool g0_seq_step(void)
 {
   const ExtY_g0_ident_seq_T *s = &g0_ident_seq_Y;
   bool vuota = (g0_seq_log.stato == G0_SEQ_VUOTA);
+  /* L'ESP32 sta chiedendo di muoversi o di frenare in emergenza: ha la precedenza */
+  bool guida = (g0_comandi_Y.stato == G0_CMD_ATTIVO) &&
+               ((g0_comandi_Y.v_rif != 0) || (g0_comandi_Y.omega_rif != 0) ||
+                (g0_comandi_Y.freno_rif == (uint8_t)ROVER_BRAKE_EMERGENCY));
 
   g0_ident_seq_U.sw2 = (HAL_GPIO_ReadPin(SW2_GPIO_Port, SW2_Pin) == GPIO_PIN_RESET);
   g0_ident_seq_U.abilita = vuota;
   g0_ident_seq_U.prova_dbg = vuota ? g0_seq_avvia : 0U;
   g0_ident_seq_U.ferma = g0_fail_silent || (g0_comandi_Y.stato == G0_CMD_ESTOP) ||
-                         (g0_comandi_Y.stato == G0_CMD_SCADUTO);
+                         (g0_comandi_Y.stato == G0_CMD_SCADUTO) || guida;
   g0_ident_seq_step();
 
   if (s->registra && vuota)
@@ -1005,9 +1123,11 @@ static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r)
 
     g0_seq_log.ticks_r[n] = g0_seq_satura(y->ticks_r);
     g0_seq_log.ticks_l[n] = g0_seq_satura(y->ticks_l);
+    g0_seq_log.duty_r[n] = (int8_t)lroundf(duty_r * 100.0F);
+    g0_seq_log.duty_l[n] = (int8_t)lroundf(g0_motor_driver_U.duty_l * 100.0F);
     if (passo == 0U)
     {
-      float deci = duty_r * 1000.0F;
+      float deci = ((s->prova >= G0_SEQ_PROVA_CTRL) ? s->v_rif : duty_r) * 1000.0F;
       g0_seq_log.duty_deci[livello] = (int16_t)((deci >= 0.0F) ? (deci + 0.5F) : (deci - 0.5F));
     }
     if (passo == (uint16_t)(s->periodi / 2U))
@@ -1131,6 +1251,9 @@ static void g0_comandi_passo(void)
   g0_comandi_U.omega_cmd = g0_cmd.omega_mrads;
   g0_comandi_U.freno_cmd = g0_cmd.brake_mode;
   g0_comandi_U.estop_nuovo = g0_estop_nuovo;
+  g0_comandi_U.fermo = rover_braking_ramps_Y.is_stopped &&
+                       (fabsf(g0_motor_driver_Y.vel_r) < G0_VEL_FERMA) &&
+                       (fabsf(g0_motor_driver_Y.vel_l) < G0_VEL_FERMA);
   g0_cmd_nuovo = false;
   g0_estop_nuovo = false;
   taskEXIT_CRITICAL();
@@ -1168,11 +1291,14 @@ static void g0_telemetria(void)
   float vel_r;
   float vel_l;
   uint8_t cmd;
+  uint8_t guasti = g0_imu_Y.guasto ? ROVER_G0_FAULT_IMU : 0U;
 
   taskENTER_CRITICAL();
   vel_r = g0_motor_driver_Y.vel_r;
   vel_l = g0_motor_driver_Y.vel_l;
   cmd = g0_comandi_Y.stato;
+  guasti |= g0_motor_ctrl_Y.bloccata_r ? ROVER_G0_FAULT_STALL_RIGHT : 0U;
+  guasti |= g0_motor_ctrl_Y.bloccata_l ? ROVER_G0_FAULT_STALL_LEFT : 0U;
   taskEXIT_CRITICAL();
 
   if (cmd == G0_CMD_ATTIVO)
@@ -1196,7 +1322,7 @@ static void g0_telemetria(void)
   {
     if (g0_link_tx_ruote(&g0_tx, g0_link_sat16(vel_r * G0_MMS_PER_TICK_S, G0_LIM_V_MMS),
                          g0_link_sat16(vel_l * G0_MMS_PER_TICK_S, G0_LIM_V_MMS), stato,
-                         g0_imu_Y.guasto ? ROVER_G0_FAULT_IMU : 0U, &g0_tx_buf[len]))
+                         guasti, &g0_tx_buf[len]))
     {
       len += (uint16_t)ROVER_UART_FRAME_LEN;
     }
