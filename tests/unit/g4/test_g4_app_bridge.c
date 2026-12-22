@@ -720,6 +720,78 @@ static void test_closed_loop_manual_escape_no_chatter(void)
     }
     EXPECT_EQ_INT((long)brake_glitches, 0L, "fuga retro ToF 6b ad anello chiuso: 0 scatti");
     EXPECT_EQ_INT(vl, -100, "fuga retro ToF 6b ad anello chiuso raggiunge -100 mm/s");
+
+    /* 4. Avanzamento (+200 mm/s) + ostacolo improvviso 600 mm senza lati liberi + stick indietro (copre v_sum_cur <= 30 in 8c) */
+    reset_supervisor();
+    g4_supervisor_U.selftest_ok = 1U;
+    g4_supervisor_U.esp32_alive = 1U;
+    g4_supervisor_U.h7_alive = 1U;
+    g4_supervisor_U.g0_alive = 1U;
+    g4_supervisor_U.joy_health = 1U;
+    g4_supervisor_U.sonar_valid_mask = 7U;
+    g4_supervisor_U.sonar_left_mm = 800U;
+    g4_supervisor_U.sonar_right_mm = 800U;
+    g4_supervisor_U.sonar_front_mm = 2500U;
+    g4_supervisor_U.tof_min_mm = 1200U;
+    g4_supervisor_U.tof_flags = 1U;
+    g4_supervisor_U.batt_pct = 85U;
+    g4_supervisor_U.temp_deci_c = 280;
+    for (k = 0U; k < 3U; k++) {
+        g4_supervisor_step();
+    }
+    g4_supervisor_U.sonar_front_mm = 600U;
+    g4_supervisor_U.joy_y = -1000;
+    g4_supervisor_U.joy_x = 0;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c in avanzamento +200 con stick indietro frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c in avanzamento +200 con stick indietro -> EMERGENCY");
+
+    /* 5. Avanzamento (+200 mm/s) + ostacolo improvviso 600 mm senza lati liberi + rotazione sul posto (copre v_sum_cur <= 60 in 8c) */
+    g4_supervisor_U.joy_y = 0;
+    g4_supervisor_U.joy_x = -500;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c in avanzamento +200 con rotazione frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c in avanzamento +200 con rotazione -> EMERGENCY");
+
+    /* 6. Eco perso (4000 mm) mentre sta ancora frenando in 8c (+180 mm/s) -> resta in frenata finche non si ferma */
+    g4_supervisor_U.sonar_front_mm = 4000U;
+    g4_supervisor_U.joy_y = 800;
+    g4_supervisor_U.joy_x = 0;
+    g4_supervisor_U.v_left_mms = 180;
+    g4_supervisor_U.v_right_mms = 180;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c eco perso in frenata non riaccelera");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c eco perso in frenata resta EMERGENCY");
+
+    /* 7. Avanzamento (+200 mm/s) + ToF <= 150 mm + stick indietro (copre v_sum_cur <= 30 in 6b) */
+    reset_supervisor();
+    g4_supervisor_U.selftest_ok = 1U;
+    g4_supervisor_U.esp32_alive = 1U;
+    g4_supervisor_U.h7_alive = 1U;
+    g4_supervisor_U.g0_alive = 1U;
+    g4_supervisor_U.joy_health = 1U;
+    g4_supervisor_U.sonar_valid_mask = 7U;
+    g4_supervisor_U.sonar_left_mm = 2500U;
+    g4_supervisor_U.sonar_right_mm = 2500U;
+    g4_supervisor_U.sonar_front_mm = 2500U;
+    g4_supervisor_U.tof_min_mm = 1200U;
+    g4_supervisor_U.tof_flags = 1U;
+    g4_supervisor_U.batt_pct = 85U;
+    g4_supervisor_U.temp_deci_c = 280;
+    for (k = 0U; k < 3U; k++) {
+        g4_supervisor_step();
+    }
+    g4_supervisor_U.tof_min_mm = 120U;
+    g4_supervisor_U.joy_y = -1000;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "6b ToF<=150 in avanzamento +200 con stick indietro frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "6b ToF<=150 in avanzamento +200 -> EMERGENCY");
 }
 
 int main(void)
