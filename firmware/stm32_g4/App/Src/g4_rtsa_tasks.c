@@ -397,7 +397,8 @@ static void g4_can_rx_isr_cb(uint16_t frame_id)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
-        /* Deroga macro FreeRTOS portYIELD_FROM_ISR (costante 0xe000ed04 senza suffisso U e intrinseca __dsb). */
+        /* Macro FreeRTOS portYIELD_FROM_ISR (portmacro.h): 7.2 su 0xe000ed04 senza suffisso U;
+         * 17.3 falso positivo cppcheck su __asm volatile (non e una deroga). */
         /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
@@ -1772,7 +1773,8 @@ void g4_rtsa_on_button_isr(uint16_t gpio_pin)
         taskEXIT_CRITICAL_FROM_ISR(saved);
 
         vTaskNotifyGiveFromISR(s_handle_stop, &higher_prio_woken);
-        /* Deroga macro FreeRTOS portYIELD_FROM_ISR (costante 0xe000ed04 senza suffisso U e intrinseca __dsb). */
+        /* Macro FreeRTOS portYIELD_FROM_ISR (portmacro.h): 7.2 su 0xe000ed04 senza suffisso U;
+         * 17.3 falso positivo cppcheck su __asm volatile (non e una deroga). */
         /* cppcheck-suppress [misra-c2012-7.2,misra-c2012-17.3] */
         portYIELD_FROM_ISR(higher_prio_woken);
     }
