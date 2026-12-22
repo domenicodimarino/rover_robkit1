@@ -292,7 +292,34 @@ Primo ordine adattato sui conteggi cumulativi, 8 gradini in moto per ruota:
 - La destra è meno regolare della sinistra: K varia di più da un gradino all'altro.
 - Una sola corsa per frequenza, a ruote sollevate: K, τ e zona morta vanno rimisurati a terra.
 
-## 12. Da fare
+## 12. Gradini, zona morta e velocità a 0,9 sul banco (22 dicembre 2026)
+
+Firmware de95466, sola scheda motori, VBAT 6,0 V, ruote sollevate e insieme, PHASE a 1,25 kHz. Quattro corse complete da 1950 campioni, conteggi saturati 0, periodi con duty limitato 0. Dati in `edc/20261222_*`.
+
+| Gradini (`identify.py`) | Sinistra | Destra |
+|---|---:|---:|
+| K, gradini in moto [rad/s/%] | 0,0877 | 0,0876 |
+| τ al 63% [s] | 0,044 | 0,046 |
+| τ da adattamento [s] | 0,053 | 0,051 |
+
+| Zona morta (`zona_morta.py`) | Sinistra, corse 1 / 2 | Destra, corse 1 / 2 |
+|---|---:|---:|
+| Partenza in avanti | 0,35 / 0,30 | 0,30 / 0,25 |
+| Partenza indietro | 0,30 / 0,30 | 0,30 / 0,30 |
+| Arresto, nei due versi | 0,15 / 0,15 | 0,15 / 0,15 |
+
+| Duty 0,9 | Sinistra | Destra |
+|---|---:|---:|
+| Avanti | 1297 conteggi/s (0,243 m/s) | 1317 (0,246 m/s) |
+| Indietro | 1290 (0,241 m/s) | 1303 (0,244 m/s) |
+
+- Con le due ruote insieme 0,25 m/s (1337 conteggi/s) non si raggiungono nemmeno a ruote sollevate.
+- K è circa l'8% più basso della corsa del 21 dicembre, con una tensione sotto carico simile: causa non accertata.
+- Duty da 0,6 a zero: 4,7–4,9 mm fino all'arresto.
+- SW1 durante una corsa (zona morta, duty -0,30): ruote ferme, corsa interrotta.
+- SW2, a motori spenti: 1, 2, 3 e 4 pressioni ravvicinate contate giuste; con 4 non parte nessuna corsa.
+
+## 13. Da fare
 
 - Prove a gradino con il rover a terra (G0-7), compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova.
