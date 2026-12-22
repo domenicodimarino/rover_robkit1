@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:30:36 2026
+ * C/C++ source code generated on : Tue Dec 22 16:36:15 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -47,6 +47,7 @@ void g4_supervisor_step(void)
   int32_t abs_vl;
   int32_t abs_vr;
   int32_t mov_win_max_i;
+  int32_t v_sum_cur;
   int32_t w_err;
   int32_t w_ref;
   uint32_t qY;
@@ -761,6 +762,8 @@ void g4_supervisor_step(void)
 
     is_stopped = ((abs_vl <= ((int32_t)((int8_t)15))) && (abs_vr <= ((int32_t)
       ((int8_t)15))));
+    v_sum_cur = ((int32_t)g4_supervisor_U.v_left_mms) + ((int32_t)
+      g4_supervisor_U.v_right_mms);
     w_err = ((int32_t)g4_supervisor_U.v_right_mms) - ((int32_t)
       g4_supervisor_U.v_left_mms);
     abs_vl = w_err;
@@ -859,8 +862,8 @@ void g4_supervisor_step(void)
         g4_supervisor_DW.turn_180_cnt = 0U;
         g4_supervisor_DW.mov_steer_cnt = 0U;
         if ((((g4_supervisor_Y.fsm_state == ((uint8_t)1)) &&
-              (g4_supervisor_DW.drv_mode == ((uint8_t)0))) && is_stopped) &&
-            (abs_vr < ((int32_t)((int8_t)0)))) {
+              (g4_supervisor_DW.drv_mode == ((uint8_t)0))) && (v_sum_cur <=
+              ((int32_t)((int8_t)30)))) && (abs_vr < ((int32_t)((int8_t)0)))) {
           g4_supervisor_DW.static_avoid_dir = 0;
           g4_supervisor_DW.static_avoid_min_cnt = 0U;
           guard4 = true;
@@ -956,9 +959,8 @@ void g4_supervisor_step(void)
             g4_supervisor_DW.sudden_pending = 0U;
             g4_supervisor_DW.sudden_src_mask = 0U;
             if (r_mov) {
-              if (((g4_supervisor_U.v_left_mms + g4_supervisor_U.v_right_mms) >
-                   ((int16_t)((int8_t)60))) || (w_ref == ((int32_t)((int8_t)0))))
-              {
+              if ((v_sum_cur > ((int32_t)((int8_t)60))) || (w_ref == ((int32_t)
+                    ((int8_t)0)))) {
                 /* Outport: '<Root>/brake_mode' */
                 g4_supervisor_Y.brake_mode = 2U;
                 g4_supervisor_DW.enc_int_acc = 0;
@@ -1255,46 +1257,51 @@ void g4_supervisor_step(void)
           }
 
           if (g4_supervisor_DW.sudden_pending != ((uint8_t)0)) {
-            if ((!is_stopped) && (g4_supervisor_DW.avoid_dir == ((int8_t)0))) {
+            tof_ok = (left_ok && (g4_supervisor_U.sonar_left_mm > ((uint16_t)
+                        1000)));
+            l_mov = (right_ok && (g4_supervisor_U.sonar_right_mm > ((uint16_t)
+                       1000)));
+            r_mov = !l_mov;
+            is_rotating_meas = (((g4_supervisor_DW.avoid_dir == ((int8_t)0)) &&
+                                 (!tof_ok)) && r_mov);
+            if (is_rotating_meas && ((((((((uint32_t)
+                       g4_supervisor_DW.sudden_src_mask) & ((uint32_t)1U)) ==
+                     ((uint32_t)0U)) || (!front_ok)) ||
+                   (g4_supervisor_U.sonar_front_mm >= ((uint16_t)700))) &&
+                  ((((((uint32_t)g4_supervisor_DW.sudden_src_mask) & ((uint32_t)
+                       2U)) == ((uint32_t)0U)) || (!left_ok)) ||
+                   (g4_supervisor_U.sonar_left_mm >= ((uint16_t)700)))) &&
+                 ((((((uint32_t)g4_supervisor_DW.sudden_src_mask) & ((uint32_t)
+                      4U)) == ((uint32_t)0U)) || (!right_ok)) ||
+                  (g4_supervisor_U.sonar_right_mm >= ((uint16_t)700))))) {
+              g4_supervisor_DW.sudden_pending = 0U;
+              g4_supervisor_DW.sudden_src_mask = 0U;
+            } else if ((is_rotating_meas && (g4_supervisor_DW.drv_mode ==
+                         ((uint8_t)0))) && (((abs_vr < ((int32_t)((int8_t)0))) &&
+              (v_sum_cur <= ((int32_t)((int8_t)30)))) || (((abs_vr == ((int32_t)
+                ((int8_t)0))) && (w_ref != ((int32_t)((int8_t)0)))) &&
+                         (v_sum_cur <= ((int32_t)((int8_t)60)))))) {
+              g4_supervisor_DW.enc_int_acc = 0;
+            } else if ((!is_stopped) && (g4_supervisor_DW.avoid_dir == ((int8_t)
+                         0))) {
               /* Outport: '<Root>/brake_mode' */
               g4_supervisor_Y.brake_mode = 2U;
               g4_supervisor_DW.enc_int_acc = 0;
               run_normal_path = false;
             } else {
               if (g4_supervisor_DW.avoid_dir == ((int8_t)0)) {
-                tof_ok = (right_ok && (g4_supervisor_U.sonar_right_mm >
-                           ((uint16_t)1000)));
-                if ((left_ok && (g4_supervisor_U.sonar_left_mm > ((uint16_t)1000)))
-                    && ((!tof_ok) || (g4_supervisor_U.sonar_left_mm >
-                                      g4_supervisor_U.sonar_right_mm))) {
+                if (tof_ok && (r_mov || (g4_supervisor_U.sonar_left_mm >
+                      g4_supervisor_U.sonar_right_mm))) {
                   g4_supervisor_DW.avoid_dir = 1;
                   g4_supervisor_DW.avoid_min_cnt = 33U;
-                } else if (tof_ok) {
+                } else if (l_mov) {
                   g4_supervisor_DW.avoid_dir = -1;
                   g4_supervisor_DW.avoid_min_cnt = 33U;
-                } else if ((((((((uint32_t)g4_supervisor_DW.sudden_src_mask) &
-                                ((uint32_t)1U)) == ((uint32_t)0U)) || (!front_ok))
-                             || (g4_supervisor_U.sonar_front_mm >= ((uint16_t)
-                    700))) && ((((((uint32_t)g4_supervisor_DW.sudden_src_mask) &
-                                  ((uint32_t)2U)) == ((uint32_t)0U)) ||
-                                (!left_ok)) || (g4_supervisor_U.sonar_left_mm >=
-                  ((uint16_t)700)))) && ((((((uint32_t)
-                    g4_supervisor_DW.sudden_src_mask) & ((uint32_t)4U)) ==
-                              ((uint32_t)0U)) || (!right_ok)) ||
-                            (g4_supervisor_U.sonar_right_mm >= ((uint16_t)700))))
-                {
-                  g4_supervisor_DW.sudden_pending = 0U;
-                  g4_supervisor_DW.sudden_src_mask = 0U;
-                } else if ((g4_supervisor_DW.drv_mode != ((uint8_t)0)) ||
-                           ((abs_vr >= ((int32_t)((int8_t)0))) && ((abs_vr !=
-                              ((int32_t)((int8_t)0))) || (w_ref == ((int32_t)
-                    ((int8_t)0)))))) {
+                } else {
                   /* Outport: '<Root>/brake_mode' */
                   g4_supervisor_Y.brake_mode = 2U;
                   g4_supervisor_DW.enc_int_acc = 0;
                   run_normal_path = false;
-                } else {
-                  /* no actions */
                 }
               }
 
@@ -1356,8 +1363,9 @@ void g4_supervisor_step(void)
               g4_supervisor_DW.mov_steer_cnt = 0U;
               run_normal_path = false;
             } else if ((front_ok && (g4_supervisor_U.sonar_front_mm <=
-                         ((uint16_t)750))) && ((g4_supervisor_U.v_left_mms +
-                         g4_supervisor_U.v_right_mms) > ((int16_t)((int8_t)30))))
+                         ((uint16_t)750))) && ((v_sum_cur > ((int32_t)((int8_t)
+                60))) || ((v_sum_cur > ((int32_t)((int8_t)30))) && ((abs_vr !=
+                ((int32_t)((int8_t)0))) || (w_ref == ((int32_t)((int8_t)0)))))))
             {
               g4_supervisor_Y.w_cmd_mrads = 0;
 
@@ -1377,12 +1385,12 @@ void g4_supervisor_step(void)
                 g4_supervisor_DW.post_rot_rearm = 1U;
               }
 
-              tof_ok = ((front_ok && (g4_supervisor_U.sonar_front_mm <=
-                          ((uint16_t)1000))) ||
-                        (g4_supervisor_DW.static_avoid_dir != ((int8_t)0)));
-              if (((g4_supervisor_DW.drv_mode == ((uint8_t)1)) && tof_ok) ||
+              r_mov = ((front_ok && (g4_supervisor_U.sonar_front_mm <=
+                         ((uint16_t)1000))) ||
+                       (g4_supervisor_DW.static_avoid_dir != ((int8_t)0)));
+              if (((g4_supervisor_DW.drv_mode == ((uint8_t)1)) && r_mov) ||
                   (((g4_supervisor_DW.drv_mode == ((uint8_t)0)) && (abs_vr >
-                     ((int32_t)((int8_t)0)))) && tof_ok)) {
+                     ((int32_t)((int8_t)0)))) && r_mov)) {
                 g4_supervisor_DW.mov_steer_cnt = 0U;
                 g4_supervisor_DW.mov_first_id = 0U;
                 g4_supervisor_DW.mov_age = 0U;
@@ -1625,22 +1633,21 @@ void g4_supervisor_step(void)
     }
 
     if (run_normal_path) {
-      mov_win_max_i = 0;
+      v_sum_cur = 0;
       if (((((uint32_t)g4_supervisor_U.sensor_fault_mask) & ((uint32_t)96U)) ==
            ((uint32_t)0U)) && (abs_vr > ((int32_t)((int8_t)20)))) {
         w_err = w_ref - ((w_err * 1000) / 135);
         if ((w_err > ((int32_t)((int8_t)40))) || (w_err < ((int32_t)((int8_t)-40))))
         {
-          mov_win_max_i = w_err / 32;
+          v_sum_cur = w_err / 32;
           if ((g4_supervisor_DW.enc_int_acc < ((int32_t)((int8_t)0))) &&
-              (mov_win_max_i < (INT32_MIN - g4_supervisor_DW.enc_int_acc))) {
+              (v_sum_cur < (INT32_MIN - g4_supervisor_DW.enc_int_acc))) {
             g4_supervisor_DW.enc_int_acc = INT32_MIN;
           } else if ((g4_supervisor_DW.enc_int_acc > ((int32_t)((int8_t)0))) &&
-                     (mov_win_max_i > (INT32_MAX - g4_supervisor_DW.enc_int_acc)))
-          {
+                     (v_sum_cur > (INT32_MAX - g4_supervisor_DW.enc_int_acc))) {
             g4_supervisor_DW.enc_int_acc = INT32_MAX;
           } else {
-            g4_supervisor_DW.enc_int_acc += mov_win_max_i;
+            g4_supervisor_DW.enc_int_acc += v_sum_cur;
           }
 
           if (g4_supervisor_DW.enc_int_acc > ((int32_t)((int16_t)400))) {
@@ -1655,36 +1662,36 @@ void g4_supervisor_step(void)
           w_err /= 4;
           if ((w_err < ((int32_t)((int8_t)0))) && (g4_supervisor_DW.enc_int_acc <
                (INT32_MIN - w_err))) {
-            mov_win_max_i = INT32_MIN;
+            v_sum_cur = INT32_MIN;
           } else if ((w_err > ((int32_t)((int8_t)0))) &&
                      (g4_supervisor_DW.enc_int_acc > (INT32_MAX - w_err))) {
-            mov_win_max_i = INT32_MAX;
+            v_sum_cur = INT32_MAX;
           } else {
-            mov_win_max_i = w_err + g4_supervisor_DW.enc_int_acc;
+            v_sum_cur = w_err + g4_supervisor_DW.enc_int_acc;
           }
 
-          if (mov_win_max_i > ((int32_t)((int16_t)400))) {
-            mov_win_max_i = 400;
-          } else if (mov_win_max_i < ((int32_t)((int16_t)-400))) {
-            mov_win_max_i = -400;
+          if (v_sum_cur > ((int32_t)((int16_t)400))) {
+            v_sum_cur = 400;
+          } else if (v_sum_cur < ((int32_t)((int16_t)-400))) {
+            v_sum_cur = -400;
           } else {
             /* no actions */
           }
         } else {
-          mov_win_max_i = g4_supervisor_DW.enc_int_acc;
+          v_sum_cur = g4_supervisor_DW.enc_int_acc;
         }
       } else {
         g4_supervisor_DW.enc_int_acc = 0;
       }
 
-      if ((w_ref < ((int32_t)((int8_t)0))) && (mov_win_max_i < (INT32_MIN -
-            w_ref))) {
+      if ((w_ref < ((int32_t)((int8_t)0))) && (v_sum_cur < (INT32_MIN - w_ref)))
+      {
         w_ref = INT32_MIN;
-      } else if ((w_ref > ((int32_t)((int8_t)0))) && (mov_win_max_i > (INT32_MAX
-        - w_ref))) {
+      } else if ((w_ref > ((int32_t)((int8_t)0))) && (v_sum_cur > (INT32_MAX -
+                   w_ref))) {
         w_ref = INT32_MAX;
       } else {
-        w_ref += mov_win_max_i;
+        w_ref += v_sum_cur;
       }
 
       if (w_ref > ((int32_t)((int16_t)2000))) {

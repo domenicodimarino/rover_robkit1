@@ -586,6 +586,142 @@ static void test_batt_4cells_hold_and_g0_silent(void)
     EXPECT_EQ_INT((int)g4_supervisor_Y.fault_code, 8, "G0 muto -> fault_code == 8");
 }
 
+static int16_t ramp_wheel_step(int16_t cur, int16_t target, int16_t max_delta)
+{
+    int32_t diff = (int32_t)target - (int32_t)cur;
+    int32_t next = (int32_t)target;
+    if (diff > (int32_t)max_delta) {
+        next = (int32_t)cur + (int32_t)max_delta;
+    } else if (diff < -(int32_t)max_delta) {
+        next = (int32_t)cur - (int32_t)max_delta;
+    }
+    return (int16_t)next;
+}
+
+static void test_closed_loop_manual_escape_no_chatter(void)
+{
+    uint32_t k;
+    int16_t vl = 0;
+    int16_t vr = 0;
+    uint32_t brake_glitches = 0U;
+
+    /* 1. Pareti a 800 mm + ostacolo improvviso 600 mm + levetta indietro per 2 s (rampa 0.5 m/s^2 = 10 mm/s/ciclo) */
+    reset_supervisor();
+    for (k = 0U; k < 105U; k++) {
+        int16_t tgt_l;
+        int16_t tgt_r;
+        g4_supervisor_U.selftest_ok = 1U;
+        g4_supervisor_U.esp32_alive = 1U;
+        g4_supervisor_U.h7_alive = 1U;
+        g4_supervisor_U.g0_alive = 1U;
+        g4_supervisor_U.joy_health = 1U;
+        g4_supervisor_U.sonar_valid_mask = 7U;
+        g4_supervisor_U.sonar_left_mm = 800U;
+        g4_supervisor_U.sonar_right_mm = 800U;
+        g4_supervisor_U.sonar_front_mm = (k < 3U) ? 2500U : 600U;
+        g4_supervisor_U.tof_min_mm = 1200U;
+        g4_supervisor_U.tof_flags = 1U;
+        g4_supervisor_U.batt_pct = 85U;
+        g4_supervisor_U.temp_deci_c = 280;
+        g4_supervisor_U.joy_y = (k < 5U) ? 0 : -1000;
+        g4_supervisor_U.joy_x = 0;
+        g4_supervisor_U.v_left_mms = vl;
+        g4_supervisor_U.v_right_mms = vr;
+        g4_supervisor_step();
+
+        if (k >= 5U) {
+            if ((g4_supervisor_Y.v_cmd_mms != -100) || (g4_supervisor_Y.brake_mode != 0U)) {
+                brake_glitches++;
+            }
+        }
+        tgt_l = (int16_t)(g4_supervisor_Y.v_cmd_mms - ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        tgt_r = (int16_t)(g4_supervisor_Y.v_cmd_mms + ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        vl = ramp_wheel_step(vl, tgt_l, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+        vr = ramp_wheel_step(vr, tgt_r, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+    }
+    EXPECT_EQ_INT((long)brake_glitches, 0L, "fuga retro 8c ad anello chiuso: 0 scatti");
+    EXPECT_EQ_INT(vl, -100, "fuga retro 8c ad anello chiuso raggiunge -100 mm/s");
+
+    /* 2. Pareti a 800 mm + ostacolo improvviso 600 mm + rotazione sul posto per 2 s ad anello chiuso */
+    reset_supervisor();
+    vl = 0;
+    vr = 0;
+    brake_glitches = 0U;
+    for (k = 0U; k < 105U; k++) {
+        int16_t tgt_l;
+        int16_t tgt_r;
+        g4_supervisor_U.selftest_ok = 1U;
+        g4_supervisor_U.esp32_alive = 1U;
+        g4_supervisor_U.h7_alive = 1U;
+        g4_supervisor_U.g0_alive = 1U;
+        g4_supervisor_U.joy_health = 1U;
+        g4_supervisor_U.sonar_valid_mask = 7U;
+        g4_supervisor_U.sonar_left_mm = 800U;
+        g4_supervisor_U.sonar_right_mm = 800U;
+        g4_supervisor_U.sonar_front_mm = (k < 3U) ? 2500U : 600U;
+        g4_supervisor_U.tof_min_mm = 1200U;
+        g4_supervisor_U.tof_flags = 1U;
+        g4_supervisor_U.batt_pct = 85U;
+        g4_supervisor_U.temp_deci_c = 280;
+        g4_supervisor_U.joy_y = 0;
+        g4_supervisor_U.joy_x = (k < 5U) ? 0 : -500;
+        g4_supervisor_U.v_left_mms = vl;
+        g4_supervisor_U.v_right_mms = vr;
+        g4_supervisor_step();
+
+        if (k >= 5U) {
+            if ((g4_supervisor_Y.w_cmd_mrads != 1000) || (g4_supervisor_Y.brake_mode != 0U)) {
+                brake_glitches++;
+            }
+        }
+        tgt_l = (int16_t)(g4_supervisor_Y.v_cmd_mms - ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        tgt_r = (int16_t)(g4_supervisor_Y.v_cmd_mms + ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        vl = ramp_wheel_step(vl, tgt_l, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+        vr = ramp_wheel_step(vr, tgt_r, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+    }
+    EXPECT_EQ_INT((long)brake_glitches, 0L, "rotazione sul posto 8c ad anello chiuso: 0 scatti");
+
+    /* 3. ToF <= 150 mm in manuale + levetta indietro per 2 s ad anello chiuso */
+    reset_supervisor();
+    vl = 0;
+    vr = 0;
+    brake_glitches = 0U;
+    for (k = 0U; k < 105U; k++) {
+        int16_t tgt_l;
+        int16_t tgt_r;
+        g4_supervisor_U.selftest_ok = 1U;
+        g4_supervisor_U.esp32_alive = 1U;
+        g4_supervisor_U.h7_alive = 1U;
+        g4_supervisor_U.g0_alive = 1U;
+        g4_supervisor_U.joy_health = 1U;
+        g4_supervisor_U.sonar_valid_mask = 7U;
+        g4_supervisor_U.sonar_left_mm = 2500U;
+        g4_supervisor_U.sonar_right_mm = 2500U;
+        g4_supervisor_U.sonar_front_mm = 2500U;
+        g4_supervisor_U.tof_min_mm = (k < 3U) ? 1200U : 120U;
+        g4_supervisor_U.tof_flags = 1U;
+        g4_supervisor_U.batt_pct = 85U;
+        g4_supervisor_U.temp_deci_c = 280;
+        g4_supervisor_U.joy_y = (k < 5U) ? 0 : -1000;
+        g4_supervisor_U.joy_x = 0;
+        g4_supervisor_U.v_left_mms = vl;
+        g4_supervisor_U.v_right_mms = vr;
+        g4_supervisor_step();
+
+        if (k >= 5U) {
+            if ((g4_supervisor_Y.v_cmd_mms != -100) || (g4_supervisor_Y.brake_mode != 0U)) {
+                brake_glitches++;
+            }
+        }
+        tgt_l = (int16_t)(g4_supervisor_Y.v_cmd_mms - ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        tgt_r = (int16_t)(g4_supervisor_Y.v_cmd_mms + ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        vl = ramp_wheel_step(vl, tgt_l, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+        vr = ramp_wheel_step(vr, tgt_r, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+    }
+    EXPECT_EQ_INT((long)brake_glitches, 0L, "fuga retro ToF 6b ad anello chiuso: 0 scatti");
+    EXPECT_EQ_INT(vl, -100, "fuga retro ToF 6b ad anello chiuso raggiunge -100 mm/s");
+}
+
 int main(void)
 {
     /* In LOOPBACK, un frame non gestito da on_uart_frame (es. 0x21) non deve aggiornare stats/liveness */
@@ -613,6 +749,7 @@ int main(void)
     test_remote_events_and_g0_encoder_fault();
     test_degraded_recovery_and_tmp36_hw_fault();
     test_batt_4cells_hold_and_g0_silent();
+    test_closed_loop_manual_escape_no_chatter();
 
     (void)printf("Unit test g4_app_bridge host: %lu asserzioni eseguite, %lu fallite.\n",
                  (unsigned long)g_tests_run,

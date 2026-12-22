@@ -192,9 +192,13 @@ function results = run_g4_supervisor_simulations()
     in3d.sonar_right_mm(1:25) = uint16(800);
     in3d.sonar_front_mm(6:25) = uint16(600); % improvviso 2500 -> 600 senza lati liberi
     in3d.joy_y(6:10)          = int16(800);  % avanti -> resta fermo (v=0, brake=2)
-    in3d.joy_y(11:16)         = int16(-1000);% retro -> passa (-100, brake=0)
+    in3d.joy_y(11:16)         = int16(-1000);% retro con ruote che seguono il comando (-20..-100 mm/s) -> continuo!
+    in3d.v_left_mms(12:16)    = int16([-20 -40 -60 -80 -100]);
+    in3d.v_right_mms(12:16)   = int16([-20 -40 -60 -80 -100]);
     in3d.joy_y(17:22)         = int16(0);
-    in3d.joy_x(17:22)         = int16(-500); % rotazione sul posto SX -> passa (+1000, brake=0)
+    in3d.joy_x(17:22)         = int16(-500); % rotazione sul posto SX con ruote che ruotano (-67/+67) -> continuo!
+    in3d.v_left_mms(18:22)    = int16([-30 -50 -67 -67 -50]);
+    in3d.v_right_mms(18:22)   = int16([ 30  50  67  67  90]);
     % k=26..35: pareti fisse 650 mm (gia presenti, salto 800->650 = 150 < 300), poi ostacolo 600->2500 mm
     in3d.sonar_left_mm(26:55)  = uint16(650);
     in3d.sonar_right_mm(26:55) = uint16(650);
@@ -214,10 +218,10 @@ function results = run_g4_supervisor_simulations()
     out3d = run_one_sim(model_name, in3d, ts);
     assert(out3d.v_cmd_mms(8) == 0 && out3d.w_cmd_mrads(8) == 0 && out3d.brake_mode(8) == 2, ...
         'S3d: improvviso senza lati liberi con levetta avanti resta fermo');
-    assert(out3d.v_cmd_mms(14) == -100 && out3d.brake_mode(14) == 0, ...
-        'S3d: improvviso senza lati liberi lascia passare retromarcia in manuale (Regole 4-5)');
-    assert(out3d.v_cmd_mms(20) == 0 && out3d.w_cmd_mrads(20) == 1000 && out3d.brake_mode(20) == 0, ...
-        'S3d: improvviso senza lati liberi lascia passare rotazione sul posto in manuale (Regole 4-5)');
+    assert(all(out3d.v_cmd_mms(11:16) == -100) && all(out3d.brake_mode(11:16) == 0), ...
+        'S3d: improvviso senza lati liberi lascia passare retromarcia continua con ruote in moto (0 scatti)');
+    assert(all(out3d.v_cmd_mms(17:22) == 0) && all(out3d.w_cmd_mrads(17:22) == 1000) && all(out3d.brake_mode(17:22) == 0), ...
+        'S3d: improvviso senza lati liberi lascia passare rotazione sul posto continua con ruote in moto (0 scatti)');
     assert(out3d.v_cmd_mms(40) == 200 && out3d.brake_mode(40) == 0, ...
         'S3d: rimosso ostacolo davanti con pareti fisse 650 mm riparte avanti in MANUAL');
     assert(out3d.v_cmd_mms(50) == 180 && out3d.drive_mode(50) == 1, ...
@@ -352,14 +356,16 @@ function results = run_g4_supervisor_simulations()
     assert(out6.brake_mode(122) == 2 && out6.v_cmd_mms(122) == 0, 'S6: Cliff -> EMERGENCY');
     assert(out6.brake_mode(148) == 2 && out6.v_cmd_mms(148) == 0, 'S6: Pitch > 20 deg -> EMERGENCY');
 
-    % S6b: ToF <= 150 mm in OPERATIONAL MANUAL da fermo -> consente retromarcia (-100, Regola 4)
+    % S6b: ToF <= 150 mm in OPERATIONAL MANUAL -> consente retromarcia continua (-100) anche con ruote a -100 mm/s
     N6b = 20;
     in6b = make_default_inputs(N6b, ts);
-    in6b.tof_min_mm(5:15) = uint16(120);
-    in6b.joy_y(5:15)      = int16(-1000);
+    in6b.tof_min_mm(5:15)  = uint16(120);
+    in6b.joy_y(5:15)       = int16(-1000);
+    in6b.v_left_mms(6:15)  = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
+    in6b.v_right_mms(6:15) = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
     out6b = run_one_sim(model_name, in6b, ts);
-    assert(out6b.v_cmd_mms(10) == -100 && out6b.brake_mode(10) == 0, ...
-        'S6b: ToF <= 150 mm in OPERATIONAL MANUAL da fermo consente retromarcia (-100)');
+    assert(all(out6b.v_cmd_mms(5:15) == -100) && all(out6b.brake_mode(5:15) == 0), ...
+        'S6b: ToF <= 150 mm in OPERATIONAL MANUAL consente retromarcia continua con ruote in moto (0 scatti)');
     fprintf('[PASS] Scenario 6: Boot senza joypad (MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch\n');
 
     % -------------------------------------------------------------------------
