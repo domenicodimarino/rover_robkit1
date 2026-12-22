@@ -26,10 +26,12 @@ function p = g4_supervisor_params()
     p.w_auto_avoid_mrads  = int16(800);   % Sterzata evitamento ostacolo in movimento
     p.v_stop_eps_mms      = int16(15);    % Soglia ruote ferme [mm/s]
 
-    % Soglie ostacoli [mm] (rover_params.h)
+    % Soglie ostacoli [mm] (rover_params.h + Spec v1.7 Sez. 4.3)
     p.sonar_smooth_mm     = uint16(1000); % ROVER_SONAR_SMOOTH_STOP_MM
     p.sonar_emerg_mm      = uint16(750);  % ROVER_SONAR_EMERG_STOP_MM
     p.sonar_sudden_mm     = uint16(700);  % ROVER_SONAR_SUDDEN_MM
+    p.sonar_sudden_dmm    = uint16(300);  % ROVER_SONAR_SUDDEN_DELTA_MM (calo >= 30 cm)
+    p.sonar_side_block_mm = uint16(500);  % Blocco sterzata manuale verso lato < 50 cm
     p.sonar_mov_min_mm    = uint16(1500); % ROVER_SONAR_MOVING_MIN_MM
     p.sonar_mov_max_mm    = uint16(3000); % ROVER_SONAR_MOVING_MAX_MM
     p.tof_stop_mm         = uint16(150);  % ROVER_TOF_STOP_MM
@@ -46,13 +48,15 @@ function p = g4_supervisor_params()
     % Contatori temporali in cicli da 20 ms (50 Hz)
     p.init_timeout_ticks  = uint16(100);  % 2.0 s
     p.hb_loss_ticks       = uint16(5);    % 100 ms (5 cicli) perdita heartbeat H7/ESP32
+    p.g0_loss_ticks       = uint16(13);   % 260 ms (>= 250 ms) assenza 0x040 G0 muto (Spec v1.7 Sez. 4.6)
     p.deg_recover_ticks   = uint16(50);   % 1.0 s senza guasti -> OPERATIONAL
     p.temp_warn_ticks     = uint16(150);  % 3.0 s
     p.temp_crit_ticks     = uint16(250);  % 5.0 s
     p.batt_hold_ticks     = uint16(100);  % 2.0 s
     p.turn_180_ticks      = uint16(80);   % ~1.6 s a 2000 mrad/s (~pi rad)
+    p.avoid_min_45_ticks  = uint16(33);   % 0.66 s a 1200 mrad/s (~792 mrad = 45.4 deg >= 45 deg)
     p.mov_win_min_ticks   = uint16(8);    % 160 ms (1 giro completo F-L-F-R)
-    p.mov_win_max_ticks   = uint16(100);  % 2.0 s finestra ostacolo in movimento
+    p.mov_win_max_ticks   = uint16(150);  % 3.0 s max a 3 m (scalato: d_mm / 20 -> 1.5 s a 1.5 m .. 3.0 s a 3 m)
     p.disagree_max_cycles = uint8(3);     % ROVER_MAX_BAD_CYCLES (Spec. Sez. 4.5)
 
     % Consenso H7 <-> G4 (rover_params.h)

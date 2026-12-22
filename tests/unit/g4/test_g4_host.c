@@ -81,8 +81,11 @@ static void test_battery_conversion(void)
     /* Pacco 4x AA a 6,0 V: con partitore 33k/10k (1:4,3), V_pin = 1395 mV -> ADC ~ 1732 */
     ASSERT_NEAR_INT(6000, g4_adc_to_batt_mv(1732U), 20);
 
-    /* Pre-allarme 4,8 V -> V_pin = 1116 mV -> ADC ~ 1385 */
-    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(1385U), 20);
+    /* Pre-allarme 25% (4,5 V su 4x AA) -> V_pin = 1047 mV -> ADC ~ 1299 */
+    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(1299U), 20);
+    ASSERT_EQ_INT(25, g4_batt_mv_to_pct(G4_BATT_WARN_MV));
+    ASSERT_EQ_INT(10, g4_batt_mv_to_pct(G4_BATT_CRIT_MV));
+    ASSERT_EQ_INT(30, g4_batt_mv_to_pct((uint16_t)(G4_BATT_WARN_MV + G4_BATT_HYST_MV)));
 
     /* Saturazione oltre 12 bit (4095) */
     ASSERT_EQ_INT(g4_adc_to_batt_mv(4095U), g4_adc_to_batt_mv(5000U));
@@ -373,6 +376,8 @@ static void test_g4_env_monitor(void)
     const uint16_t raw_t_41c   = 1129U;  /* ~910 mV -> 41.0 C (sotto isteresi) */
     const uint16_t raw_t_56c   = 1316U;  /* ~1060 mV -> 56.0 C */
     const uint16_t raw_b_full  = 1733U;  /* ~6002 mV -> 100% */
+    const uint16_t raw_b_clear = 1335U;  /* ~4622 mV -> 31% (>= 30% rientro) */
+    const uint16_t raw_b_hyst  = 1315U;  /* ~4553 mV -> 27% (in banda isteresi 25..30%) */
     const uint16_t raw_b_20pct = 1270U;  /* ~4398 mV -> 19% (<= 25% WARN) */
     const uint16_t raw_b_5pct  = 1183U;  /* ~4097 mV -> 4%  (<= 10% CRIT) */
 
@@ -403,12 +408,16 @@ static void test_g4_env_monitor(void)
     g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_full, 1000U);
     ASSERT_EQ_INT(ROVER_TEMP_CRIT, m.temp_alarm);
 
-    /* Batteria <= 25% per 2 s -> WARN; <= 10% per 2 s -> CRIT latched */
+    /* Batteria <= 25% per 2 s -> WARN; isteresi 25..30% resta WARN; >= 30% torna OK; <= 10% per 2 s -> CRIT latched */
     g4_env_monitor_init(&m);
     g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_20pct, 1990U);
     ASSERT_EQ_INT(G4_BATT_OK, m.batt_alarm);
     g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_20pct, 10U);
     ASSERT_EQ_INT(G4_BATT_WARN, m.batt_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_hyst, 500U);
+    ASSERT_EQ_INT(G4_BATT_WARN, m.batt_alarm);
+    g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_clear, 100U);
+    ASSERT_EQ_INT(G4_BATT_OK, m.batt_alarm);
     g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_5pct, 2000U);
     ASSERT_EQ_INT(G4_BATT_CRIT, m.batt_alarm);
     ASSERT_TRUE(g4_env_monitor_requires_stop(&m));

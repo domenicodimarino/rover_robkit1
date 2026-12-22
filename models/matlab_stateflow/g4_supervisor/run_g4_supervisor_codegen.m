@@ -85,25 +85,29 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (820 campioni su 10 episodi)
+    % 2. Generazione vettori SIL multi-episodio (14 episodi, copertura completa Spec v1.7 + review #61)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
 
-    [in_e1, out_e1] = build_sil_episode_1(model_name, ts); % Boot + encoder + ostacoli + improvviso (parita DX)
-    [in_e2, out_e2] = build_sil_episode_2(model_name, ts); % Boot senza joypad + movimento + retro levetta + AUTO/ToF/Cliff
-    [in_e3, out_e3] = build_sil_episode_3(model_name, ts); % DEGRADED_L2 + recupero + AUTO DEGRADED rotazione e ripartenza
-    [in_e4, out_e4] = build_sil_episode_4(model_name, ts); % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
-    [in_e5, out_e5] = build_sil_episode_5(model_name, ts); % Multi-sonar=1 fault + 3 guasti non gravi (IMU+H7+batt) -> FAULT_STOP
-    [in_e6, out_e6] = build_sil_episode_6(model_name, ts); % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
-    [in_e7, out_e7] = build_sil_episode_7(model_name, ts); % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
-    [in_e8, out_e8] = build_sil_episode_8(model_name, ts); % Review PR #43: retro con ostacolo 600 mm + sonar KO + ToF invalid 0x00 + rotazione DEGRADED MANUAL
-    [in_e9, out_e9] = build_sil_episode_9(model_name, ts); % Rifiniture v1.4: retro bloccata in avanzamento + rotazione asimmetrica + ToF bit5 + doppio encoder mask 96
+    [in_e1, out_e1]   = build_sil_episode_1(model_name, ts);  % Boot + encoder + ostacoli + improvviso (parita DX >=45 deg)
+    [in_e2, out_e2]   = build_sil_episode_2(model_name, ts);  % Boot senza joypad + movimento + retro levetta + AUTO/ToF/Cliff
+    [in_e3, out_e3]   = build_sil_episode_3(model_name, ts);  % DEGRADED_L2 + recupero + AUTO DEGRADED rotazione >=45 deg
+    [in_e4, out_e4]   = build_sil_episode_4(model_name, ts);  % Consenso diagnostico + batt <=10% (1.98 s NO stop / 2.00 s FAULT_STOP)
+    [in_e5, out_e5]   = build_sil_episode_5(model_name, ts);  % Multi-sonar=1 fault + 3 guasti non gravi (IMU+H7+batt) -> FAULT_STOP
+    [in_e6, out_e6]   = build_sil_episode_6(model_name, ts);  % Rover cieco su sonar laterale SX KO + ToF KO -> FAULT_STOP (fault_code=6)
+    [in_e7, out_e7]   = build_sil_episode_7(model_name, ts);  % AUTO DEGRADED: priorita sonar SX sano su fallback ToF DX
+    [in_e8, out_e8]   = build_sil_episode_8(model_name, ts);  % Retro con ostacolo gia presente + sonar KO + ToF invalid + DEGRADED MANUAL
+    [in_e9, out_e9]   = build_sil_episode_9(model_name, ts);  % Ostacolo improvviso vs statico 740 in moto + ToF bit5 + doppio encoder
     [in_e10, out_e10] = build_sil_episode_10(model_name, ts); % Doppio encoder guasto via g0_fault_flags=0x0C -> FAULT_STOP (fc=5)
+    [in_e11, out_e11] = build_sil_episode_11(model_name, ts); % Scenario 8c: consenso H7<->G4 (disaccordo v e h7_mode solo loggato)
+    [in_e12, out_e12] = build_sil_episode_12(model_name, ts); % Spec v1.7: ostacolo improvviso sonar SX da fermo (>=45 deg + rearm) + G0 muto (fc=8)
+    [in_e13, out_e13] = build_sil_episode_13(model_name, ts); % Spec v1.7: guida manuale Regole 1-3-6 + AUTO graduale <=1m -> rotazione >=45 deg
+    [in_e14, out_e14] = build_sil_episode_14(model_name, ts); % Review #61: pareti vicine 800/650 mm (retro/rotazione/sblocco) + curva + sfondo 2.8m + ToF
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10}, ...
-        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10, in_e11, in_e12, in_e13, in_e14}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10, out_e11, out_e12, out_e13, out_e14});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -161,6 +165,7 @@ function inp = base_inp(N, ts)
     inp.h7_cmd_v_mms      = zeros(N, 1, 'int16');
     inp.h7_cmd_w_mrads    = zeros(N, 1, 'int16');
     inp.h7_mode           = ones(N, 1, 'uint8');
+    inp.g0_alive          = ones(N, 1, 'uint8');
 end
 
 function out = sim_episode(model_name, inp)
@@ -171,7 +176,7 @@ function out = sim_episode(model_name, inp)
         'tof_min_mm', 'tof_flags', 'pitch_cdeg', ...
         'v_left_mms', 'v_right_mms', 'batt_pct', 'temp_deci_c', ...
         'sensor_fault_mask', 'g0_fault_flags', ...
-        'h7_cmd_v_mms', 'h7_cmd_w_mrads', 'h7_mode'
+        'h7_cmd_v_mms', 'h7_cmd_w_mrads', 'h7_mode', 'g0_alive'
     };
     ds = Simulink.SimulationData.Dataset();
     for i = 1:numel(names)
@@ -241,11 +246,11 @@ function [inp, out] = build_sil_episode_2(model_name, ts)
     inp.h7_cmd_v_mms(5:25)= int16(200);
     inp.v_left_mms(5:25)  = int16(200);
     inp.v_right_mms(5:25) = int16(200);
-    % Ostacolo in movimento L -> F (cinematica L=135 mm per w=800 mrad/s)
+    % Ostacolo in movimento L -> F (cinematica L=135 mm dal ciclo k=17 dopo comando a k=16)
     inp.sonar_left_mm(5:8)   = uint16(2200);
     inp.sonar_front_mm(16:20)= uint16(2100);
-    inp.v_left_mms(16:25)    = int16(146);
-    inp.v_right_mms(16:25)   = int16(254);
+    inp.v_left_mms(17:25)    = int16(146);
+    inp.v_right_mms(17:25)   = int16(254);
     inp.h7_cmd_w_mrads(16:25)= int16(800);
     % Retromarcia diretta con sola levetta indietro (joy_buttons=0, Spec. Sez. 4.4)
     inp.joy_buttons(26:40)   = uint8(0);
@@ -343,8 +348,8 @@ end
 function [inp, out] = build_sil_episode_8(model_name, ts)
     N = 60;
     inp = base_inp(N, ts);
-    % k=5..14: OPERATIONAL MANUAL, ostacolo 600 mm + retromarcia -> v=-100, brake=0
-    inp.sonar_front_mm(5:14)     = uint16(600);
+    % k=1..14: OPERATIONAL MANUAL, ostacolo 600 mm gia presente (non improvviso) + retromarcia -> v=-100, brake=0
+    inp.sonar_front_mm(1:14)     = uint16(600);
     inp.joy_y(5:14)              = int16(-1000);
     inp.h7_cmd_v_mms(5:14)       = int16(-100);
     % k=20..50: Sonar SX KO + 3 cicli tof_flags=0x00 (senza SENSOR_FAULT bit5) -> resta DEGRADED_L1, NO FAULT_STOP
@@ -361,28 +366,28 @@ function [inp, out] = build_sil_episode_8(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_9(model_name, ts)
-    N = 55;
+    N = 90;
     inp = base_inp(N, ts);
-    % k=5..12: ostacolo 650 mm + stick indietro: frena in emergenza finche avanza (+240), poi retro -100 da fermo
-    inp.sonar_front_mm(5:12)     = uint16(650);
-    inp.joy_y(5:12)              = int16(-1000);
+    % k=5..42: ostacolo improvviso 650 mm + stick indietro: frena in emergenza finche avanza (+240), poi ruota >=45 deg
+    inp.sonar_front_mm(5:42)     = uint16(650);
+    inp.joy_y(5:42)              = int16(-1000);
     inp.v_left_mms(5:8)          = int16(240);
     inp.v_right_mms(5:8)         = int16(240);
-    % k=15..22: ostacolo statico 740 mm + stick indietro: frena in emergenza finche avanza (+240), poi retro -100
-    inp.sonar_front_mm(15:22)    = uint16(740);
-    inp.joy_y(15:22)             = int16(-1000);
-    inp.v_left_mms(15:18)        = int16(240);
-    inp.v_right_mms(15:18)       = int16(240);
-    % k=25..34: tof_flags bit5=0x20 standalone -> DEGRADED_L2 + rotazione asimmetrica (-50/+90, sum=40<=60)
-    inp.tof_flags(25:34)         = uint8(32);
-    inp.joy_y(25:28)             = int16(1000);
-    inp.sonar_front_mm(29:34)    = uint16(900);
-    inp.joy_y(29:34)             = int16(800);
-    inp.joy_x(29:34)             = int16(-500);
-    inp.v_left_mms(29:34)        = int16(-50);
-    inp.v_right_mms(29:34)       = int16(90);
-    % k=40..55: entrambi gli encoder guasti (mask 96) -> FAULT_STOP grave (fault_code=5)
-    inp.sensor_fault_mask(40:55) = uint16(96);
+    % k=48..55: ostacolo statico 740 mm + stick indietro: frena in emergenza finche avanza (+240), poi retro -100
+    inp.sonar_front_mm(48:55)    = uint16(740);
+    inp.joy_y(48:55)             = int16(-1000);
+    inp.v_left_mms(48:51)        = int16(240);
+    inp.v_right_mms(48:51)       = int16(240);
+    % k=60..69: tof_flags bit5=0x20 standalone -> DEGRADED_L2 + rotazione asimmetrica (-50/+90, sum=40<=60)
+    inp.tof_flags(60:69)         = uint8(32);
+    inp.joy_y(60:63)             = int16(1000);
+    inp.sonar_front_mm(64:69)    = uint16(900);
+    inp.joy_y(64:69)             = int16(800);
+    inp.joy_x(64:69)             = int16(-500);
+    inp.v_left_mms(64:69)        = int16(-50);
+    inp.v_right_mms(64:69)       = int16(90);
+    % k=75..90: entrambi gli encoder guasti (mask 96) -> FAULT_STOP grave (fault_code=5)
+    inp.sensor_fault_mask(75:90) = uint16(96);
     out = sim_episode(model_name, inp);
 end
 
@@ -391,6 +396,86 @@ function [inp, out] = build_sil_episode_10(model_name, ts)
     inp = base_inp(N, ts);
     % k=5..10: entrambi gli encoder guasti via g0_fault_flags=0x0C (sensor_fault_mask=0) -> FAULT_STOP (fc=5)
     inp.g0_fault_flags(5:10) = uint8(12);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_11(model_name, ts)
+    % Scenario 8c: consenso H7 <-> G4 (disaccordo velocita e h7_mode solo loggato, NO stop/isolamento)
+    N = 60;
+    inp = base_inp(N, ts);
+    inp.joy_y(:)             = int16(1000);
+    inp.h7_cmd_v_mms(:)      = int16(250);
+    inp.h7_cmd_v_mms(20:30)  = int16(0);
+    inp.h7_mode(40:46)       = uint8(2);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_12(model_name, ts)
+    % Spec v1.7: ostacolo improvviso su sonar SX da fermo con levetta al centro (>=45 deg + rearm)
+    %            seguito da G0 muto >= 250 ms (13 cicli -> FAULT_STOP fc=8)
+    N = 80;
+    inp = base_inp(N, ts);
+    inp.sonar_left_mm(10:55) = uint16(550);
+    inp.g0_alive(58:69)      = uint8(0); % 12 cicli (240 ms) -> NO stop
+    inp.g0_alive(70:70)      = uint8(1); % reset
+    inp.g0_alive(71:80)      = uint8(0); % solo 10 cicli; episodio successivo copre 13o ciclo
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_13(model_name, ts)
+    % Spec v1.7: guida manuale Regole 1-3-6 + AUTONOMOUS graduale <=1m + G0 muto 13o ciclo (fc=8)
+    N = 160;
+    inp = base_inp(N, ts);
+    inp.sonar_front_mm(10:15)  = uint16([2250 2000 1750 1500 1250 1000]);
+    inp.sonar_front_mm(16:25)  = uint16(900); % Regola 6 (levetta al centro -> fermo)
+    inp.joy_y(26:45)           = int16(800);  % Regola 1 -> ruota SX (+1200), poi rilascia a k=46
+    inp.sonar_front_mm(26:50)  = uint16(900);
+    inp.sonar_left_mm(26:50)   = uint16(2200);
+    inp.sonar_right_mm(26:50)  = uint16(1800);
+    inp.sonar_left_mm(51:59)   = uint16([2250 2000 1750 1500 1250 1000 800 600 450]);
+    inp.sonar_left_mm(60:75)   = uint16(400); % Regola 3 -> toglie sterzata SX, mantiene v=200
+    inp.joy_y(60:75)           = int16(800);
+    inp.joy_x(60:67)           = int16(-500);
+    inp.joy_x(68:75)           = int16(500);
+    inp.joy_buttons(80:81)     = uint8(8);    % AUTONOMOUS + ostacolo graduale <=1m
+    inp.v_left_mms(82:92)      = int16(180);
+    inp.v_right_mms(82:92)     = int16(180);
+    inp.sonar_front_mm(85:90)  = uint16([2250 2000 1750 1500 1250 980]);
+    inp.sonar_front_mm(91:126) = uint16(900);
+    inp.v_left_mms(93:end)     = int16(0);
+    inp.v_right_mms(93:end)    = int16(0);
+    inp.sonar_front_mm(127:end)= uint16(2200);
+    inp.g0_alive(140:160)      = uint8(0);    % G0 muto al 13o ciclo (k=152) -> FAULT_STOP (fc=8)
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_14(model_name, ts)
+    % Review PR #61: pareti 800/650 mm (retro, rotazione, sblocco AUTO/MAN), ToF retro, DEGRADED ToF 45 deg
+    N = 120;
+    inp = base_inp(N, ts);
+    inp.sonar_left_mm(1:25)    = uint16(800);
+    inp.sonar_right_mm(1:25)   = uint16(800);
+    inp.sonar_front_mm(6:25)   = uint16(600);
+    inp.joy_y(6:10)            = int16(800);
+    inp.joy_y(11:16)           = int16(-1000);
+    inp.v_left_mms(12:16)      = int16([-20 -40 -60 -80 -100]);
+    inp.v_right_mms(12:16)     = int16([-20 -40 -60 -80 -100]);
+    inp.joy_x(17:22)           = int16(-500);
+    inp.v_left_mms(18:22)      = int16([-30 -50 -67 -67 -50]);
+    inp.v_right_mms(18:22)     = int16([ 30  50  67  67  90]);
+    inp.sonar_left_mm(26:50)   = uint16(650);
+    inp.sonar_right_mm(26:50)  = uint16(650);
+    inp.sonar_front_mm(26:29)  = uint16(2500);
+    inp.sonar_front_mm(30:35)  = uint16(600);
+    inp.sonar_front_mm(36:50)  = uint16(2500);
+    inp.joy_y(36:42)           = int16(800);
+    inp.tof_min_mm(52:58)      = uint16(120);
+    inp.joy_y(52:58)           = int16(-1000);
+    inp.v_left_mms(53:58)      = int16([-20 -40 -60 -80 -100 -100]);
+    inp.v_right_mms(53:58)     = int16([-20 -40 -60 -80 -100 -100]);
+    inp.joy_buttons(62:63)     = uint8(8); % AUTONOMOUS
+    inp.sensor_fault_mask(64:120) = uint16(16); % IMU fault -> DEGRADED_L1
+    inp.tof_min_mm(68:69)      = uint16(120); % 2 cicli ToF basso -> completa 33 cicli (~45 deg)
     out = sim_episode(model_name, inp);
 end
 
@@ -433,6 +518,7 @@ function write_sil_vectors_header(out_path, ins, outs)
     fprintf(fid, '    int16_t  h7_cmd_v_mms;\n');
     fprintf(fid, '    int16_t  h7_cmd_w_mrads;\n');
     fprintf(fid, '    uint8_t  h7_mode;\n');
+    fprintf(fid, '    uint8_t  g0_alive;\n');
     fprintf(fid, '    /* Uscite attese bit-exact */\n');
     fprintf(fid, '    int16_t  exp_v_cmd_mms;\n');
     fprintf(fid, '    int16_t  exp_w_cmd_mrads;\n');
@@ -468,7 +554,7 @@ function write_sil_vectors_header(out_path, ins, outs)
             end
             fprintf(fid, ['    { %uU, %uU, %uU, %uU, %uU, %d, %d, %uU, %uU, ' ...
                           '%uU, %uU, %uU, %uU, %uU, %uU, %d, %d, %d, %uU, %d, ' ...
-                          '%uU, %uU, %d, %d, %uU, ' ...
+                          '%uU, %uU, %d, %d, %uU, %uU, ' ...
                           '%d, %d, %uU, %uU, %uU, %uU, %uU, %uU, %uU, %uU, %uU }%s\n'], ...
                 rst, inp.selftest_ok(k), inp.estop_hw(k), inp.esp32_alive(k), inp.h7_alive(k), ...
                 inp.joy_x(k), inp.joy_y(k), inp.joy_buttons(k), inp.joy_health(k), ...
@@ -476,7 +562,7 @@ function write_sil_vectors_header(out_path, ins, outs)
                 inp.tof_min_mm(k), inp.tof_flags(k), inp.pitch_cdeg(k), ...
                 inp.v_left_mms(k), inp.v_right_mms(k), inp.batt_pct(k), inp.temp_deci_c(k), ...
                 inp.sensor_fault_mask(k), inp.g0_fault_flags(k), ...
-                inp.h7_cmd_v_mms(k), inp.h7_cmd_w_mrads(k), inp.h7_mode(k), ...
+                inp.h7_cmd_v_mms(k), inp.h7_cmd_w_mrads(k), inp.h7_mode(k), inp.g0_alive(k), ...
                 out.v_cmd_mms(k), out.w_cmd_mrads(k), out.brake_mode(k), out.fsm_state(k), ...
                 out.op_mode(k), out.drive_mode(k), out.degraded_level(k), out.h7_isolated(k), ...
                 out.h7_disagree_cnt(k), out.estop_req(k), out.fault_code(k), comma);
