@@ -127,7 +127,7 @@ static g0_link_esito_t g0_link_frame(g0_link_rx_t *rx, const rover_can_frame_t *
             break;
         case (uint16_t)ROVER_CMD_H7_FRAME_ID:
         case (uint16_t)ROVER_CMD_G4_FRAME_ID: {
-            uint8_t i = (f->id == (uint16_t)ROVER_CMD_H7_FRAME_ID) ? 0U : 1U;
+            uint8_t i = (uint8_t)((f->id == (uint16_t)ROVER_CMD_H7_FRAME_ID) ? 0U : 1U);
             rover_msg_status_t st = g0_link_controlla(rx, f, i, ora_ms);
 
             if (st == ROVER_MSG_OK) {
