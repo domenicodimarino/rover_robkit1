@@ -17,6 +17,10 @@
 #include "g0_ident_seq.h"
 #include "sil_vectors.h"
 
+/** @brief Livelli a zero in fondo alle tabelle. */
+#define ZERI_10 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F
+#define ZERI_30 ZERI_10, ZERI_10, ZERI_10
+
 /** @brief Tolleranza ammessa fra Simulink e codice C generato (float32). */
 #define SIL_ABS_TOL_F       (1.0e-6F)
 
@@ -50,21 +54,25 @@ static uint32_t controlla_sequenze(void)
         { 13U, 150U, { 0.0F, 0.4F, 0.6F, 0.8F, 0.6F, 0.4F, 0.0F,
                        -0.4F, -0.6F, -0.8F, -0.6F, -0.4F, 0.0F,
                        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
-                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F }, { 0.0F } },
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F }, { ZERI_30 } },
         { 30U, 65U, { 0.0F, 0.15F, 0.2F, 0.25F, 0.3F, 0.35F, 0.4F, 0.45F, 0.5F,
                       0.4F, 0.3F, 0.25F, 0.2F, 0.15F, 0.1F,
                       0.0F, -0.15F, -0.2F, -0.25F, -0.3F, -0.35F, -0.4F, -0.45F, -0.5F,
-                      -0.4F, -0.3F, -0.25F, -0.2F, -0.15F, -0.1F }, { 0.0F } },
+                      -0.4F, -0.3F, -0.25F, -0.2F, -0.15F, -0.1F }, { ZERI_30 } },
         { 13U, 150U, { 0.0F, 0.4F, 0.7F, 0.9F, 0.9F, 0.6F, 0.0F,
                        -0.4F, -0.7F, -0.9F, -0.9F, -0.6F, 0.0F,
                        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
-                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F }, { 0.0F } },
-        { 10U, 195U, { 0.0F, 0.05F, 0.1F, 0.15F, 0.2F, 0.1F, 0.0F, -0.1F, -0.2F, 0.0F }, { 0.0F } },
-        { 10U, 195U, { 0.0F, 0.1F, -0.1F, 0.0F, 0.0F, 0.2F, 0.2F, 0.0F, 0.2F, 0.0F },
-          { 0.0F, 0.0F, 0.0F, 2.0F, -2.0F, 2.0F, 0.0F, 0.0F, 0.0F, 0.0F } }
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F }, { ZERI_30 } },
+        { 10U, 195U, { 0.0F, 0.05F, 0.1F, 0.15F, 0.2F, 0.1F, 0.0F, -0.1F, -0.2F, 0.0F,
+                       ZERI_10, ZERI_10 }, { ZERI_30 } },
+        { 10U, 195U, { 0.0F, 0.1F, -0.1F, 0.0F, 0.0F, 0.2F, 0.2F, 0.0F, 0.2F, 0.0F,
+                       ZERI_10, ZERI_10 },
+          { 0.0F, 0.0F, 0.0F, 2.0F, -2.0F, 2.0F, 0.0F, 0.0F, 0.0F, 0.0F, ZERI_10, ZERI_10 } }
     };
     /* Prova 5: frenata dolce all'ottavo livello, di emergenza al decimo */
-    static const uint8_t FRENO[SEQ_MAX_LIVELLI] = { 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 2U };
+    static const uint8_t FRENO[SEQ_MAX_LIVELLI] = { 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 2U,
+                                                    0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
+                                                    0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U };
     static const uint8_t ATTESE[SEQ_CORSE] = { 1U, 2U, 3U, 2U, 4U, 5U };
     uint32_t errori = 0U;
     uint32_t corse = 0U;
