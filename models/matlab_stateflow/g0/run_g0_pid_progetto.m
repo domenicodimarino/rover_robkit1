@@ -46,7 +46,8 @@ function ris = run_g0_pid_progetto()
             es.v0, es.vf, es.vf - es.v0, es.K, es.tau);
     writetable(tab, fullfile(dest, 'pid_progetto_gradini.csv'));
 
-    % 2. Obiettivi. Il 5% di assestamento vale 3/sigma, la sovraelongazione dà zeta
+    % 2. Obiettivi. 3/sigma per l'assestamento al 5% è un punto di partenza: la verifica è
+    % la simulazione. La sovraelongazione dà zeta
     K = 9.0;
     tau = 0.063;
     ts = 0.30;
@@ -95,9 +96,9 @@ function ris = run_g0_pid_progetto()
     assert(numel(gk) == 20000);
 
     % 5 e 6. Anello discreto con il ritardo della misura, K e tau agli estremi
-    fprintf('\n5-6. Anello a 10 ms, media della velocità su N periodi e un passo di ritardo\n');
+    fprintf('\n5-6. Anello a 10 ms, velocità dalla differenza di posizione su N periodi e un passo di ritardo\n');
     fprintf('   K     tau    N  modulo max  margine di fase  zeta dominante\n');
-    casi = [9 0.063; 8 0.04; 10.6 0.04; 9.5 0.10; 10.6 0.155; 9 0.20];
+    casi = [9 0.063; 8 0.04; 11 0.04; 9.5 0.10; 11 0.155; 9 0.20];
     righe = [];
     for i = 1:size(casi, 1)
         for N = [2 4]
@@ -180,9 +181,12 @@ end
 function [modulo, pm, zeta] = discreto(K, tau, kp, ki, N)
     T = 0.01;
     z = tf('z', T);
-    P = c2d(tf(K, [tau 1]), T, 'zoh');
+    % Posizione della ruota con tenuta di ordine zero; velocità = differenza su N periodi
+    a = exp(-T / tau);
+    P = K * tf([T - tau * (1 - a), tau * (1 - a) - T * a], [1, -a], T);
     C = kp + ki * T / (z - 1);
-    H = tf(ones(1, N) / N, [1 zeros(1, N - 1)], T) / z;
+    % (1 - z^-N)/(z - 1) = (z^(N-1) + ... + 1)/z^N: il polo della posizione si semplifica
+    H = tf(ones(1, N) / (N * T), [1 zeros(1, N)], T) / z;
     L = minreal(C * P * H);
     p = pole(minreal(feedback(L, 1)));
     modulo = max(abs(p));
