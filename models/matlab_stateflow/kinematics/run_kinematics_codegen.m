@@ -89,7 +89,7 @@ function generate_one_model(base_dir, tmp_work, ec_root, mdl, ts_s)
     fprintf(fid, '- **Modello sorgente:** `models/matlab_stateflow/kinematics/%s.slx`\n', mdl);
     fprintf(fid, '- **Script rigenerazione:** `models/matlab_stateflow/kinematics/run_kinematics_codegen.m`\n');
     fprintf(fid, '- **Strumento:** MATLAB %s + %s\n', version, ec_str);
-    fprintf(fid, '- **Configurazione:** `ert.tlc`, `ARM Cortex-M`, `C99 (ISO)`, `single` (float32), `Fixed-step discrete %.3f s`, `SupportNonFinite=off`, `SupportAbsoluteTime=off`, `MatFileLogging=off`\n', ts_s);
+    fprintf(fid, '- **Configurazione:** `ert.tlc`, `ARM Cortex-M`, `C99 (ISO)`, `single` (float32), `Fixed-step discrete %.3f s`, `DataTypeReplacement=CDataTypesFixedWidth`, `CastingMode=Standards`, `ParenthesesLevel=Maximum`, `SupportNonFinite=off`, `SupportAbsoluteTime=off`, `MatFileLogging=off`\n', ts_s);
     fprintf(fid, '- **Data generazione:** %s\n', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
     fprintf(fid, '- **File generati:** %s\n\n', strjoin(sort(copied), ', '));
     fprintf(fid, '**ATTENZIONE:** non modificare manualmente i file `.c`/`.h` in questa cartella. Aggiornare il modello Simulink e rigenerare.\n');
