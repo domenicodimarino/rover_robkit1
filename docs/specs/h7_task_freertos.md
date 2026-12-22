@@ -1,6 +1,6 @@
 # H7 — task FreeRTOS: definizione, periodi, deadline e priorità
 
-**Scheda:** STEVAL-ROBKIT1, STM32H725IGT6 (Cortex-M7 configurato a 520 MHz, I-Cache abilitata, D-Cache disabilitata; i 550 MHz richiederebbero il byte di opzione `CPUFREQ_BOOST`)
+**Scheda:** STEVAL-ROBKIT1, STM32H725IGT6 (Cortex-M7). Configurazione **prevista** per il firmware con FreeRTOS: 520 MHz, I-Cache abilitata, D-Cache disabilitata (i 550 MHz richiederebbero il byte di opzione `CPUFREQ_BOOST`). Il firmware oggi su `main` gira ancora a 64 MHz (HSI, PLL spento, cache spente): le stime dei WCET e la RTA valgono solo per la configurazione prevista
 **Autore:** Edmondo Battipaglia (P1, H7)
 **Data:** 18/12/2026 (rev. 2 dopo la review di Domenico e Giovanni sulla PR #45); allineato allo stato del repository il 22/12/2026 (rev. 3, solo stato e riferimenti, nessun cambio di task)
 **Stato:** tabella dei task accettata dal gruppo (la PR #45 è approvata da Giovanni e Domenico sulla rev. 2) e già nella parte H7 di `system_model.json` (PR #55). Le durate (WCET) sono ancora **stime**: si misurano con la versione a stub, come ha fatto la G4 (`tests/integration/results/t10_g4_freertos_rtsa.md`).
