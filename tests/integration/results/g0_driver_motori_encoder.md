@@ -319,7 +319,52 @@ Firmware de95466, sola scheda motori, VBAT 6,0 V, ruote sollevate e insieme, PHA
 - SW1 durante una corsa (zona morta, duty -0,30): ruote ferme, corsa interrotta.
 - SW2, a motori spenti: 1, 2, 3 e 4 pressioni ravvicinate contate giuste; con 4 non parte nessuna corsa.
 
-## 13. Da fare
+## 13. K e τ con tfest (22 dicembre 2026)
+
+Script `models/matlab_stateflow/g0/run_g0_identificazione.m` (MATLAB R2025b, System Identification Toolbox) sulle corse delle sezioni 11 e 12. Per ogni gradino tra due livelli in moto dello stesso verso, `tfest` stima K/(s(τs + 1)) sui conteggi cumulativi, tolta la velocità misurata nei 0,6 s prima del gradino. Tre corse, 44 gradini. Banco, 6,0 V, ruote sollevate.
+
+| Ruota e verso | K medio (min–max) [rad/s per duty 1] | τ medio (min–max) [s] | Adattamento minimo |
+|---|---:|---:|---:|
+| Sinistra, avanti | 9,26 (8,84–9,86) | 0,063 (0,048–0,091) | 98,7% |
+| Sinistra, indietro | 9,06 (8,43–9,68) | 0,057 (0,045–0,068) | 99,3% |
+| Destra, avanti | 8,82 (7,96–10,58) | 0,070 (0,040–0,153) | 97,5% |
+| Destra, indietro | 9,46 (8,54–10,63) | 0,062 (0,039–0,083) | 98,3% |
+
+- Adattamento di almeno il 97,5% su tutti i gradini (criterio: 90%); scarto massimo 6,5 conteggi. Il criterio da solo non basta per τ, perché sui conteggi cumulativi pesa soprattutto la velocità a regime: con τ bloccato a 0,3 s e K libero, 3 gradini su 44 superano ancora il 90%.
+- Su una corsa simulata con gli stessi livelli e i conteggi interi lo script ritrova K entro lo 0,1% e τ entro 1 ms.
+- τ è più lungo quando si accelera verso duty alti, su tutte e due le ruote (causa non accertata):
+
+| Gradini | Numero | τ medio (min–max) [s] |
+|---|---:|---:|
+| in accelerazione, da 0,7 a 0,9 | 4 | 0,098 (0,066–0,153) |
+| in accelerazione, da 0,6 a 0,8 | 8 | 0,072 (0,060–0,086) |
+| tutti gli altri | 32 | 0,056 (0,039–0,073) |
+
+Il valore massimo, 0,153 s, è della destra in avanti da 0,7 a 0,9; `identify.py` dà 0,158 s. La corsa a 0,9 è una sola e va ripetuta.
+
+Confronto con `tools/motor_id/identify.py` (`--omega-source encoder`) sugli stessi gradini:
+
+| Ruota e verso | K `tfest` | K `identify.py` | τ `tfest` | τ `identify.py` (adattamento) |
+|---|---:|---:|---:|---:|
+| Sinistra, avanti | 9,26 | 9,29 | 0,063 | 0,057 |
+| Sinistra, indietro | 9,06 | 9,06 | 0,057 | 0,054 |
+| Destra, avanti | 8,82 | 8,91 | 0,070 | 0,064 |
+| Destra, indietro | 9,46 | 9,45 | 0,062 | 0,055 |
+
+K coincide entro l'1%; τ con `tfest` è più lungo di 3–7 ms. Rispetto alla seconda tabella della sez. 11, qui la velocità iniziale è fissata a quella misurata: sulla stessa corsa del 21/12 τ cambia meno da un gradino all'altro (0,051–0,071 s a sinistra, 0,057–0,086 a destra).
+
+Velocità a regime di tutti i livelli assestati, zona morta compresa: ω = K · (duty − attrito).
+
+| Ruota e verso | K [rad/s per duty 1] | Attrito [duty] | Livelli |
+|---|---:|---:|---:|
+| Sinistra, avanti | 9,25 | 0,100 | 31 |
+| Sinistra, indietro | 9,20 | 0,089 | 33 |
+| Destra, avanti | 9,02 | 0,063 | 33 |
+| Destra, indietro | 9,48 | 0,101 | 34 |
+
+Valori validi solo a ruote sollevate.
+
+## 14. Da fare
 
 - Prove a gradino con il rover a terra (G0-7), compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova.
