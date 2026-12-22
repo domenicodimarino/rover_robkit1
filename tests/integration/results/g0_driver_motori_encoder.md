@@ -314,7 +314,8 @@ Firmware de95466, sola scheda motori, VBAT 6,0 V, ruote sollevate e insieme, PHA
 | Indietro | 1290 (0,241 m/s) | 1303 (0,244 m/s) |
 
 - Con le due ruote insieme 0,25 m/s (1337 conteggi/s) non si raggiungono nemmeno a ruote sollevate.
-- K è circa l'8% più basso della corsa del 21 dicembre, con una tensione sotto carico simile: causa non accertata.
+- K è circa l'8% più basso della corsa del 21 dicembre: causa non accertata. La batteria nel CSV è una sola lettura per livello e varia tra 5,4 e 6,1 V in tutte e due le corse: non basta per confrontare la tensione sotto carico.
+- EN/FAULT (PA15) non è letto dal firmware e queste corse non lo registrano: non si può escludere qualche intervento della protezione.
 - Duty da 0,6 a zero: 4,7–4,9 mm fino all'arresto.
 - SW1 durante una corsa (zona morta, duty -0,30): ruote ferme, corsa interrotta.
 - SW2, a motori spenti: 1, 2, 3 e 4 pressioni ravvicinate contate giuste; con 4 non parte nessuna corsa.
@@ -331,6 +332,7 @@ Script `models/matlab_stateflow/g0/run_g0_identificazione.m` (MATLAB R2025b, Sys
 | Destra, indietro | 9,46 (8,54–10,63) | 0,062 (0,039–0,083) | 98,3% |
 
 - Adattamento di almeno il 97,5% su tutti i gradini (criterio: 90%); scarto massimo 6,5 conteggi. Il criterio da solo non basta per τ, perché sui conteggi cumulativi pesa soprattutto la velocità a regime: con τ bloccato a 0,3 s e K libero, 3 gradini su 44 superano ancora il 90%.
+- τ dipende da come si tratta la velocità iniziale. Qui è fissata a quella misurata; lasciandola libera, K e τ si compensano e alcuni gradini diventano mal condizionati: a destra in avanti la media di τ sale oltre 0,14 s, soprattutto per il gradino da 0,4 a 0,6 del 21/12 (K 2,5 contro 8,4 a regime), mentre la mediana è 0,076 s. Il controllo di velocità va quindi provato su un intervallo largo di τ, fino a 0,20 s.
 - Su una corsa simulata con gli stessi livelli e i conteggi interi lo script ritrova K entro lo 0,1% e τ entro 1 ms.
 - τ è più lungo quando si accelera verso duty alti, su tutte e due le ruote (causa non accertata):
 
@@ -366,8 +368,9 @@ Valori validi solo a ruote sollevate.
 
 ## 14. Da fare
 
+- Lettura di EN/FAULT nel firmware e segnalazione in 0x40 (G0-12).
 - Prove a gradino con il rover a terra (G0-7), compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova.
 - Velocità a duty 0,9 e partenze da ferma con il rover a terra, in rettilineo (a terra lo spunto può essere diverso).
 - Controllo di plausibilità dell'encoder (G0-12): duty oltre la zona morta e velocità zero per più periodi = guasto dell'encoder. Serve anche al limite del canale A, che con l'encoder destro guasto tiene la ruota entro 0,4 senza segnalare niente.
-- Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. Resta da togliere ROVER_TIMEOUT_G0_WATCHDOG_MS (ancora in tests/unit e tests/unit/g4).
+- Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. ROVER_TIMEOUT_G0_WATCHDOG_MS tolta con la #57.
