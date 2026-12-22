@@ -29,6 +29,8 @@ static void azzera(void)
     g0_motor_ctrl_U.w_rif_l = 0.0F;
     g0_motor_ctrl_U.vel_r = 0.0F;
     g0_motor_ctrl_U.vel_l = 0.0F;
+    g0_motor_ctrl_U.esame_r = false;
+    g0_motor_ctrl_U.esame_l = false;
     g0_motor_ctrl_step();
     g0_motor_ctrl_U.attivo = true;
 }
@@ -117,6 +119,22 @@ static uint32_t prova_bloccata(void)
     return esito("ruota bloccata: ferme tutte e due, segnalata solo quella", ok);
 }
 
+/** @brief Encoder in esame per 15 periodi: la ruota ferma si segnala 15 periodi dopo. */
+static uint32_t prova_esame(void)
+{
+    bool ok = true;
+
+    azzera();
+    g0_motor_ctrl_U.w_rif_r = 3.0F;
+    for (uint32_t k = 1U; k <= 45U; k++) {
+        g0_motor_ctrl_U.esame_r = (k > 10U) && (k <= 25U);
+        g0_motor_ctrl_step();
+        ok = ok && (g0_motor_ctrl_Y.bloccata_r == (k == 45U));
+        ok = ok && ((k == 45U) || (g0_motor_ctrl_Y.duty_r >= 0.35F));
+    }
+    return esito("encoder in esame: conteggio sospeso", ok);
+}
+
 /** @brief Riferimento NaN su una ruota: quella ruota resta con duty zero. */
 static uint32_t prova_nan(void)
 {
@@ -177,6 +195,8 @@ int main(void)
         g0_motor_ctrl_U.w_rif_l = v->w_rif_l;
         g0_motor_ctrl_U.vel_r = v->vel_r;
         g0_motor_ctrl_U.vel_l = v->vel_l;
+        g0_motor_ctrl_U.esame_r = v->esame_r;
+        g0_motor_ctrl_U.esame_l = v->esame_l;
         g0_motor_ctrl_step();
 
         const float er = fabsf(y->duty_r - v->duty_r);
@@ -196,6 +216,7 @@ int main(void)
 
     falliti += prova_stacco();
     falliti += prova_bloccata();
+    falliti += prova_esame();
     falliti += prova_nan();
     falliti += prova_accumulo();
     return (falliti == 0U) ? 0 : 1;

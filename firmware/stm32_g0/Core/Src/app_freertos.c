@@ -39,6 +39,7 @@
 #include "g0_ident_seq/g0_ident_seq.h"
 #include "g0_comandi/g0_comandi.h"
 #include "g0_motor_ctrl/g0_motor_ctrl.h"
+#include "g0_fdir/g0_fdir.h"
 #include "rover_braking_ramps/rover_braking_ramps.h"
 #include "rover_unicycle/rover_unicycle.h"
 #include "rover_odometry/rover_odometry.h"
@@ -195,6 +196,20 @@ typedef struct {
 /* Sotto questa velocità una ruota è ferma [conteggi/s] (vel_moto in g0_pid_params.m) */
 #define G0_VEL_FERMA          (50.0F)
 
+/* 1 = guasti simulati dal debugger con g0_guasto_sim (bit G0_SIM_*), per le prove */
+#define G0_GUASTI_SIMULATI    (0)
+#if (G0_GUASTI_SIMULATI != 0)
+#define G0_SIM_LINEA          (0x01U) /* EN/FAULT bassa */
+#define G0_SIM_ENC_R          (0x02U) /* encoder destro fermo */
+#define G0_SIM_ENC_L          (0x04U) /* encoder sinistro fermo */
+#define G0_SIM_TENSIONE       (0x08U) /* tensione dei motori a zero */
+#define G0_SIM_IMU            (0x10U) /* IMU guasta */
+/* Guasti che interrompono le prove sui motori: gli encoder solo se il guasto è vero */
+#define G0_SEQ_GUASTI         (0U)
+#else
+#define G0_SEQ_GUASTI         (ROVER_G0_FAULT_ENC_LEFT | ROVER_G0_FAULT_ENC_RIGHT)
+#endif
+
 /* 1 = all'avvio, a motori spenti, misura i tempi di un passo del controllo delle ruote */
 #define G0_MISURA_CTRL        (0)
 #define G0_MISURA_PASSI       (400U)
@@ -258,6 +273,9 @@ static int32_t g0_ticks_l;
 static volatile uint16_t g0_vbatt;
 /* Durata massima della catena rampe, uniciclo e controllo delle ruote [us] */
 static volatile uint16_t g0_ctrl_us;
+#if (G0_GUASTI_SIMULATI != 0)
+static volatile uint8_t g0_guasto_sim;
+#endif
 #if (G0_MISURA_CTRL != 0)
 static volatile uint16_t g0_misura_max;
 static volatile uint32_t g0_misura_tot;
@@ -317,7 +335,11 @@ static void g0_report(void);
 static void g0_motors_off(void);
 static void g0_phase_a_stop(void);
 static void g0_motor_step(void);
+static void g0_fdir_passo(float v, float omega);
 static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno);
+#if (G0_GUASTI_SIMULATI != 0)
+static void g0_encoder_sim(void);
+#endif
 #if (G0_MISURA_CTRL != 0)
 static void g0_misura_ctrl(void);
 #endif
@@ -411,6 +433,7 @@ void MX_FREERTOS_Init(void) {
   rover_braking_ramps_initialize();
   rover_unicycle_initialize();
   g0_motor_ctrl_initialize();
+  g0_fdir_initialize();
 #if (G0_MISURA_CTRL != 0)
   g0_misura_ctrl();
 #endif
@@ -888,18 +911,22 @@ static void g0_motor_step(void)
   prova_ctrl = prova && (s->prova >= G0_SEQ_PROVA_CTRL);
   comandi = (!prova) && (g0_comandi_Y.stato == G0_CMD_ATTIVO);
 
-  /* Velocità e rotazione dalla prova o dall'ESP32; altrimenti il controllo è azzerato */
+  /* Velocità e rotazione dalla prova o dall'ESP32, limitate da g0_fdir; altrimenti il
+     controllo è azzerato */
   if (prova_ctrl)
   {
-    g0_ctrl_step(!g0_fail_silent, s->v_rif, s->omega_rif, s->freno_rif);
+    g0_fdir_passo(s->v_rif, s->omega_rif);
   }
   else
   {
-    g0_ctrl_step(comandi && (!g0_fail_silent), (float)g0_comandi_Y.v_rif * 0.001F,
-                 (float)g0_comandi_Y.omega_rif * 0.001F, g0_comandi_Y.freno_rif);
+    g0_fdir_passo((float)g0_comandi_Y.v_rif * 0.001F, (float)g0_comandi_Y.omega_rif * 0.001F);
   }
+  g0_ctrl_step((prova_ctrl || comandi) && (!g0_fail_silent) && (!g0_fdir_Y.ferma),
+               g0_fdir_Y.v_rif, g0_fdir_Y.omega_rif,
+               prova_ctrl ? s->freno_rif : g0_comandi_Y.freno_rif);
 
-  g0_motor_driver_U.enable = (!g0_fail_silent) && (g0_comandi_Y.stato != G0_CMD_ESTOP);
+  g0_motor_driver_U.enable = (!g0_fail_silent) && (!g0_fdir_Y.ferma) &&
+                             (g0_comandi_Y.stato != G0_CMD_ESTOP);
   if (prova_ctrl || comandi)
   {
     /* Il contatore dei comandi avanza a ogni periodo: la scadenza è già in g0_comandi */
@@ -924,12 +951,15 @@ static void g0_motor_step(void)
   g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
   g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
   g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
+#if (G0_GUASTI_SIMULATI != 0)
+  g0_encoder_sim();
+#endif
   g0_motor_driver_step();
 
   /* In sezione critica: non si riaccendono i motori dopo il fermo di tSafety */
   taskENTER_CRITICAL();
-  g0_ticks_r += y->ticks_r;
-  g0_ticks_l += y->ticks_l;
+  g0_ticks_r += g0_fdir_Y.conteggi_r;
+  g0_ticks_l += g0_fdir_Y.conteggi_l;
   if (g0_fail_silent || (!y->stby))
   {
     g0_motors_off();
@@ -986,8 +1016,68 @@ static void g0_motor_step(void)
   }
 }
 
-/* Catena di velocità: rampe, uniciclo e controllo delle due ruote, con le velocità misurate
-   al passo precedente di g0_motor_driver. Non attiva: rampe e controllo azzerati */
+#if (G0_GUASTI_SIMULATI != 0)
+/* Encoder fermi a comando; al rilascio i conteggi ripartono dal valore tenuto, senza salti */
+static void g0_encoder_sim(void)
+{
+  static uint16_t dato_r;
+  static uint16_t dato_l;
+  static uint16_t scarto_r;
+  static uint16_t scarto_l;
+
+  if ((g0_guasto_sim & G0_SIM_ENC_R) != 0U)
+  {
+    scarto_r = (uint16_t)(g0_motor_driver_U.enc_r - dato_r);
+  }
+  if ((g0_guasto_sim & G0_SIM_ENC_L) != 0U)
+  {
+    scarto_l = (uint16_t)(g0_motor_driver_U.enc_l - dato_l);
+  }
+  dato_r = (uint16_t)(g0_motor_driver_U.enc_r - scarto_r);
+  dato_l = (uint16_t)(g0_motor_driver_U.enc_l - scarto_l);
+  g0_motor_driver_U.enc_r = dato_r;
+  g0_motor_driver_U.enc_l = dato_l;
+}
+#endif
+
+/* Guasti del G0 (g0_fdir) con le misure del passo precedente; v [m/s] e omega [rad/s] sono i
+   riferimenti da limitare con un encoder guasto */
+static void g0_fdir_passo(float v, float omega)
+{
+  g0_fdir_U.stby = g0_motor_driver_Y.stby;
+  g0_fdir_U.linea_alta = (HAL_GPIO_ReadPin(MOT_EN_FAULT_GPIO_Port, MOT_EN_FAULT_Pin) == GPIO_PIN_SET);
+  g0_fdir_U.vbatt_mv = g0_vbatt;
+  g0_fdir_U.imu_guasta = g0_imu_Y.guasto;
+#if (G0_GUASTI_SIMULATI != 0)
+  if ((g0_guasto_sim & G0_SIM_LINEA) != 0U)
+  {
+    g0_fdir_U.linea_alta = false;
+  }
+  if ((g0_guasto_sim & G0_SIM_TENSIONE) != 0U)
+  {
+    g0_fdir_U.vbatt_mv = 0U;
+  }
+  if ((g0_guasto_sim & G0_SIM_IMU) != 0U)
+  {
+    g0_fdir_U.imu_guasta = true;
+  }
+#endif
+  g0_fdir_U.gyro_z = g0_imu_Y.gyr[2];
+  g0_fdir_U.vel_r = g0_motor_driver_Y.vel_r;
+  g0_fdir_U.vel_l = g0_motor_driver_Y.vel_l;
+  g0_fdir_U.ticks_r = g0_motor_driver_Y.ticks_r;
+  g0_fdir_U.ticks_l = g0_motor_driver_Y.ticks_l;
+  g0_fdir_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
+  g0_fdir_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
+  g0_fdir_U.bloccata_r = g0_motor_ctrl_Y.bloccata_r;
+  g0_fdir_U.bloccata_l = g0_motor_ctrl_Y.bloccata_l;
+  g0_fdir_U.v_cmd = v;
+  g0_fdir_U.omega_cmd = omega;
+  g0_fdir_step();
+}
+
+/* Catena di velocità: rampe, uniciclo e controllo delle due ruote, con le velocità di
+   g0_fdir (misurate al passo precedente, stimate se l'encoder è guasto). Non attiva: rampe e controllo azzerati */
 static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno)
 {
   uint16_t t0 = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
@@ -1006,8 +1096,10 @@ static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno)
   g0_motor_ctrl_U.attivo = attivo;
   g0_motor_ctrl_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
   g0_motor_ctrl_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
-  g0_motor_ctrl_U.vel_r = g0_motor_driver_Y.vel_r;
-  g0_motor_ctrl_U.vel_l = g0_motor_driver_Y.vel_l;
+  g0_motor_ctrl_U.vel_r = g0_fdir_Y.vel_ruota_r;
+  g0_motor_ctrl_U.vel_l = g0_fdir_Y.vel_ruota_l;
+  g0_motor_ctrl_U.esame_r = g0_fdir_Y.esame_r;
+  g0_motor_ctrl_U.esame_l = g0_fdir_Y.esame_l;
   g0_motor_ctrl_step();
 
   durata = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
@@ -1029,8 +1121,8 @@ static void g0_misura_ctrl(void)
   {
     float v = ((i % 200U) < 100U) ? 0.2F : -0.2F;
 
-    g0_motor_driver_Y.vel_r = ((i % 40U) < 5U) ? 0.0F : (v * 4871.3F);
-    g0_motor_driver_Y.vel_l = v * 3917.7F;
+    g0_fdir_Y.vel_ruota_r = ((i % 40U) < 5U) ? 0.0F : (v * 4871.3F);
+    g0_fdir_Y.vel_ruota_l = v * 3917.7F;
     t0 = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
     g0_ctrl_step(true, v, 1.7F, (uint8_t)ROVER_BRAKE_NONE);
     durata = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
@@ -1040,15 +1132,16 @@ static void g0_misura_ctrl(void)
       g0_misura_max = durata;
     }
   }
-  g0_motor_driver_Y.vel_r = 0.0F;
-  g0_motor_driver_Y.vel_l = 0.0F;
+  g0_fdir_Y.vel_ruota_r = 0.0F;
+  g0_fdir_Y.vel_ruota_l = 0.0F;
   g0_ctrl_step(false, 0.0F, 0.0F, (uint8_t)ROVER_BRAKE_NONE);
   g0_ctrl_us = 0U;
 }
 #endif
 
 /* Passo delle prove sui motori: vero se in questo periodo comanda i motori.
-   Ferma con il fail-silent (anche SW1), lo stop, i comandi dell'ESP32 scaduti o che muovono il rover; una nuova corsa solo con le misure vuote.
+   Ferma con il fail-silent (anche SW1), lo stop, un guasto che ferma i motori, i comandi
+   dell'ESP32 scaduti o che muovono il rover; una nuova corsa solo con le misure vuote.
    LED accesi = pressioni contate, poi numero della prova; spenti se interrotta */
 static bool g0_seq_step(void)
 {
@@ -1063,7 +1156,8 @@ static bool g0_seq_step(void)
   g0_ident_seq_U.abilita = vuota;
   g0_ident_seq_U.prova_dbg = vuota ? g0_seq_avvia : 0U;
   g0_ident_seq_U.ferma = g0_fail_silent || (g0_comandi_Y.stato == G0_CMD_ESTOP) ||
-                         (g0_comandi_Y.stato == G0_CMD_SCADUTO) || guida;
+                         (g0_comandi_Y.stato == G0_CMD_SCADUTO) || g0_fdir_Y.ferma ||
+                         ((g0_fdir_Y.guasti & G0_SEQ_GUASTI) != 0U) || guida;
   g0_ident_seq_step();
 
   if (s->registra && vuota)
@@ -1252,8 +1346,8 @@ static void g0_comandi_passo(void)
   g0_comandi_U.freno_cmd = g0_cmd.brake_mode;
   g0_comandi_U.estop_nuovo = g0_estop_nuovo;
   g0_comandi_U.fermo = rover_braking_ramps_Y.is_stopped &&
-                       (fabsf(g0_motor_driver_Y.vel_r) < G0_VEL_FERMA) &&
-                       (fabsf(g0_motor_driver_Y.vel_l) < G0_VEL_FERMA);
+                       (fabsf(g0_fdir_Y.vel_ruota_r) < G0_VEL_FERMA) &&
+                       (fabsf(g0_fdir_Y.vel_ruota_l) < G0_VEL_FERMA);
   g0_cmd_nuovo = false;
   g0_estop_nuovo = false;
   taskEXIT_CRITICAL();
@@ -1291,14 +1385,13 @@ static void g0_telemetria(void)
   float vel_r;
   float vel_l;
   uint8_t cmd;
-  uint8_t guasti = g0_imu_Y.guasto ? ROVER_G0_FAULT_IMU : 0U;
+  uint8_t guasti;
 
   taskENTER_CRITICAL();
-  vel_r = g0_motor_driver_Y.vel_r;
-  vel_l = g0_motor_driver_Y.vel_l;
+  vel_r = g0_fdir_Y.vel_ruota_r;
+  vel_l = g0_fdir_Y.vel_ruota_l;
   cmd = g0_comandi_Y.stato;
-  guasti |= g0_motor_ctrl_Y.bloccata_r ? ROVER_G0_FAULT_STALL_RIGHT : 0U;
-  guasti |= g0_motor_ctrl_Y.bloccata_l ? ROVER_G0_FAULT_STALL_LEFT : 0U;
+  guasti = g0_fdir_Y.guasti;
   taskEXIT_CRITICAL();
 
   if (cmd == G0_CMD_ATTIVO)
@@ -1318,6 +1411,12 @@ static void g0_telemetria(void)
     /* nessun comando dall'accensione */
   }
 
+  /* Letta anche se la linea è occupata: serve a g0_fdir */
+  if ((ciclo == G0_TX_CICLO_IMU_1) || (ciclo == G0_TX_CICLO_IMU_2))
+  {
+    g0_vbatt = g0_vbatt_mv();
+  }
+
   if (huart1.gState == HAL_UART_STATE_READY)
   {
     if (g0_link_tx_ruote(&g0_tx, g0_link_sat16(vel_r * G0_MMS_PER_TICK_S, G0_LIM_V_MMS),
@@ -1328,7 +1427,6 @@ static void g0_telemetria(void)
     }
     if ((ciclo == G0_TX_CICLO_IMU_1) || (ciclo == G0_TX_CICLO_IMU_2))
     {
-      g0_vbatt = g0_vbatt_mv();
       if (g0_link_tx_imu(&g0_tx, g0_link_sat16(g0_imu_Y.acc[1] * G0_MG_PER_MS2, G0_LIM_ACC_MG),
                          g0_link_sat16(g0_imu_Y.gyr[2] * 1000.0F, G0_LIM_YAW_MRADS),
                          g0_vbatt, &g0_tx_buf[len]))

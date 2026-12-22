@@ -10,6 +10,7 @@ function run_g0_codegen(solo)
 %     g0_ident_seq      -> sil_g0_ident_seq/
 %     g0_comandi        -> sil_g0_comandi/
 %     g0_motor_ctrl     -> sil_g0_motor_ctrl/
+%     g0_fdir           -> sil_g0_fdir/
 %   I modelli non vengono modificati.
 %   RUN_G0_CODEGEN('g0_motor_ctrl') rigenera solo il modello indicato.
 %
@@ -32,6 +33,7 @@ imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
 isDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_ident_seq');
 cmDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_comandi');
 mcDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_ctrl');
+fdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_fdir');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
     build_g0_filtro_test();
@@ -74,6 +76,12 @@ if ~exist(cmDir, 'dir')
 end
 if ~exist(mcDir, 'dir')
     mkdir(mcDir);
+end
+if ~exist(fdDir, 'dir')
+    mkdir(fdDir);
+end
+if ~exist(fullfile(mdlDir, 'g0_fdir.slx'), 'file')
+    build_g0_fdir();
 end
 
 % Cartella di lavoro temporanea: slprj/ e *_ert_rtw/ fuori dal repository
@@ -121,6 +129,11 @@ if fare('g0_motor_ctrl')
     [uc, yc] = simula_motor_ctrl(mdlDir);
     genera_modello(mdlDir, work, ecRoot, 'g0_motor_ctrl');
     scrivi_vettori_motor_ctrl(fullfile(mcDir, 'sil_vectors.h'), uc, yc);
+end
+if fare('g0_fdir')
+    casi = simula_fdir(mdlDir);
+    genera_modello(mdlDir, work, ecRoot, 'g0_fdir');
+    scrivi_vettori_fdir(fullfile(fdDir, 'sil_vectors.h'), casi);
 end
 
 fprintf('Codice in %s, vettori SIL in %s\n', ecRoot, fullfile(repo, 'tests', 'unit'));
@@ -623,9 +636,11 @@ vr(k >= 220 & k < 290) = 500;      % sotto il riferimento: il duty satura
 vr(k >= 500 & k < 640) = 0;        % ruota destra bloccata
 u.vel_r = single(round(vr / 10) * 10);
 u.vel_l = single(round(vl / 10) * 10);
+u.esame_r = k >= 510 & k < 525;    % sospende il conteggio della ruota ferma
+u.esame_l = k >= 100 & k < 110;    % ruota in moto: nessun effetto
 
 ds = Simulink.SimulationData.Dataset;
-nomi = {'attivo', 'w_rif_r', 'w_rif_l', 'vel_r', 'vel_l'};
+nomi = {'attivo', 'w_rif_r', 'w_rif_l', 'vel_r', 'vel_l', 'esame_r', 'esame_l'};
 for i = 1:numel(nomi)
     ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
 end
@@ -655,17 +670,151 @@ fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
 fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
 fprintf(fid, '#define SIL_CTRL_LEN (%dU)\n\n', n);
 fprintf(fid, ['typedef struct {\n    bool attivo;\n    float w_rif_r;\n    float w_rif_l;\n' ...
-              '    float vel_r;\n    float vel_l;\n    float duty_r;\n    float duty_l;\n' ...
+              '    float vel_r;\n    float vel_l;\n    bool esame_r;\n    bool esame_l;\n    float duty_r;\n    float duty_l;\n' ...
               '    bool saturo_r;\n    bool saturo_l;\n    bool bloccata_r;\n    bool bloccata_l;\n' ...
               '} sil_ctrl_sample_t;\n\n']);
 fprintf(fid, 'static const sil_ctrl_sample_t SIL_CTRL_VECTORS[SIL_CTRL_LEN] = {\n');
 for k = 1:n
-    fprintf(fid, '    { %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s },\n', bool_c(u.attivo(k)), ...
+    fprintf(fid, '    { %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s },\n', bool_c(u.attivo(k)), ...
             letterale_float(u.w_rif_r(k)), letterale_float(u.w_rif_l(k)), ...
             letterale_float(u.vel_r(k)), letterale_float(u.vel_l(k)), ...
+            bool_c(u.esame_r(k)), bool_c(u.esame_l(k)), ...
             letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
             bool_c(y.saturo_r(k)), bool_c(y.saturo_l(k)), ...
             bool_c(y.bloccata_r(k)), bool_c(y.bloccata_l(k)));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function casi = simula_fdir(mdlDir)
+% Cinque sequenze, ognuna dallo stato iniziale:
+%   1 disturbi brevi su linea, tensione e IMU, poi guasto del driver;
+%   2 tensione assente all'accensione, regolare, bassa, rientro, alta, lettura a zero;
+%   3 encoder destro guasto in marcia, limite di velocità, poi anche IMU guasta;
+%   4 encoder sinistro guasto ruotando sul posto, poi marcia indietro;
+%   5 ruota davvero ferma, tutte e due ferme, riferimento basso, IMU guasta: nessun
+%     guasto degli encoder; ruote bloccate riportate nei bit.
+mdl = 'g0_fdir';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 1200;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+tra = @(a, b) k >= a & k < b;
+cr  = 1092 / (2 * pi);                  % conteggi per radiante della ruota
+cg  = 0.135 / (2 * pi * 0.0325 / 1092); % conteggi/s tra le ruote per 1 rad/s
+
+base.stby       = k >= 2;
+base.linea_alta = true(n, 1);
+base.vbatt_mv   = uint16(5900 + 20 * mod(k, 7));
+base.imu_guasta = false(n, 1);
+base.gyro_z     = single(0.01 * sin(k / 5));
+base.w_rif_r    = single(4 * min(max((k - 20) / 40, 0), 1));
+base.w_rif_l    = base.w_rif_r;
+base.vel_r      = single(round(cr * double(base.w_rif_r) + 10 * sin(k / 9)));
+base.vel_l      = single(round(cr * double(base.w_rif_l) + 10 * cos(k / 7)));
+base.bloccata_r = false(n, 1);
+base.bloccata_l = false(n, 1);
+base.v_cmd      = single(0.13 * ones(n, 1));
+base.omega_cmd  = single(0.5 * sin(k / 50));
+
+u = repmat(base, 5, 1);
+u(1).linea_alta = ~(tra(0, 12) | tra(100, 114) | (tra(300, 500) & mod(k, 4) == 0) | (k >= 700 & mod(k, 2) == 0));
+u(1).vbatt_mv(tra(200, 249)) = 3000;
+u(1).imu_guasta = tra(260, 270);
+u(1).stby = u(1).stby & ~tra(550, 560) & k < 1000;
+
+u(2).vbatt_mv(tra(0, 150))    = 0;
+u(2).vbatt_mv(tra(300, 420))  = 3999;
+u(2).vbatt_mv(tra(420, 500))  = 4400;
+u(2).vbatt_mv(tra(850, 910))  = 7001;
+u(2).vbatt_mv(k >= 1150)      = 0;
+u(2).linea_alta = ~tra(300, 420);
+
+u(3).vel_r(k >= 200) = 0;
+u(3).imu_guasta = k >= 900 & k < 1000;
+
+verso = 1 - 2 * (k >= 600);
+u(4).w_rif_r = single(3 * ones(n, 1) .* verso);
+u(4).w_rif_l = single(-3 * ones(n, 1));
+u(4).vel_r   = single(round(cr * 3 * verso));
+u(4).vel_l   = single(-round(cr * 3) * (k < 100));
+u(4).gyro_z  = single((double(u(4).vel_r) + round(cr * 3)) / cg);
+u(4).v_cmd   = single(-0.09 * (k >= 600));
+u(4).omega_cmd = single(1.4 * (k < 600));
+
+fermaR = tra(200, 260) | tra(400, 460);
+u(5).vel_r(fermaR) = 0;
+u(5).gyro_z(tra(200, 260)) = single(-double(u(5).vel_l(tra(200, 260))) / cg);
+u(5).vel_l(tra(400, 460)) = 0;
+u(5).bloccata_r = tra(230, 260);
+u(5).bloccata_l = tra(430, 460);
+u(5).vel_r(k >= 600) = 0;
+u(5).w_rif_r(tra(600, 700)) = 0.4;
+u(5).imu_guasta = k >= 700;
+
+ing = {'stby', 'linea_alta', 'vbatt_mv', 'imu_guasta', 'gyro_z', 'vel_r', 'vel_l', 'ticks_r', 'ticks_l', ...
+       'w_rif_r', 'w_rif_l', 'bloccata_r', 'bloccata_l', 'v_cmd', 'omega_cmd'};
+usc = {'guasti', 'ferma', 'v_rif', 'omega_rif', 'vel_ruota_r', 'vel_ruota_l', 'conteggi_r', 'conteggi_l', ...
+       'esame_r', 'esame_l'};
+casi = cell(1, 5);
+for c = 1:5
+    ds = Simulink.SimulationData.Dataset;
+    v  = u(c);
+    v.ticks_r = int16(round(v.vel_r * Ts));
+    v.ticks_l = int16(round(v.vel_l * Ts));
+    for i = 1:numel(ing)
+        ds = ds.addElement(timeseries(v.(ing{i}), t), ing{i});
+    end
+    in  = Simulink.SimulationInput(mdl);
+    in  = in.setExternalInput(ds);
+    in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                               'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+    out = sim(in);
+    for i = 1:numel(usc)
+        v.(usc{i}) = squeeze(out.yout.getElement(i).Values.Data);
+    end
+    casi{c} = v;
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_fdir(file, casi)
+n = numel(casi{1}.stby);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_fdir.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_FDIR_CASI (%dU)\n#define SIL_FDIR_LEN  (%dU)\n\n', numel(casi), n);
+fprintf(fid, ['typedef struct {\n    bool stby;\n    bool linea_alta;\n    uint16_t vbatt_mv;\n    bool imu_guasta;\n' ...
+              '    float gyro_z;\n    float vel_r;\n    float vel_l;\n    int16_t ticks_r;\n    int16_t ticks_l;\n' ...
+              '    float w_rif_r;\n    float w_rif_l;\n    bool bloccata_r;\n    bool bloccata_l;\n' ...
+              '    float v_cmd;\n    float omega_cmd;\n    uint8_t guasti;\n    bool ferma;\n    float v_rif;\n' ...
+              '    float omega_rif;\n    float vel_ruota_r;\n    float vel_ruota_l;\n    int16_t conteggi_r;\n' ...
+              '    int16_t conteggi_l;\n    bool esame_r;\n    bool esame_l;\n} sil_fdir_sample_t;\n\n']);
+fprintf(fid, 'static const sil_fdir_sample_t SIL_FDIR_VECTORS[SIL_FDIR_CASI][SIL_FDIR_LEN] = {\n');
+f = @letterale_float;
+for c = 1:numel(casi)
+    v = casi{c};
+    fprintf(fid, '    {\n');
+    for k = 1:n
+        fprintf(fid, ['        { %s, %s, %uU, %s, %s, %s, %s, %d, %d, %s, %s, %s, %s, %s, %s, ' ...
+                      '%uU, %s, %s, %s, %s, %s, %d, %d, %s, %s },\n'], ...
+                bool_c(v.stby(k)), bool_c(v.linea_alta(k)), v.vbatt_mv(k), bool_c(v.imu_guasta(k)), ...
+                f(v.gyro_z(k)), f(v.vel_r(k)), f(v.vel_l(k)), v.ticks_r(k), v.ticks_l(k), ...
+                f(v.w_rif_r(k)), f(v.w_rif_l(k)), bool_c(v.bloccata_r(k)), bool_c(v.bloccata_l(k)), ...
+                f(v.v_cmd(k)), f(v.omega_cmd(k)), v.guasti(k), bool_c(v.ferma(k)), f(v.v_rif(k)), ...
+                f(v.omega_rif(k)), f(v.vel_ruota_r(k)), f(v.vel_ruota_l(k)), v.conteggi_r(k), v.conteggi_l(k), ...
+                bool_c(v.esame_r(k)), bool_c(v.esame_l(k)));
+    end
+    fprintf(fid, '    },\n');
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);

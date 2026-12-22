@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:47:18 2026
+ * C/C++ source code generated on : Tue Dec 22 18:12:31 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -61,6 +61,8 @@ typedef struct {
   float w_rif_l;                       /* '<Root>/w_rif_l' */
   float vel_r;                         /* '<Root>/vel_r' */
   float vel_l;                         /* '<Root>/vel_l' */
+  bool esame_r;                        /* '<Root>/esame_r' */
+  bool esame_l;                        /* '<Root>/esame_l' */
 } ExtU_g0_motor_ctrl_T;
 
 /* External outputs (root outports fed by signals with default storage) */

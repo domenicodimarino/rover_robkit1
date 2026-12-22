@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:47:18 2026
+ * C/C++ source code generated on : Tue Dec 22 18:12:31 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -42,8 +42,8 @@ RT_MODEL_g0_motor_ctrl_T *const g0_motor_ctrl_M = &g0_motor_ctrl_M_;
  *    '<Root>/Sinistra'
  */
 void g0_motor_ctrl_Destra(bool rtu_attivo, float rtu_w_rif, float rtu_vel, bool
-  rtu_altra_bloccata, float *rty_duty, bool *rty_saturo, bool *rty_bloccata,
-  DW_Destra_g0_motor_ctrl_T *localDW)
+  rtu_altra_bloccata, bool rtu_esame, float *rty_duty, bool *rty_saturo, bool
+  *rty_bloccata, DW_Destra_g0_motor_ctrl_T *localDW)
 {
   float rif;
   bool saturo;
@@ -90,18 +90,21 @@ void g0_motor_ctrl_Destra(bool rtu_attivo, float rtu_w_rif, float rtu_vel, bool
                * fminf(spinta, 0.307692319F))) + (0.04F * err)) + localDW->integ;
       fermo = (fabsf(rtu_vel) < 50.0F);
       if (fermo) {
-        uint32_t tmp;
         spinta = fminf((0.005F * ((float)localDW->n_fermo)) + 0.35F, 0.4F);
         if ((rif * ((float)verso)) < spinta) {
           rif = spinta * ((float)verso);
         }
 
-        tmp = ((uint32_t)localDW->n_fermo) + 1U;
-        if ((((uint32_t)localDW->n_fermo) + 1U) > ((uint32_t)255U)) {
-          tmp = 255U;
+        if (!rtu_esame) {
+          uint32_t tmp;
+          tmp = ((uint32_t)localDW->n_fermo) + 1U;
+          if ((((uint32_t)localDW->n_fermo) + 1U) > ((uint32_t)255U)) {
+            tmp = 255U;
+          }
+
+          localDW->n_fermo = (uint8_t)tmp;
         }
 
-        localDW->n_fermo = (uint8_t)tmp;
         localDW->stop = (localDW->n_fermo >= ((uint8_t)30));
       } else {
         localDW->n_fermo = 0U;
@@ -157,6 +160,7 @@ void g0_motor_ctrl_step(void)
 
   /* Outport: '<Root>/duty_r' incorporates:
    *  Inport: '<Root>/attivo'
+   *  Inport: '<Root>/esame_r'
    *  Inport: '<Root>/vel_r'
    *  MATLAB Function: '<Root>/Arresto'
    *  MATLAB Function: '<Root>/Destra'
@@ -166,11 +170,13 @@ void g0_motor_ctrl_step(void)
    */
   g0_motor_ctrl_Destra(g0_motor_ctrl_U.attivo, rtb_w_r, g0_motor_ctrl_U.vel_r,
                        g0_motor_ctrl_DW.Ritardo_l_DSTATE,
-                       &g0_motor_ctrl_Y.duty_r, &g0_motor_ctrl_Y.saturo_r,
-                       &g0_motor_ctrl_Y.bloccata_r, &g0_motor_ctrl_DW.sf_Destra);
+                       g0_motor_ctrl_U.esame_r, &g0_motor_ctrl_Y.duty_r,
+                       &g0_motor_ctrl_Y.saturo_r, &g0_motor_ctrl_Y.bloccata_r,
+                       &g0_motor_ctrl_DW.sf_Destra);
 
   /* Outport: '<Root>/duty_l' incorporates:
    *  Inport: '<Root>/attivo'
+   *  Inport: '<Root>/esame_l'
    *  Inport: '<Root>/vel_l'
    *  MATLAB Function: '<Root>/Arresto'
    *  MATLAB Function: '<Root>/Sinistra'
@@ -180,8 +186,8 @@ void g0_motor_ctrl_step(void)
    */
   g0_motor_ctrl_Destra(g0_motor_ctrl_U.attivo, rtb_w_l, g0_motor_ctrl_U.vel_l,
                        g0_motor_ctrl_DW.Ritardo_r_DSTATE,
-                       &g0_motor_ctrl_Y.duty_l, &g0_motor_ctrl_Y.saturo_l,
-                       &g0_motor_ctrl_Y.bloccata_l,
+                       g0_motor_ctrl_U.esame_l, &g0_motor_ctrl_Y.duty_l,
+                       &g0_motor_ctrl_Y.saturo_l, &g0_motor_ctrl_Y.bloccata_l,
                        &g0_motor_ctrl_DW.sf_Sinistra);
 
   /* MATLAB Function: '<Root>/Arresto' incorporates:

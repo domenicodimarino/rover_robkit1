@@ -15,7 +15,9 @@ function build_g0_motor_ctrl(forza)
 %   - Arresto: con una ruota bloccata si fermano tutte e due, altrimenti il
 %     rover girerebbe su se stesso.
 %   - Ingressi: attivo (falso = tutto a zero), w_rif_r e w_rif_l [rad/s],
-%     vel_r e vel_l [conteggi/s] del passo precedente di g0_motor_driver.
+%     vel_r e vel_l [conteggi/s] del passo precedente di g0_motor_driver,
+%     esame_r e esame_l (g0_fdir sta controllando l'encoder: i periodi senza
+%     moto non si contano).
 %   - Uscite: duty_r e duty_l, saturo_r/l (duty limitato), bloccata_r/l.
 %   Se il modello esiste già non viene toccato, salvo BUILD_G0_MOTOR_CTRL(true).
 %   Il codice si genera con run_g0_codegen.
@@ -46,7 +48,8 @@ new_system(mdl);
 load_system(mdl);
 
 ingressi = {'attivo', 'boolean'; 'w_rif_r', 'single'; 'w_rif_l', 'single'; ...
-            'vel_r', 'single'; 'vel_l', 'single'};
+            'vel_r', 'single'; 'vel_l', 'single'; ...
+            'esame_r', 'boolean'; 'esame_l', 'boolean'};
 for k = 1:size(ingressi, 1)
     add_block('simulink/Sources/In1', [mdl '/' ingressi{k, 1}], ...
               'OutDataTypeStr', ingressi{k, 2}, 'SampleTime', num2str(Ts), ...
@@ -76,6 +79,7 @@ for k = 1:2
     add_line(mdl, 'attivo/1', [ruote{k, 1} '/1'], 'autorouting', 'smart');
     add_line(mdl, sprintf('Limite/%d', k), [ruote{k, 1} '/2'], 'autorouting', 'smart');
     add_line(mdl, ['vel_' ruote{k, 2} '/1'], [ruote{k, 1} '/3'], 'autorouting', 'smart');
+    add_line(mdl, ['esame_' ruote{k, 2} '/1'], [ruote{k, 1} '/5'], 'autorouting', 'smart');
 end
 
 for k = 1:2
@@ -145,7 +149,7 @@ end
 
 function s = codice_ruota(p)
 s = strjoin({
-'function [duty, saturo, bloccata] = ruota(attivo, w_rif, vel, altra_bloccata)'
+'function [duty, saturo, bloccata] = ruota(attivo, w_rif, vel, altra_bloccata, esame)'
 '%#codegen'
 '% Anticipo + PID di una ruota. Velocità in rad/s, duty in [-1, 1].'
 ['RAD_PER_CONT = ' num(p.rad_per_conteggio) ';']
@@ -226,7 +230,9 @@ s = strjoin({
 '        if u * verso < spinta'
 '            u = spinta * verso;'
 '        end'
-'        n_fermo = n_fermo + uint8(1);'
+'        if ~esame'
+'            n_fermo = n_fermo + uint8(1);'
+'        end'
 '        stop = (n_fermo >= N_STACCO);'
 '    else'
 '        n_fermo = uint8(0);'
