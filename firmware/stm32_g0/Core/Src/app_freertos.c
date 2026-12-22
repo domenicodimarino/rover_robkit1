@@ -220,7 +220,9 @@ typedef struct {
 #define G0_VEL_FERMA          (50.0F)
 
 /* 1 = guasti simulati dal debugger con g0_guasto_sim (bit G0_SIM_*), per le prove */
+#ifndef G0_GUASTI_SIMULATI
 #define G0_GUASTI_SIMULATI    (0)
+#endif
 #if (G0_GUASTI_SIMULATI != 0)
 #define G0_SIM_LINEA          (0x01U) /* EN/FAULT bassa */
 #define G0_SIM_ENC_R          (0x02U) /* encoder destro fermo */
