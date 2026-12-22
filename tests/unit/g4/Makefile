@@ -138,6 +138,13 @@ misra:
 		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2 \
 		-I../../../firmware/stm32_g4/Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F \
 		../../../firmware/stm32_g4/App/Src/g4_rtsa_tasks.c
+	$(CPPCHECK) --addon=misra --std=c99 --enable=style \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=variableScope \
+		--suppress=misra-c2012-8.7 \
+		-I../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo \
+		../../../firmware/stm32_g4/EmbeddedCoder/g4_safety_demo/g4_safety_demo.c
 
 clean:
 	rm -rf build

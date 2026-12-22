@@ -54,7 +54,7 @@ function results = run_g4_supervisor_simulations()
         out1.w_cmd_mrads(80), out1.w_cmd_mrads(120));
 
     % -------------------------------------------------------------------------
-    % SCENARIO 2: Ostacolo statico frontale (1000 mm dolce / blocco, 750 mm emergenza)
+    % SCENARIO 2: Ostacolo statico frontale + Guida manuale con ostacoli (Spec v1.7 Sez. 4.3)
     % -------------------------------------------------------------------------
     N2 = 150; % 3.0 s
     in2 = make_default_inputs(N2, ts);
@@ -62,7 +62,10 @@ function results = run_g4_supervisor_simulations()
     in2.h7_cmd_v_mms(:)  = int16(250);
     in2.v_left_mms(1:40) = int16(250);
     in2.v_right_mms(1:40)= int16(250);
-    % k=41..90: ostacolo a 950 mm (<= 1000 mm -> frenata dolce, poi fermo bloccato)
+    % Lati occupati (<= 1000 mm) cosi testa la frenata dolce/emergenza e il fermo Regola 5
+    in2.sonar_left_mm(41:130)  = uint16(800);
+    in2.sonar_right_mm(41:130) = uint16(800);
+    % k=41..90: ostacolo a 950 mm (<= 1000 mm -> frenata dolce, poi fermo bloccato senza lati liberi)
     in2.sonar_front_mm(41:90) = uint16(950);
     in2.h7_cmd_v_mms(41:end)  = int16(0);
     % k=91..130: ostacolo a 720 mm (<= 750 mm -> frenata emergenza)
@@ -73,10 +76,57 @@ function results = run_g4_supervisor_simulations()
     out2 = run_one_sim(model_name, in2, ts);
 
     assert(out2.v_cmd_mms(20) == 250 && out2.brake_mode(20) == 0, 'S2: crociera 250 mm/s');
-    assert(out2.v_cmd_mms(60) == 0 && out2.brake_mode(60) == 1, 'S2: frenata dolce a 950 mm');
+    assert(out2.v_cmd_mms(60) == 0 && out2.brake_mode(60) == 1, 'S2: frenata dolce a 950 mm (lati occupati)');
     assert(out2.v_cmd_mms(110) == 0 && out2.brake_mode(110) == 2, 'S2: emergenza a 720 mm');
     assert(out2.v_cmd_mms(145) == 250 && out2.brake_mode(145) == 0, 'S2: ripartenza a ostacolo rimosso');
-    fprintf('[PASS] Scenario 2: Ostacolo statico (950 mm SMOOTH, 720 mm EMERGENCY, ripartenza OK)\n');
+
+    % S2b: Guida manuale con ostacoli (Spec v1.7 Sez. 4.3 Regole 1, 2, 3, 6) + AUTONOMOUS ostacolo graduale
+    N2b = 140;
+    in2b = make_default_inputs(N2b, ts);
+    % k=10..20: Regola 6 - levetta al centro + ostacolo graduale (2500->2250->...->900) -> resta fermo (NO rotazione)
+    in2b.sonar_front_mm(10:15) = uint16([2250 2000 1750 1500 1250 1000]);
+    in2b.sonar_front_mm(16:25) = uint16(900);
+    % k=26..50: Regola 1 - operatore spinge avanti con lato SX libero (2200 > 1800) -> ruota SX (+1200)
+    in2b.joy_y(26:45)          = int16(800);
+    in2b.sonar_front_mm(26:50) = uint16(900);
+    in2b.sonar_left_mm(26:50)  = uint16(2200);
+    in2b.sonar_right_mm(26:50) = uint16(1800);
+    % k=46..50: operatore rilascia levetta (joy_y=0) -> interrompe rotazione Regola 1!
+    % k=51..59: avvicinamento graduale a muro SX (salti <= 250 mm, NON improvviso) fino a 400 mm
+    in2b.sonar_left_mm(51:59)  = uint16([2250 2000 1750 1500 1250 1000 800 600 450]);
+    % k=60..75: Regola 3 - muro a SX a 400 mm (< 500 mm): stick avanti+SX -> toglie solo w, mantiene v=200!
+    %           stick avanti+DX -> mantiene sia v=200 che w=-1000!
+    in2b.sonar_left_mm(60:75)  = uint16(400);
+    in2b.joy_y(60:75)          = int16(800);
+    in2b.joy_x(60:67)          = int16(-500); % chiede SX (+1000) -> bloccata!
+    in2b.joy_x(68:75)          = int16(500);  % chiede DX (-1000) -> consentita!
+    % k=80..140: AUTONOMOUS OPERATIONAL con ostacolo graduale 900 mm (non improvviso!) -> frena dolce, ruota >=45 deg, riparte
+    in2b.joy_buttons(80:81)    = uint8(8); % CLICK_AUTO -> AUTONOMOUS
+    in2b.v_left_mms(82:92)     = int16(180);
+    in2b.v_right_mms(82:92)    = int16(180);
+    in2b.sonar_front_mm(85:88) = uint16([2250 2000 1750 1500]);
+    in2b.sonar_front_mm(89:90) = uint16([1250 980]);
+    in2b.sonar_front_mm(91:126)= uint16(900);
+    in2b.v_left_mms(93:end)    = int16(0);
+    in2b.v_right_mms(93:end)   = int16(0);
+    in2b.sonar_front_mm(127:end)= uint16(2200);
+    out2b = run_one_sim(model_name, in2b, ts);
+    assert(out2b.v_cmd_mms(20) == 0 && out2b.w_cmd_mrads(20) == 0, 'S2b: Regola 6 levetta al centro resta fermo');
+    assert(out2b.v_cmd_mms(35) == 0 && out2b.w_cmd_mrads(35) == 1200 && out2b.brake_mode(35) == 0, ...
+        'S2b: Regola 1 manuale avanti con ostacolo <=1m ruota verso lato libero SX (+1200)');
+    assert(out2b.v_cmd_mms(48) == 0 && out2b.w_cmd_mrads(48) == 0, ...
+        'S2b: Regola 1 rotazione si interrompe se operatore rilascia la levetta');
+    assert(out2b.v_cmd_mms(64) == 200 && out2b.w_cmd_mrads(64) == 0, ...
+        'S2b: Regola 3 muro SX <50 cm toglie solo la sterzata verso SX e mantiene v=200');
+    assert(out2b.v_cmd_mms(72) == 200 && out2b.w_cmd_mrads(72) <= -1000, ...
+        'S2b: Regola 3 sterzata verso lato libero DX consentita');
+    assert(out2b.v_cmd_mms(91) == 0 && out2b.brake_mode(91) == 1, ...
+        'S2b: AUTONOMOUS ostacolo graduale <=1m frena dolce finche in moto');
+    assert(out2b.v_cmd_mms(110) == 0 && out2b.w_cmd_mrads(110) == -1200 && out2b.brake_mode(110) == 0, ...
+        'S2b: AUTONOMOUS ostacolo graduale ruota sul posto (parita DX -1200)');
+    assert(out2b.v_cmd_mms(132) == 180 && out2b.w_cmd_mrads(132) == 0, ...
+        'S2b: AUTONOMOUS riparte a 180 mm/s dopo rotazione >=45 deg e fronte libero');
+    fprintf('[PASS] Scenario 2: Ostacolo statico + Guida manuale Regole 1-6 + AUTO graduale OK\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 3: Ostacolo improvviso < 700 mm -> emergenza + rotazione lato libero
@@ -107,17 +157,31 @@ function results = run_g4_supervisor_simulations()
     assert(out3.v_cmd_mms(130) == 200 && out3.w_cmd_mrads(130) == 0, 'S3: riprende marcia dopo fronte libero');
 
     % S3b: parita di spazio laterale (1800 == 1800) -> sceglie DESTRA (-1200 mrad/s, Spec. Sez. 4.3)
-    N3b = 60;
+    %      e mantiene rotazione >= 45 deg (33 cicli: k=10..42)
+    N3b = 70;
     in3b = make_default_inputs(N3b, ts);
     in3b.joy_y(:)             = int16(800);
-    in3b.sonar_front_mm(10:40)= uint16(600);
-    in3b.sonar_left_mm(10:40) = uint16(1800);
-    in3b.sonar_right_mm(10:40)= uint16(1800);
+    in3b.sonar_front_mm(10:45)= uint16(600);
+    in3b.sonar_left_mm(10:45) = uint16(1800);
+    in3b.sonar_right_mm(10:45)= uint16(1800);
     out3b = run_one_sim(model_name, in3b, ts);
     assert(out3b.v_cmd_mms(20) == 0 && out3b.w_cmd_mrads(20) == -1200 && out3b.brake_mode(20) == 0, ...
         'S3b: a parita di spazio laterale deve ruotare a DESTRA (-1200 mrad/s, Spec. Sez. 4.3)');
-    assert(out3b.v_cmd_mms(50) == 200 && out3b.w_cmd_mrads(50) == 0, 'S3b: riprende marcia a fronte libero');
-    fprintf('[PASS] Scenario 3: Ostacolo improvviso <700 mm (SX libero + parita a DESTRA -1200 mrad/s -> ripresa)\n');
+    assert(out3b.v_cmd_mms(55) == 200 && out3b.w_cmd_mrads(55) == 0, 'S3b: riprende marcia dopo >=45 deg e fronte libero');
+
+    % S3c: Ostacolo improvviso su sonar LATERALE SINISTRO (<700 mm) da fermo con levetta al centro (REQ-OBB-11)
+    %      -> ruota almeno 45 deg (33 cicli) verso DESTRA (-1200), poi fine rotazione re-arm (no re-trigger!)
+    N3c = 70;
+    in3c = make_default_inputs(N3c, ts);
+    in3c.joy_y(:)            = int16(0); % levetta al centro!
+    in3c.sonar_left_mm(10:60)= uint16(550); % improvviso 2500 -> 550 sul sonar SINISTRO!
+    out3c = run_one_sim(model_name, in3c, ts);
+    assert(out3c.v_cmd_mms(15) == 0 && out3c.w_cmd_mrads(15) == -1200 && out3c.brake_mode(15) == 0, ...
+        'S3c: ostacolo improvviso su sonar SX da fermo con levetta al centro ruota a DX (-1200)');
+    assert(out3c.w_cmd_mrads(42) == -1200, 'S3c: continua rotazione fino ad almeno 45 deg (33 cicli)');
+    assert(out3c.v_cmd_mms(50) == 0 && out3c.w_cmd_mrads(50) == 0, ...
+        'S3c: dopo >=45 deg con fronte libero si ferma e re-arma senza ri-triggerare sul 550 mm residuo');
+    fprintf('[PASS] Scenario 3: Ostacolo improvviso 3 sonar (SX libero, parita DX, laterale da fermo >=45 deg + rearm)\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 4: Ostacolo in movimento (1500..3000 mm, L -> F in 15 cicli)
@@ -136,15 +200,26 @@ function results = run_g4_supervisor_simulations()
     in4.sonar_left_mm(25:30)  = uint16(2200);
     % k=45..52: oggetto passa sul sonar ANTERIORE a 2100 mm (age ~ 20 cicli in [8..100])
     in4.sonar_front_mm(45:52) = uint16(2100);
-    % Durante la sterzata a +800 mrad/s (25 cicli: k=45..69) cinematica differenziale L=135 mm
-    in4.v_left_mms(45:69)     = int16(146);
-    in4.v_right_mms(45:69)    = int16(254);
+    % Durante la sterzata a +800 mrad/s (dal ciclo k=46 dopo il comando a k=45) cinematica L=135 mm
+    in4.v_left_mms(46:69)     = int16(146);
+    in4.v_right_mms(46:69)    = int16(254);
     in4.h7_cmd_w_mrads(45:69) = int16(800);
     out4 = run_one_sim(model_name, in4, ts);
 
     assert(out4.v_cmd_mms(55) == 200 && out4.brake_mode(55) == 0, 'S4: non si ferma con ostacolo in movimento');
     assert(out4.w_cmd_mrads(55) >= 800, 'S4: sterza verso il primo sonar (SX, w > 0)');
-    fprintf('[PASS] Scenario 4: Ostacolo in movimento L->F (v=%d mm/s, sterzata w=%d mrad/s senza stop)\n', ...
+
+    % S4b: Nessun falso trigger su pareti statiche in [1500..3000] quando un lato esce dalla fascia
+    N4b = 50;
+    in4b = make_default_inputs(N4b, ts);
+    in4b.joy_y(:)             = int16(800);
+    in4b.v_left_mms(:)        = int16(200);
+    in4b.v_right_mms(:)       = int16(200);
+    in4b.sonar_left_mm(1:15)  = uint16(2500);
+    in4b.sonar_left_mm(16:end)= uint16(3500); % lato SX esce dalla fascia mentre F e R erano gia a 2500!
+    out4b = run_one_sim(model_name, in4b, ts);
+    assert(all(out4b.w_cmd_mrads(10:end) == 0), 'S4b: pareti statiche in 1500..3000 non devono triggerare evitamento');
+    fprintf('[PASS] Scenario 4: Ostacolo in movimento L->F (v=%d, w=%d) + zero falsi trigger su statici\n', ...
         out4.v_cmd_mms(55), out4.w_cmd_mrads(55));
 
     % -------------------------------------------------------------------------
@@ -190,7 +265,9 @@ function results = run_g4_supervisor_simulations()
     % k=65..89: joy_health = 0 (DISCONNECTED dopo connessione) -> forza AUTONOMOUS (NO E-Stop!)
     in6.joy_health(65:89)   = uint8(0);
     in6.h7_cmd_v_mms(65:89) = int16(180);
-    % k=90..105: ToF <= 150 mm (120 mm) -> EMERGENCY
+    % k=90..105: ToF <= 150 mm (120 mm) -> EMERGENCY finche in moto, poi rotazione lato libero (Spec. Sez. 4.3)
+    in6.v_left_mms(65:98)    = int16(180);
+    in6.v_right_mms(65:98)   = int16(180);
     in6.tof_min_mm(90:105)   = uint16(120);
     in6.h7_cmd_v_mms(90:105) = int16(0);
     in6.h7_cmd_v_mms(106:114)= int16(180);
@@ -210,7 +287,9 @@ function results = run_g4_supervisor_simulations()
         'S6: AUTONOMOUS via CLICK_AUTO e CLICK_180 ignorato in AUTONOMOUS (Spec. Sez. 4.1)');
     assert(out6.drive_mode(55) == 0 && out6.v_cmd_mms(55) == 0, 'S6: ritorno MANUAL via CLICK_AUTO');
     assert(out6.drive_mode(75) == 1 && out6.estop_req(75) == 0, 'S6: joypad perso dopo connessione -> AUTONOMOUS senza E-Stop');
-    assert(out6.brake_mode(98) == 2 && out6.v_cmd_mms(98) == 0, 'S6: ToF <= 150 mm -> EMERGENCY');
+    assert(out6.brake_mode(95) == 2 && out6.v_cmd_mms(95) == 0, 'S6: ToF <= 150 mm in moto -> EMERGENCY');
+    assert(out6.v_cmd_mms(102) == 0 && out6.w_cmd_mrads(102) == -1200 && out6.brake_mode(102) == 0, ...
+        'S6: ToF <= 150 mm da fermo in AUTO -> rotazione lato libero (parita DX -1200)');
     assert(out6.brake_mode(122) == 2 && out6.v_cmd_mms(122) == 0, 'S6: Cliff -> EMERGENCY');
     assert(out6.brake_mode(148) == 2 && out6.v_cmd_mms(148) == 0, 'S6: Pitch > 20 deg -> EMERGENCY');
     fprintf('[PASS] Scenario 6: Boot senza joypad (MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch\n');
@@ -315,28 +394,28 @@ function results = run_g4_supervisor_simulations()
 
     % Sub-run 7g: AUTONOMOUS DEGRADED con sonar SX sano (>1000 mm) e sonar DX guasto (ToF OBS_RIGHT=0):
     %             DEVE preferire SX (+1200 mrad/s, sonar sano) rispetto al fallback ToF su DX!
-    N7g = 45;
+    N7g = 60;
     in7g = make_default_inputs(N7g, ts);
     in7g.joy_buttons(3:4)        = uint8(8);  % CLICK_AUTO -> AUTONOMOUS
-    in7g.sensor_fault_mask(5:40) = uint16(4); % sonar DX guasto (ToF buono -> DEGRADED_L1)
-    in7g.sonar_valid_mask(5:40)  = uint8(3);  % F + L sani, R guasto
-    in7g.sonar_front_mm(10:30)   = uint16(900);  % ostacolo <= 1000 mm da fermo
-    in7g.sonar_left_mm(10:30)    = uint16(2000); % SX sano libero > 1000 mm
-    in7g.tof_flags(10:30)        = uint8(1);     % ToF valido con OBS_LEFT=0, OBS_RIGHT=0
+    in7g.sensor_fault_mask(5:55) = uint16(4); % sonar DX guasto (ToF buono -> DEGRADED_L1)
+    in7g.sonar_valid_mask(5:55)  = uint8(3);  % F + L sani, R guasto
+    in7g.sonar_front_mm(10:35)   = uint16(900);  % ostacolo <= 1000 mm da fermo
+    in7g.sonar_left_mm(10:35)    = uint16(2000); % SX sano libero > 1000 mm
+    in7g.tof_flags(10:35)        = uint8(1);     % ToF valido con OBS_LEFT=0, OBS_RIGHT=0
     out7g = run_one_sim(model_name, in7g, ts);
     assert(out7g.fsm_state(18) == 2 && out7g.drive_mode(18) == 1 && out7g.w_cmd_mrads(18) == 1200, ...
         'S7g: sonar SX sano ha priorita sul fallback ToF del sonar DX guasto (+1200 mrad/s)');
-    assert(out7g.v_cmd_mms(36) == 120 && out7g.w_cmd_mrads(36) == 0, ...
-        'S7g: riparte a 120 mm/s a fronte libero');
+    assert(out7g.v_cmd_mms(48) == 120 && out7g.w_cmd_mrads(48) == 0, ...
+        'S7g: riparte a 120 mm/s dopo rotazione >=45 deg e fronte libero');
 
     % Sub-run 7h: Regressioni review PR #43:
     %   1) Sonar SX KO + 3 cicli tof_flags=0x00 (frame non valido, NO SENSOR_FAULT bit5) -> resta DEGRADED_L1, NO FAULT_STOP
     %   2) DEGRADED MANUAL da fermo (e in rotazione sul posto) con ostacolo <= 1000 mm -> blocca v>0 ma lascia ruotare
-    %   3) OPERATIONAL MANUAL con ostacolo frontale 600 mm + levetta indietro -> retromarcia di disimpegno consentita (-100 mm/s)
+    %   3) OPERATIONAL MANUAL con ostacolo frontale 600 mm gia presente (non improvviso) + levetta indietro -> retro -100
     N7h = 60;
     in7h = make_default_inputs(N7h, ts);
-    % k=5..14: OPERATIONAL MANUAL, ostacolo frontale 600 mm + retromarcia (joy_y=-1000) -> v=-100, brake=0
-    in7h.sonar_front_mm(5:14)    = uint16(600);
+    % k=1..14: OPERATIONAL MANUAL, ostacolo frontale 600 mm gia presente (non improvviso) + retromarcia -> v=-100, brake=0
+    in7h.sonar_front_mm(1:14)    = uint16(600);
     in7h.joy_y(5:14)             = int16(-1000);
     in7h.h7_cmd_v_mms(5:14)      = int16(-100);
     % k=20..50: Sonar SX guasto (DEGRADED_L1), con 3 cicli tof_flags=0x00 (k=25..27) -> NO rover_blind!
@@ -351,7 +430,7 @@ function results = run_g4_supervisor_simulations()
     in7h.v_right_mms(36:45)      = int16(67);
     out7h = run_one_sim(model_name, in7h, ts);
     assert(out7h.fsm_state(10) == 1 && out7h.v_cmd_mms(10) == -100 && out7h.brake_mode(10) == 0, ...
-        'S7h: in OPERATIONAL MANUAL la retromarcia con ostacolo frontale 600 mm deve essere consentita');
+        'S7h: in OPERATIONAL MANUAL la retromarcia con ostacolo frontale 600 mm gia presente e consentita');
     assert(out7h.fsm_state(26) == 2 && out7h.degraded_level(26) == 1 && out7h.estop_req(26) == 0 && out7h.fault_code(26) == 10, ...
         'S7h: sonar KO + tof_flags=0x00 (senza bit5 SENSOR_FAULT) deve restare DEGRADED_L1 (fc=10), NO rover_blind');
     assert(out7h.fsm_state(34) == 2 && out7h.v_cmd_mms(34) == 0 && out7h.w_cmd_mrads(34) == 1000 && out7h.brake_mode(34) == 0, ...
@@ -359,49 +438,49 @@ function results = run_g4_supervisor_simulations()
     assert(out7h.fsm_state(40) == 2 && out7h.v_cmd_mms(40) == 0 && out7h.w_cmd_mrads(40) == 1000 && out7h.brake_mode(40) == 0, ...
         'S7h: in DEGRADED MANUAL durante rotazione sul posto (v_L=-67, v_R=+67) continua a ruotare senza frenarsi');
 
-    % Sub-run 7i: Rifiniture v1.4 post-PR #43:
-    %   1) In moto avanti (+240 mm/s) con ostacolo 650/740 mm e levetta tirata indietro -> EMERGENCY BRAKE finche v_L+v_R > 30, poi retro -100
-    %   2) Rotazione sul posto DEGRADED MANUAL asimmetrica (v_L=-50, v_R=+90 -> somma 40 <= 60) -> non frena
-    %   3) tof_flags=0x20 da solo (sensor_fault_mask=0) -> DEGRADED_L2 (100 mm/s)
-    %   4) Entrambi gli encoder guasti (sensor_fault_mask=96) -> FAULT_STOP grave (fault_code=5)
-    N7i = 55;
+    % Sub-run 7i: Rifiniture v1.4/v1.7:
+    %   1) In moto avanti (+240 mm/s) con ostacolo improvviso 650 mm e levetta tirata indietro -> EMERGENCY finche avanza, poi ruota (Spec v1.7)
+    %   2) In moto avanti (+240 mm/s) con ostacolo statico 740 mm e levetta tirata indietro -> EMERGENCY finche avanza, poi retro -100 da fermo
+    %   3) Rotazione sul posto DEGRADED MANUAL asimmetrica (v_L=-50, v_R=+90 -> somma 40 <= 60) -> non frena
+    %   4) tof_flags=0x20 da solo (sensor_fault_mask=0) -> DEGRADED_L2 (100 mm/s)
+    %   5) Entrambi gli encoder guasti (sensor_fault_mask=96) -> FAULT_STOP grave (fault_code=5)
+    N7i = 90;
     in7i = make_default_inputs(N7i, ts);
-    % k=5..8: in moto avanti (+240/+240), ostacolo 650 mm + levetta indietro -> DEVE frenare (v=0, brake=2)
-    in7i.sonar_front_mm(5:12)    = uint16(650);
-    in7i.joy_y(5:12)             = int16(-1000);
+    % k=5..42: ostacolo improvviso 650 mm mentre avanza (+240) con stick indietro -> frena, poi da fermo ruota >=45 deg (NO interrupt da stick)
+    in7i.sonar_front_mm(5:42)    = uint16(650);
+    in7i.joy_y(5:42)             = int16(-1000);
     in7i.v_left_mms(5:8)         = int16(240);
     in7i.v_right_mms(5:8)        = int16(240);
-    % k=9..12: fermo (0/0) -> ora consente retro -100, brake=0
-    % k=15..18: in moto avanti (+240/+240), ostacolo statico 740 mm + levetta indietro -> DEVE frenare (v=0, brake=2)
-    in7i.sonar_front_mm(15:22)   = uint16(740);
-    in7i.joy_y(15:22)            = int16(-1000);
-    in7i.v_left_mms(15:18)       = int16(240);
-    in7i.v_right_mms(15:18)      = int16(240);
-    % k=25..34: tof_flags=0x20 (senza sensor_fault_mask bit3) -> DEGRADED_L2 (100 mm/s)
+    % k=48..55: in moto avanti (+240/+240), ostacolo statico 740 mm + levetta indietro -> DEVE frenare (v=0, brake=2), poi retro -100 da fermo
+    in7i.sonar_front_mm(48:55)   = uint16(740);
+    in7i.joy_y(48:55)            = int16(-1000);
+    in7i.v_left_mms(48:51)       = int16(240);
+    in7i.v_right_mms(48:51)      = int16(240);
+    % k=60..69: tof_flags=0x20 (senza sensor_fault_mask bit3) -> DEGRADED_L2 (100 mm/s)
     %           + rotazione asimmetrica DEGRADED MANUAL (-50/+90 -> sum=40 <= 60) con ostacolo 900 mm
-    in7i.tof_flags(25:34)        = uint8(32);
-    in7i.joy_y(25:28)            = int16(1000);
-    in7i.sonar_front_mm(29:34)   = uint16(900);
-    in7i.joy_y(29:34)            = int16(800);
-    in7i.joy_x(29:34)            = int16(-500);
-    in7i.v_left_mms(29:34)       = int16(-50);
-    in7i.v_right_mms(29:34)      = int16(90);
-    % k=40..55: entrambi gli encoder guasti (bit5+bit6=96) -> FAULT_STOP (fault_code=5)
-    in7i.sensor_fault_mask(40:55)= uint16(96);
+    in7i.tof_flags(60:69)        = uint8(32);
+    in7i.joy_y(60:63)            = int16(1000);
+    in7i.sonar_front_mm(64:69)   = uint16(900);
+    in7i.joy_y(64:69)            = int16(800);
+    in7i.joy_x(64:69)            = int16(-500);
+    in7i.v_left_mms(64:69)       = int16(-50);
+    in7i.v_right_mms(64:69)      = int16(90);
+    % k=75..90: entrambi gli encoder guasti (bit5+bit6=96) -> FAULT_STOP (fault_code=5)
+    in7i.sensor_fault_mask(75:90)= uint16(96);
     out7i = run_one_sim(model_name, in7i, ts);
     assert(out7i.v_cmd_mms(7) == 0 && out7i.brake_mode(7) == 2, ...
-        'S7i: a +240 mm/s con ostacolo 650 mm e levetta indietro deve frenare in emergenza');
-    assert(out7i.v_cmd_mms(11) == -100 && out7i.brake_mode(11) == 0, ...
-        'S7i: una volta fermo a 650 mm la retromarcia di disimpegno (-100) e consentita');
-    assert(out7i.v_cmd_mms(17) == 0 && out7i.brake_mode(17) == 2, ...
-        'S7i: a +240 mm/s con ostacolo 740 mm e levetta indietro deve frenare in emergenza');
-    assert(out7i.v_cmd_mms(21) == -100 && out7i.brake_mode(21) == 0, ...
-        'S7i: una volta fermo a 740 mm la retromarcia di disimpegno (-100) e consentita');
-    assert(out7i.fsm_state(27) == 2 && out7i.degraded_level(27) == 2 && out7i.v_cmd_mms(27) == 100 && out7i.fault_code(27) == 10, ...
+        'S7i: a +240 mm/s con ostacolo improvviso 650 mm e levetta indietro deve frenare in emergenza');
+    assert(out7i.v_cmd_mms(15) == 0 && out7i.w_cmd_mrads(15) == -1200 && out7i.brake_mode(15) == 0, ...
+        'S7i: ostacolo improvviso 650 mm ruota verso lato libero anche con levetta indietro (Spec v1.7)');
+    assert(out7i.v_cmd_mms(50) == 0 && out7i.brake_mode(50) == 2, ...
+        'S7i: a +240 mm/s con ostacolo statico 740 mm e levetta indietro deve frenare in emergenza');
+    assert(out7i.v_cmd_mms(54) == -100 && out7i.brake_mode(54) == 0, ...
+        'S7i: una volta fermo a 740 mm (non improvviso) la retromarcia di disimpegno (-100) e consentita');
+    assert(out7i.fsm_state(62) == 2 && out7i.degraded_level(62) == 2 && out7i.v_cmd_mms(62) == 100 && out7i.fault_code(62) == 10, ...
         'S7i: tof_flags bit5=0x20 standalone deve classificare DEGRADED_L2 (100 mm/s, fc=10 sensore)');
-    assert(out7i.fsm_state(32) == 2 && out7i.v_cmd_mms(32) == 0 && out7i.w_cmd_mrads(32) == 1000 && out7i.brake_mode(32) == 0, ...
+    assert(out7i.fsm_state(67) == 2 && out7i.v_cmd_mms(67) == 0 && out7i.w_cmd_mrads(67) == 1000 && out7i.brake_mode(67) == 0, ...
         'S7i: rotazione sul posto asimmetrica (-50/+90, sum=40<=60) in DEGRADED MANUAL continua senza frenare');
-    assert(out7i.fsm_state(42) == 3 && out7i.estop_req(42) == 1 && out7i.fault_code(42) == 5, ...
+    assert(out7i.fsm_state(77) == 3 && out7i.estop_req(77) == 1 && out7i.fault_code(77) == 5, ...
         'S7i: entrambi gli encoder guasti (mask 96) -> guasto grave FAULT_STOP (fault_code=5)');
 
     % Sub-run 7j: entrambi gli encoder guasti via g0_fault_flags = 0x0C (sensor_fault_mask = 0) -> FAULT_STOP (fc=5)
@@ -529,7 +608,28 @@ function results = run_g4_supervisor_simulations()
     assert(out8i.fsm_state(129) == 3 && out8i.estop_req(129) == 1 && out8i.fault_code(129) == 7, ...
         'S8i: 3 guasti non gravi eterogenei (IMU + H7 + batt bassa) -> FAULT_STOP (fault_code=7)');
 
-    fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti non gravi eterogenei + consenso diagnostico\n');
+    % 8j: G0 muto (Spec v1.7 Sez. 4.6): 0x040 assente per 12 cicli (240 ms) NO stop; 13o ciclo (260 ms >= 250 ms) -> FAULT_STOP (fc=8)
+    N8j = 40;
+    in8j = make_default_inputs(N8j, ts);
+    in8j.g0_alive(10:21) = uint8(0); % 12 cicli = 240 ms < 250 ms -> NO stop
+    in8j.g0_alive(22:24) = uint8(1); % torna vivo -> reset contatore
+    in8j.g0_alive(25:40) = uint8(0); % 13o ciclo = k=37 (260 ms >= 250 ms) -> FAULT_STOP (fc=8)
+    out8j = run_one_sim(model_name, in8j, ts);
+    assert(out8j.fsm_state(21) == 1 && out8j.estop_req(21) == 0, 'S8j: G0 silente 240 ms (<250 ms) non ferma il rover');
+    assert(out8j.fsm_state(36) == 1 && out8j.estop_req(36) == 0, 'S8j: al 12o ciclo (240 ms) ancora OPERATIONAL');
+    assert(out8j.fsm_state(37) == 3 && out8j.estop_req(37) == 1 && out8j.fault_code(37) == 8, ...
+        'S8j: G0 muto >= 250 ms (13o ciclo) -> FAULT_STOP (fault_code=8)');
+
+    % 8k: G0 mai arrivato entro 2.0 s (100 cicli) dall'avvio -> FAULT_STOP (fc=8)
+    N8k = 105;
+    in8k = make_default_inputs(N8k, ts);
+    in8k.g0_alive(:) = uint8(0);
+    out8k = run_one_sim(model_name, in8k, ts);
+    assert(out8k.fsm_state(50) == 0 && out8k.estop_req(50) == 0, 'S8k: in INIT finche G0 non supera 2.0 s');
+    assert(out8k.fsm_state(100) == 3 && out8k.estop_req(100) == 1 && out8k.fault_code(100) == 8, ...
+        'S8k: G0 mai arrivato entro 2.0 s -> FAULT_STOP (fault_code=8)');
+
+    fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti + G0 muto (250ms/2s) + consenso diagnostico\n');
 
     % =========================================================================
     % Esportazione 3 figure PNG ad alta risoluzione
@@ -573,6 +673,7 @@ function inp = make_default_inputs(N, ts)
     inp.h7_cmd_v_mms      = zeros(N, 1, 'int16');
     inp.h7_cmd_w_mrads    = zeros(N, 1, 'int16');
     inp.h7_mode           = ones(N, 1, 'uint8'); % NORMAL
+    inp.g0_alive          = ones(N, 1, 'uint8'); % 0x040 G0 vivo
 end
 
 function out = run_one_sim(model_name, inp, ts)
@@ -584,7 +685,7 @@ function out = run_one_sim(model_name, inp, ts)
         'tof_min_mm', 'tof_flags', 'pitch_cdeg', ...
         'v_left_mms', 'v_right_mms', 'batt_pct', 'temp_deci_c', ...
         'sensor_fault_mask', 'g0_fault_flags', ...
-        'h7_cmd_v_mms', 'h7_cmd_w_mrads', 'h7_mode'
+        'h7_cmd_v_mms', 'h7_cmd_w_mrads', 'h7_mode', 'g0_alive'
     };
 
     ds = Simulink.SimulationData.Dataset();

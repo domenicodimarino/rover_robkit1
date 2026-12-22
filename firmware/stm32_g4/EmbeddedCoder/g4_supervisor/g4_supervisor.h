@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Sun Dec 20 19:11:59 2026
+ * C/C++ source code generated on : Tue Dec 22 12:46:36 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -40,6 +40,12 @@
 typedef struct {
   int32_t enc_int_acc;                 /* '<Root>/g4_motion_controller' */
   uint16_t turn_180_cnt;               /* '<Root>/g4_motion_controller' */
+  uint16_t avoid_min_cnt;              /* '<Root>/g4_motion_controller' */
+  uint16_t static_avoid_min_cnt;       /* '<Root>/g4_motion_controller' */
+  uint16_t prev_f_mm;                  /* '<Root>/g4_motion_controller' */
+  uint16_t prev_l_mm;                  /* '<Root>/g4_motion_controller' */
+  uint16_t prev_r_mm;                  /* '<Root>/g4_motion_controller' */
+  uint16_t mov_first_dist;             /* '<Root>/g4_motion_controller' */
   uint16_t mov_age;                    /* '<Root>/g4_motion_controller' */
   uint16_t mov_steer_cnt;              /* '<Root>/g4_motion_controller' */
   uint16_t init_cnt;                   /* '<Root>/g4_fault_classifier' */
@@ -51,14 +57,23 @@ typedef struct {
   uint16_t batt_crit_cnt;              /* '<Root>/g4_fault_classifier' */
   uint16_t h7_mon_cnt;                 /* '<Root>/g4_fault_classifier' */
   uint16_t esp_mon_cnt;                /* '<Root>/g4_fault_classifier' */
+  uint16_t g0_mon_cnt;                 /* '<Root>/g4_fault_classifier' */
   uint16_t deg_clear_cnt;              /* '<Root>/g4_fault_classifier' */
   int8_t avoid_dir;                    /* '<Root>/g4_motion_controller' */
+  int8_t static_avoid_dir;             /* '<Root>/g4_motion_controller' */
   int8_t mov_steer_dir;                /* '<Root>/g4_motion_controller' */
   uint8_t drv_mode;                    /* '<Root>/g4_motion_controller' */
   uint8_t joy_ever_seen;               /* '<Root>/g4_motion_controller' */
   uint8_t prev_click_auto;             /* '<Root>/g4_motion_controller' */
   uint8_t prev_click_180;              /* '<Root>/g4_motion_controller' */
   uint8_t sudden_pending;              /* '<Root>/g4_motion_controller' */
+  uint8_t prev_f_ok;                   /* '<Root>/g4_motion_controller' */
+  uint8_t prev_l_ok;                   /* '<Root>/g4_motion_controller' */
+  uint8_t prev_r_ok;                   /* '<Root>/g4_motion_controller' */
+  uint8_t prev_f_in_mov;               /* '<Root>/g4_motion_controller' */
+  uint8_t prev_l_in_mov;               /* '<Root>/g4_motion_controller' */
+  uint8_t prev_r_in_mov;               /* '<Root>/g4_motion_controller' */
+  uint8_t post_rot_rearm;              /* '<Root>/g4_motion_controller' */
   uint8_t mov_first_id;                /* '<Root>/g4_motion_controller' */
   uint8_t dis_cnt;                     /* '<Root>/g4_motion_controller' */
   uint8_t is_active_c3_g4_supervisor;  /* '<Root>/g4_mode_chart' */
@@ -67,6 +82,7 @@ typedef struct {
   uint8_t batt_low_latch;              /* '<Root>/g4_fault_classifier' */
   uint8_t h7_mon_state;                /* '<Root>/g4_fault_classifier' */
   uint8_t esp_mon_state;               /* '<Root>/g4_fault_classifier' */
+  uint8_t g0_mon_state;                /* '<Root>/g4_fault_classifier' */
   uint8_t h7_iso_latch;                /* '<Root>/g4_fault_classifier' */
   uint8_t grave_code_latch;            /* '<Root>/g4_fault_classifier' */
 } DW_g4_supervisor_T;
@@ -97,6 +113,7 @@ typedef struct {
   int16_t h7_cmd_v_mms;                /* '<Root>/h7_cmd_v_mms' */
   int16_t h7_cmd_w_mrads;              /* '<Root>/h7_cmd_w_mrads' */
   uint8_t h7_mode;                     /* '<Root>/h7_mode' */
+  uint8_t g0_alive;                    /* '<Root>/g0_alive' */
 } ExtU_g4_supervisor_T;
 
 /* External outputs (root outports fed by signals with default storage) */

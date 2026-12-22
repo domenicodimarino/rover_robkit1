@@ -527,7 +527,11 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
         bool esp32_alive = g4_app_bridge_is_esp32_alive(ctx, now_ms);
         bool h7_iso = ctx->mode.h7_isolated || (ctx->has_sup_out && (ctx->last_out.h7_isolated != 0U));
         bool joy_fresh = is_fresh(ctx->has_joy_rx, ctx->joy_rx_ms, now_ms, ROVER_TIMEOUT_BOARD_MS);
-        bool g0_fresh = is_fresh(ctx->has_g0_wheel_rx, ctx->g0_wheel_rx_ms, now_ms, ROVER_TIMEOUT_G0_CMD_MS);
+        bool g0_fresh = is_fresh(ctx->has_g0_wheel_rx, ctx->g0_wheel_rx_ms, now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
+        bool g0_alive = is_fresh(ctx->has_g0_wheel_rx,
+                                 ctx->g0_wheel_rx_ms,
+                                 now_ms,
+                                 ((uint32_t)2U * (uint32_t)ROVER_PERIOD_SUPERVISOR_MS));
         uint16_t sf_mask = 0U;
         g4_link_source_t src_tof;
         g4_link_source_t src_att;
@@ -541,6 +545,7 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
         out_u->estop_hw = (ctx->local_estop_hw || ctx->remote_estop_h7 || ctx->remote_estop_esp32) ? 1U : 0U;
         out_u->esp32_alive = esp32_alive ? 1U : 0U;
         out_u->h7_alive = h7_alive ? 1U : 0U;
+        out_u->g0_alive = g0_alive ? 1U : 0U;
 
         /* Joystick da ESP32 (0x3A): joy_w_permille (+SX) -> joy_x (+DX) richiede inversione di segno */
         if (joy_fresh) {

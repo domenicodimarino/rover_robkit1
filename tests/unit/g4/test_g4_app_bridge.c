@@ -351,10 +351,12 @@ static void test_h7_isolation_no_double_fault_and_isolate_tx(void)
     }
     EXPECT_EQ_INT((int)g4_supervisor_Y.fsm_state, 1, "avvio OPERATIONAL");
 
-    /* H7 smette di trasmettere; ESP32 continua a inviare 0x3A ogni 20 ms per 240 ms */
+    /* H7 smette di trasmettere; ESP32 e G0 continuano a inviare 0x3A e 0x40 ogni 20 ms per 240 ms */
     for (k = 4U; k <= 16U; k++) {
         uint32_t t = k * 20U;
         make_joy(&f, 500, 0, 0U, (uint8_t)ROVER_JOY_HEALTH_OK, &s_joy);
+        (void)g4_app_bridge_on_can_rx(&b, &f, t);
+        make_g0_wheel(&f, 0, 0, 0U, &s_g0);
         (void)g4_app_bridge_on_can_rx(&b, &f, t);
         (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
         g4_supervisor_step();
@@ -535,6 +537,55 @@ static void test_degraded_recovery_and_tmp36_hw_fault(void)
     EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "ctx->mode sincronizzato su NORMAL dopo recovery");
 }
 
+static void test_batt_4cells_hold_and_g0_silent(void)
+{
+    g4_app_bridge_t b;
+    uint8_t s_cmd = 1U;
+    uint8_t s_tof = 1U;
+    uint8_t s_att = 1U;
+    uint8_t s_joy = 1U;
+    uint8_t s_g0 = 1U;
+    rover_can_frame_t f;
+    uint32_t k;
+
+    reset_supervisor();
+    g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
+    g4_app_bridge_set_selftest_ok(&b, true);
+
+    /* 1. Pacco 4x AA a 6,0 V (raw=1733) tenuto per 2,2 s (110 cicli): resta NORMAL con batt_pct==100
+     *    (con 6 celle AA sarebbe 0% -> FAULT_STOP al ciclo 100). */
+    for (k = 1U; k <= 110U; k++) {
+        uint32_t t = k * 20U;
+        g4_app_bridge_update_env(&b, 2048U, 2048U, 931U, 1733U, 20U);
+        feed_nominal_can(&b, t, 400, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+        (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
+        g4_supervisor_step();
+        (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    }
+    EXPECT_EQ_INT((int)g4_supervisor_U.batt_pct, 100, "4x AA a 6.0 V -> batt_pct == 100");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.fsm_state, 1, "4x AA a 6.0 V per 2.2 s resta OPERATIONAL");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.estop_req, 0, "nessun E-Stop su 4x AA carica");
+
+    /* 2. G0 smette di trasmettere 0x40 mentre H7 ed ESP32 continuano a parlare -> FAULT_STOP (fc=8) */
+    for (k = 111U; k <= 130U; k++) {
+        uint32_t t = k * 20U;
+        make_cmd_h7(&f, 0, 0, 1U, &s_cmd);
+        (void)g4_app_bridge_on_can_rx(&b, &f, t);
+        make_tof_dist(&f, 1500U, &s_tof);
+        (void)g4_app_bridge_on_can_rx(&b, &f, t);
+        make_att_tof(&f, 0, 1U, 0U, &s_att);
+        (void)g4_app_bridge_on_can_rx(&b, &f, t);
+        make_joy(&f, 0, 0, 0U, (uint8_t)ROVER_JOY_HEALTH_OK, &s_joy);
+        (void)g4_app_bridge_on_can_rx(&b, &f, t);
+        (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
+        g4_supervisor_step();
+        (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    }
+    EXPECT_EQ_INT((int)g4_supervisor_Y.fsm_state, 3, "G0 muto -> FAULT_STOP");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.estop_req, 1, "G0 muto -> estop_req == 1");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.fault_code, 8, "G0 muto -> fault_code == 8");
+}
+
 int main(void)
 {
     /* In LOOPBACK, un frame non gestito da on_uart_frame (es. 0x21) non deve aggiornare stats/liveness */
@@ -561,6 +612,7 @@ int main(void)
     test_estop_bypass_and_fail_silent();
     test_remote_events_and_g0_encoder_fault();
     test_degraded_recovery_and_tmp36_hw_fault();
+    test_batt_4cells_hold_and_g0_silent();
 
     (void)printf("Unit test g4_app_bridge host: %lu asserzioni eseguite, %lu fallite.\n",
                  (unsigned long)g_tests_run,
