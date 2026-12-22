@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:13:04 2026
+ * C/C++ source code generated on : Tue Dec 22 14:47:18 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -41,9 +41,9 @@ RT_MODEL_g0_motor_ctrl_T *const g0_motor_ctrl_M = &g0_motor_ctrl_M_;
  *    '<Root>/Destra'
  *    '<Root>/Sinistra'
  */
-void g0_motor_ctrl_Destra(bool rtu_attivo, float rtu_w_rif, float rtu_vel, float
-  *rty_duty, bool *rty_saturo, bool *rty_bloccata, DW_Destra_g0_motor_ctrl_T
-  *localDW)
+void g0_motor_ctrl_Destra(bool rtu_attivo, float rtu_w_rif, float rtu_vel, bool
+  rtu_altra_bloccata, float *rty_duty, bool *rty_saturo, bool *rty_bloccata,
+  DW_Destra_g0_motor_ctrl_T *localDW)
 {
   float rif;
   bool saturo;
@@ -62,61 +62,68 @@ void g0_motor_ctrl_Destra(bool rtu_attivo, float rtu_w_rif, float rtu_vel, float
     localDW->rif_fil = 0.0F;
     localDW->rif_prec = 0.0F;
   } else if (!localDW->stop) {
-    float d_vel;
-    float err;
-    float spinta;
-    int32_t verso;
-    bool fermo;
-    verso = 1;
-    if (rif < 0.0F) {
-      verso = -1;
-    }
-
-    if ((localDW->rif_prec * ((float)verso)) < 0.0F) {
+    if (rtu_altra_bloccata) {
       localDW->integ = 0.0F;
-    }
-
-    spinta = fmaxf(rif - localDW->rif_prec, -0.307692319F);
-    localDW->rif_prec = rif;
-    localDW->rif_fil += (rif - localDW->rif_fil) * 0.117503099F;
-    err = localDW->rif_fil - localDW->w_prec;
-    rif = ((((0.111111112F * rif) + (0.095F * ((float)verso))) + (0.333333343F *
-             fminf(spinta, 0.307692319F))) + (0.04F * err)) + localDW->integ;
-    fermo = (fabsf(rtu_vel) < 50.0F);
-    if (fermo) {
-      uint32_t tmp;
-      spinta = fminf((0.005F * ((float)localDW->n_fermo)) + 0.35F, 0.4F);
-      if ((rif * ((float)verso)) < spinta) {
-        rif = spinta * ((float)verso);
-      }
-
-      tmp = ((uint32_t)localDW->n_fermo) + 1U;
-      if ((((uint32_t)localDW->n_fermo) + 1U) > ((uint32_t)255U)) {
-        tmp = 255U;
-      }
-
-      localDW->n_fermo = (uint8_t)tmp;
-      localDW->stop = (localDW->n_fermo >= ((uint8_t)30));
-    } else {
       localDW->n_fermo = 0U;
-    }
+      localDW->rif_fil = 0.0F;
+      localDW->rif_prec = 0.0F;
+    } else {
+      float d_vel;
+      float err;
+      float spinta;
+      int32_t verso;
+      bool fermo;
+      verso = 1;
+      if (rif < 0.0F) {
+        verso = -1;
+      }
 
-    spinta = rif;
-    if ((rif * ((float)verso)) < 0.0F) {
-      spinta = 0.0F;
-    }
+      if ((localDW->rif_prec * ((float)verso)) < 0.0F) {
+        localDW->integ = 0.0F;
+      }
 
-    d_vel = rtu_vel * 0.000636942685F;
-    spinta = fminf(fmaxf(fminf(fmaxf(spinta, d_vel - 0.4F), d_vel + 0.4F), -0.9F),
-                   0.9F);
-    saturo = (spinta != rif);
-    if ((!fermo) && ((!saturo) || (((rif - spinta) * err) < 0.0F))) {
-      localDW->integ = fminf(fmaxf((0.008F * err) + localDW->integ, -0.35F),
-        0.35F);
-    }
+      spinta = fmaxf(rif - localDW->rif_prec, -0.307692319F);
+      localDW->rif_prec = rif;
+      localDW->rif_fil += (rif - localDW->rif_fil) * 0.117503099F;
+      err = localDW->rif_fil - localDW->w_prec;
+      rif = ((((0.111111112F * rif) + (0.095F * ((float)verso))) + (0.333333343F
+               * fminf(spinta, 0.307692319F))) + (0.04F * err)) + localDW->integ;
+      fermo = (fabsf(rtu_vel) < 50.0F);
+      if (fermo) {
+        uint32_t tmp;
+        spinta = fminf((0.005F * ((float)localDW->n_fermo)) + 0.35F, 0.4F);
+        if ((rif * ((float)verso)) < spinta) {
+          rif = spinta * ((float)verso);
+        }
 
-    if (!localDW->stop) {
-      *rty_duty = spinta;
+        tmp = ((uint32_t)localDW->n_fermo) + 1U;
+        if ((((uint32_t)localDW->n_fermo) + 1U) > ((uint32_t)255U)) {
+          tmp = 255U;
+        }
+
+        localDW->n_fermo = (uint8_t)tmp;
+        localDW->stop = (localDW->n_fermo >= ((uint8_t)30));
+      } else {
+        localDW->n_fermo = 0U;
+      }
+
+      spinta = rif;
+      if ((rif * ((float)verso)) < 0.0F) {
+        spinta = 0.0F;
+      }
+
+      d_vel = rtu_vel * 0.000636942685F;
+      spinta = fminf(fmaxf(fminf(fmaxf(spinta, d_vel - 0.4F), d_vel + 0.4F),
+                           -0.9F), 0.9F);
+      saturo = (spinta != rif);
+      if ((!fermo) && ((!saturo) || (((rif - spinta) * err) < 0.0F))) {
+        localDW->integ = fminf(fmaxf((0.008F * err) + localDW->integ, -0.35F),
+          0.35F);
+      }
+
+      if (!localDW->stop) {
+        *rty_duty = spinta;
+      }
     }
   } else {
     /* no actions */
@@ -155,8 +162,10 @@ void g0_motor_ctrl_step(void)
    *  MATLAB Function: '<Root>/Destra'
    *  Outport: '<Root>/bloccata_r'
    *  Outport: '<Root>/saturo_r'
+   *  UnitDelay: '<Root>/Ritardo_l'
    */
   g0_motor_ctrl_Destra(g0_motor_ctrl_U.attivo, rtb_w_r, g0_motor_ctrl_U.vel_r,
+                       g0_motor_ctrl_DW.Ritardo_l_DSTATE,
                        &g0_motor_ctrl_Y.duty_r, &g0_motor_ctrl_Y.saturo_r,
                        &g0_motor_ctrl_Y.bloccata_r, &g0_motor_ctrl_DW.sf_Destra);
 
@@ -167,8 +176,10 @@ void g0_motor_ctrl_step(void)
    *  MATLAB Function: '<Root>/Sinistra'
    *  Outport: '<Root>/bloccata_l'
    *  Outport: '<Root>/saturo_l'
+   *  UnitDelay: '<Root>/Ritardo_r'
    */
   g0_motor_ctrl_Destra(g0_motor_ctrl_U.attivo, rtb_w_l, g0_motor_ctrl_U.vel_l,
+                       g0_motor_ctrl_DW.Ritardo_r_DSTATE,
                        &g0_motor_ctrl_Y.duty_l, &g0_motor_ctrl_Y.saturo_l,
                        &g0_motor_ctrl_Y.bloccata_l,
                        &g0_motor_ctrl_DW.sf_Sinistra);
@@ -184,6 +195,16 @@ void g0_motor_ctrl_step(void)
     /* Outport: '<Root>/duty_l' */
     g0_motor_ctrl_Y.duty_l = 0.0F;
   }
+
+  /* Update for UnitDelay: '<Root>/Ritardo_l' incorporates:
+   *  Outport: '<Root>/bloccata_l'
+   */
+  g0_motor_ctrl_DW.Ritardo_l_DSTATE = g0_motor_ctrl_Y.bloccata_l;
+
+  /* Update for UnitDelay: '<Root>/Ritardo_r' incorporates:
+   *  Outport: '<Root>/bloccata_r'
+   */
+  g0_motor_ctrl_DW.Ritardo_r_DSTATE = g0_motor_ctrl_Y.bloccata_r;
 }
 
 /* Model initialize function */

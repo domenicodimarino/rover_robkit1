@@ -82,7 +82,8 @@ static uint32_t prova_stacco(void)
 
 /**
  * @brief Destra bloccata che dà un conteggio ogni 20 periodi, sinistra in moto: la
- *        destra viene riconosciuta entro 30 periodi e si fermano tutte e due.
+ *        destra viene riconosciuta entro 30 periodi e si fermano tutte e due, ma
+ *        solo la destra risulta bloccata. Con la destra a zero la sinistra riparte.
  */
 static uint32_t prova_bloccata(void)
 {
@@ -103,7 +104,17 @@ static uint32_t prova_bloccata(void)
             ok = ok && y->bloccata_r && (fabsf(y->duty_r) <= 0.0F) && (fabsf(y->duty_l) <= 0.0F);
         }
     }
-    return esito("ruota bloccata: ferme tutte e due", ok);
+    g0_motor_ctrl_U.vel_r = 0.0F;
+    g0_motor_ctrl_U.vel_l = 0.0F;
+    for (uint32_t k = 0U; k < 100U; k++) {
+        g0_motor_ctrl_step();
+        ok = ok && y->bloccata_r && (!y->bloccata_l) && (fabsf(y->duty_l) <= 0.0F);
+    }
+    g0_motor_ctrl_U.w_rif_r = 0.0F;
+    g0_motor_ctrl_step();
+    g0_motor_ctrl_step();
+    ok = ok && (!y->bloccata_r) && (!y->bloccata_l) && (y->duty_l > 0.3F);
+    return esito("ruota bloccata: ferme tutte e due, segnalata solo quella", ok);
 }
 
 /** @brief Riferimento NaN su una ruota: quella ruota resta con duty zero. */

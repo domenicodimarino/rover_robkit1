@@ -7,20 +7,27 @@ import math
 import unittest
 
 from tools.g0_ident.dump_seq import read_levels
-from tools.g0_ident.pid_banco import MM_PER_TICK, analizza, leggi_omega, velocita_ruote
+from tools.g0_ident.pid_banco import (ACC_MMS2, ACC_OMEGA, MM_PER_TICK, analizza, leggi_omega,
+                                      velocita_ruote)
 
 PER = 195
 
 
+def _verso(x: float, meta: float, passo: float) -> float:
+    return min(x + passo, meta) if x < meta else max(x - passo, meta)
+
+
 def _corsa(prova: int, guadagno: float) -> tuple[dict[str, list[int]], dict[str, list[int]]]:
-    """Ruote che seguono il riferimento con un ritardo del primo ordine di 50 ms."""
+    """Ruote che seguono il riferimento, con le rampe e un ritardo del primo ordine di 50 ms."""
     v = read_levels(prova)
     w = leggi_omega(prova)
     enc: dict[str, list[int]] = {"destra": [], "sinistra": []}
     for j, ruota in enumerate(("destra", "sinistra")):
-        pos = vel = 0.0
+        pos = vel = v_r = w_r = 0.0
         for k in range(PER * len(v)):
-            rif = guadagno * velocita_ruote(v[k // PER], w[k // PER])[j]
+            v_r = _verso(v_r, v[k // PER], ACC_MMS2 / 1000.0 * 0.01)
+            w_r = _verso(w_r, w[k // PER], ACC_OMEGA * 0.01)
+            rif = guadagno * velocita_ruote(v_r, w_r)[j]
             vel += (rif - vel) * 0.2
             pos += vel * 0.01
             enc[ruota].append(math.floor(pos / MM_PER_TICK))

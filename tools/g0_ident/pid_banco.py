@@ -30,6 +30,8 @@ ACC_MMS2 = 500.0
 ACC_OMEGA = 4.0
 MEDIA = 5
 UN_SECONDO = 1000 // NOMINAL_TS_MS
+# Attesa dopo la fine della rampa prima di calcolare la media [s]
+ATTESA_S = 0.3
 
 
 @dataclass(frozen=True)
@@ -82,12 +84,14 @@ def analizza(enc: dict[str, list[int]], pwm: dict[str, list[int]], prova: int) -
         if i > 0:
             rampa = max(1000.0 * abs(velocita[i] - velocita[i - 1]) / ACC_MMS2,
                         abs(omega[i] - omega[i - 1]) / ACC_OMEGA)
+        # Ultimo secondo, o meno se la rampa finisce tardi
+        finestra = min(UN_SECONDO, per - 1 - round((rampa + ATTESA_S) * 1000.0 / NOMINAL_TS_MS))
         for j, ruota in enumerate(("destra", "sinistra")):
             e = enc[ruota]
             a, b = i * per, (i + 1) * per - 1
             rif = richieste[j]
-            media = (e[b] - e[b - UN_SECONDO]) * MM_PER_TICK
-            duty = sum(pwm[ruota][b - UN_SECONDO + 1:b + 1]) / UN_SECONDO / 10.0
+            media = (e[b] - e[b - finestra]) * MM_PER_TICK * UN_SECONDO / finestra
+            duty = sum(pwm[ruota][b - finestra + 1:b + 1]) / finestra / 10.0
             errore = sovra = assest = None
             if abs(rif) > 0.0:
                 errore = 100.0 * (media / rif - 1.0)

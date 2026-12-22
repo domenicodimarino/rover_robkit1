@@ -78,6 +78,12 @@ for k = 1:2
     add_line(mdl, ['vel_' ruote{k, 2} '/1'], [ruote{k, 1} '/3'], 'autorouting', 'smart');
 end
 
+for k = 1:2
+    em = find(sfroot, '-isa', 'Stateflow.EMChart', 'Path', [mdl '/' ruote{k, 1}]);
+    d = find(em, '-isa', 'Stateflow.Data', 'Name', 'altra_bloccata');
+    d.DataType = 'boolean';
+end
+
 nomi = {'duty', 'saturo', 'bloccata'};
 for j = 1:3
     for k = 1:2
@@ -95,6 +101,11 @@ end
 for k = 1:2
     add_line(mdl, [ruote{k, 1} '/1'], sprintf('Arresto/%d', k), 'autorouting', 'smart');
     add_line(mdl, [ruote{k, 1} '/3'], sprintf('Arresto/%d', k + 2), 'autorouting', 'smart');
+    rit = ['Ritardo_' ruote{k, 2}];
+    add_block('simulink/Discrete/Unit Delay', [mdl '/' rit], 'InitialCondition', 'false', ...
+              'SampleTime', num2str(Ts), 'Position', [440 340 + 80 * k 470 370 + 80 * k]);
+    add_line(mdl, [ruote{k, 1} '/3'], [rit '/1'], 'autorouting', 'smart');
+    add_line(mdl, [rit '/1'], [ruote{3 - k, 1} '/4'], 'autorouting', 'smart');
 end
 
 g0_codegen_config(mdl, Ts);
@@ -134,7 +145,7 @@ end
 
 function s = codice_ruota(p)
 s = strjoin({
-'function [duty, saturo, bloccata] = ruota(attivo, w_rif, vel)'
+'function [duty, saturo, bloccata] = ruota(attivo, w_rif, vel, altra_bloccata)'
 '%#codegen'
 '% Anticipo + PID di una ruota. Velocità in rad/s, duty in [-1, 1].'
 ['RAD_PER_CONT = ' num(p.rad_per_conteggio) ';']
@@ -186,7 +197,15 @@ s = strjoin({
 '    stop = false;'
 '    rif_fil = single(0);'
 '    rif_prec = single(0);'
-'elseif ~stop'
+'elseif stop'
+'    % Ruota bloccata: duty zero finché il riferimento non torna a zero'
+'elseif altra_bloccata'
+'    % Fermata per l''altra ruota: non è un blocco, riparte da stato azzerato'
+'    integ = single(0);'
+'    n_fermo = uint8(0);'
+'    rif_fil = single(0);'
+'    rif_prec = single(0);'
+'else'
 '    verso = single(1);'
 '    if rif < single(0)'
 '        verso = single(-1);'

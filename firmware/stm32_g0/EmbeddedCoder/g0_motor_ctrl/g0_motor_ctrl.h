@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:13:04 2026
+ * C/C++ source code generated on : Tue Dec 22 14:47:18 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -48,6 +48,8 @@ typedef struct {
 
 /* Block states (default storage) for system '<Root>' */
 typedef struct {
+  bool Ritardo_l_DSTATE;               /* '<Root>/Ritardo_l' */
+  bool Ritardo_r_DSTATE;               /* '<Root>/Ritardo_r' */
   DW_Destra_g0_motor_ctrl_T sf_Sinistra;/* '<Root>/Sinistra' */
   DW_Destra_g0_motor_ctrl_T sf_Destra; /* '<Root>/Destra' */
 } DW_g0_motor_ctrl_T;
