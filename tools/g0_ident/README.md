@@ -18,7 +18,7 @@ Stesso duty sulle due ruote, 19,5 s e 1950 campioni a 10 ms per ogni prova. Si v
 
 Il driver limita il duty del canale A (ruota destra) a ±0,4 da quello che corrisponde alla velocità della ruota (1570 conteggi/s per duty 1):
 
-- nelle prove 1 e 3 i gradini in salita passano interi solo se al livello precedente la destra è abbastanza veloce (circa 314 conteggi/s prima di 0,6, 471 prima di 0,7, 785 prima di 0,9). A 0,4 sul banco la destra faceva 450–540 conteggi/s: nella prova 3 qualche periodo limitato è normale, la velocità a regime resta valida ma il transitorio della destra non si usa per τ;
+- nelle prove 1 e 3 i gradini in salita passano interi solo se al livello precedente la destra è abbastanza veloce (circa 314 conteggi/s prima di 0,6, 471 prima di 0,7, 785 prima di 0,9). A 0,4 sul banco la destra faceva 450–540 conteggi/s: nella prova 3 qualche periodo limitato è normale, la velocità a regime resta valida, ma se `limitati` non è zero il transitorio della destra non si usa per τ;
 - nella prova 2, se la destra non è ancora partita a 0,40, i livelli 0,45 e 0,50 restano a 0,40: la soglia di partenza della destra si misura solo fino a 0,40.
 
 Il G0 conta i periodi in cui il duty è stato ridotto (`limitati`): se non è zero, in quei periodi `pwm_r_pct` non è il duty applicato.
@@ -60,6 +60,8 @@ Il CSV va in `tests/integration/results/edc/` con il nome di `log_format.md` Sez
 python3 -m tools.motor_id.identify <csv della prova 1> --omega-source encoder   # versione della PR #36
 python3 -m tools.g0_ident.zona_morta <csv di una prova>
 ```
+
+In MATLAB, `run_g0_identificazione` (in `models/matlab_stateflow/g0/`) stima K e τ con `tfest` sulle corse in `edc/`; l'elenco dei file è all'inizio dello script.
 
 `zona_morta` stampa la velocità di ogni livello (ultimi 300 ms) di qualsiasi prova, quindi anche quella a 0,9 della prova 3. Per la prova 2 dà anche, per ogni ruota e verso, il primo duty in salita con la ruota in moto (partenza da ferma) e l'ultimo duty in discesa con la ruota ancora in moto (arresto; n.d. se la ruota non si è vista fermare). La risoluzione è 0,05. A terra le due ruote sono legate dal telaio: se una parte prima, il rover gira e può trascinare l'altra; vale il risultato ripetuto su più corse.
 
