@@ -25,6 +25,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+/* Prove sui motori con SW2 (g0_ident_seq): 0 = escluse dal firmware. Solo per le prove di
+   identificazione si compila con 1, qui o con -D G0_PROVE_MOTORI=1 */
+#ifndef G0_PROVE_MOTORI
+#define G0_PROVE_MOTORI       (0)
+#endif
+
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -36,7 +42,9 @@
 #include "g0_deadline_check/g0_deadline_check.h"
 #include "g0_motor_driver/g0_motor_driver.h"
 #include "g0_imu/g0_imu.h"
+#if (G0_PROVE_MOTORI != 0)
 #include "g0_ident_seq/g0_ident_seq.h"
+#endif
 #include "g0_comandi/g0_comandi.h"
 #include "rover_odometry/rover_odometry.h"
 #include "g0_uart_link.h"
@@ -46,9 +54,11 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+#if (G0_PROVE_MOTORI != 0)
 /* Prove di g0_ident_seq (build_g0_ident_seq.m): al massimo 30 livelli e 1950 campioni */
 #define G0_SEQ_MAX_LIVELLI    (30U)
 #define G0_SEQ_CAMPIONI       (1950U)
+#endif
 
 typedef enum {
   G0_T_SAFETY = 0,
@@ -80,6 +90,7 @@ typedef struct {
   uint8_t n_miss;
 } g0_deadline_t;
 
+#if (G0_PROVE_MOTORI != 0)
 /* Misure delle prove sui motori (G0-7), lette via SWD dopo la corsa.
    Per ogni campione (10 ms) i conteggi del periodo di ogni ruota (avanti positivo);
    il duty comandato è quello del livello = campione / per_livello.
@@ -99,6 +110,7 @@ typedef struct {
   int8_t ticks_r[G0_SEQ_CAMPIONI];
   int8_t ticks_l[G0_SEQ_CAMPIONI];
 } g0_seq_log_t;
+#endif
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -156,12 +168,14 @@ typedef struct {
 #define G0_I2C_IMPULSI        (9U)
 #define G0_I2C_MEZZO_US       (5U)
 
+#if (G0_PROVE_MOTORI != 0)
 /* Prove sui motori: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0G8" */
 #define G0_SEQ_MAGIC          (0x38473047U)
 #define G0_SEQ_VUOTA          (0U)
 #define G0_SEQ_IN_CORSA       (1U)
 #define G0_SEQ_COMPLETA       (2U)
 #define G0_SEQ_INTERROTTA     (3U)
+#endif
 /* Collegamento con l'ESP32 su USART1 (460800 baud: una cornice da 14 byte in 0,3 ms).
    Ricezione in DMA circolare: 128 byte sono 2,8 ms di traffico continuo */
 #define G0_RX_LEN             (128U)
@@ -189,9 +203,11 @@ typedef struct {
 #define G0_VBAT_NUM           (72600U)
 #define G0_VBAT_DEN           (40950U)
 #define G0_ADC_TIMEOUT_MS     (1U)
+#if (G0_PROVE_MOTORI != 0)
 /* Canale A modulato: duty applicato = 2 * CCR1 / periodo di TIM17 - 1 (driver) */
 #define G0_PH_PERIODO         (6400.0F)
 #define G0_SEQ_TOLL_DUTY      (0.005F)
+#endif
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -221,11 +237,13 @@ static bool g0_imu_pronta;
 static uint32_t g0_imu_letture;
 static uint32_t g0_imu_senza;
 static uint32_t g0_imu_err_i2c;
+#if (G0_PROVE_MOTORI != 0)
 /* Prove sui motori: le pressioni di SW2 (o il debugger con g0_seq_avvia = 1..3) scelgono
    la prova; una sola corsa per accensione, le misure restano in g0_seq_log fino allo
    scarico via SWD */
 static volatile uint8_t g0_seq_avvia;
 static volatile g0_seq_log_t g0_seq_log;
+#endif
 /* Collegamento con l'ESP32: tCommRx riceve e passa a tMotor l'ultimo comando e lo stop */
 static uint8_t g0_rx_buf[G0_RX_LEN];
 static uint16_t g0_rx_letti;
@@ -297,10 +315,12 @@ static void g0_report(void);
 static void g0_motors_off(void);
 static void g0_phase_a_stop(void);
 static void g0_motor_step(void);
+#if (G0_PROVE_MOTORI != 0)
 static bool g0_seq_step(void);
 static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r);
 static int8_t g0_seq_satura(int16_t ticks);
 static void g0_seq_led(uint8_t n);
+#endif
 static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static bool g0_imu_init(void);
@@ -380,9 +400,11 @@ void MX_FREERTOS_Init(void) {
   }
   (void)HAL_TIM_Base_Start(&htim14);
   g0_imu_initialize();
+#if (G0_PROVE_MOTORI != 0)
   g0_ident_seq_initialize();
   g0_seq_log.magic = G0_SEQ_MAGIC;
   g0_seq_log.max_livelli = (uint8_t)G0_SEQ_MAX_LIVELLI;
+#endif
   g0_comandi_initialize();
   rover_odometry_initialize();
   g0_link_rx_init(&g0_rx);
@@ -845,15 +867,21 @@ static void g0_phase_a_stop(void)
 static void g0_motor_step(void)
 {
   const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
-  static uint16_t seq_cmd;
   bool scaduto;
+#if (G0_PROVE_MOTORI != 0)
+  static uint16_t seq_cmd;
   bool prova;
+#endif
 
   g0_comandi_passo();
   scaduto = (g0_comandi_Y.stato == G0_CMD_SCADUTO);
-  prova = g0_seq_step();
 
   g0_motor_driver_U.enable = (!g0_fail_silent) && (g0_comandi_Y.stato != G0_CMD_ESTOP);
+  g0_motor_driver_U.duty_r = scaduto ? 0.0F : g0_duty_r;
+  g0_motor_driver_U.duty_l = scaduto ? 0.0F : g0_duty_l;
+  g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
+#if (G0_PROVE_MOTORI != 0)
+  prova = g0_seq_step();
   if (prova)
   {
     /* Duty della sequenza; il contatore dei comandi avanza a ogni periodo */
@@ -862,12 +890,7 @@ static void g0_motor_step(void)
     g0_motor_driver_U.duty_l = g0_ident_seq_Y.duty_l;
     g0_motor_driver_U.cmd_seq = seq_cmd;
   }
-  else
-  {
-    g0_motor_driver_U.duty_r = scaduto ? 0.0F : g0_duty_r;
-    g0_motor_driver_U.duty_l = scaduto ? 0.0F : g0_duty_l;
-    g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
-  }
+#endif
   g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
   g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
   g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
@@ -927,12 +950,15 @@ static void g0_motor_step(void)
   }
   taskEXIT_CRITICAL();
 
+#if (G0_PROVE_MOTORI != 0)
   if (prova)
   {
     g0_seq_registra(y, g0_ident_seq_Y.duty_r);
   }
+#endif
 }
 
+#if (G0_PROVE_MOTORI != 0)
 /* Passo delle prove sui motori: vero se in questo periodo comanda i motori.
    Ferma con il fail-silent (anche SW1), lo stop o i comandi dell'ESP32 scaduti; una nuova corsa solo con le misure vuote.
    LED accesi = pressioni contate, poi numero della prova; spenti se interrotta */
@@ -1051,6 +1077,7 @@ static int8_t g0_seq_satura(int16_t ticks)
   }
   return (int8_t)v;
 }
+#endif
 
 /* Avvisi della ricezione: metà buffer, buffer pieno o linea libera */
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)

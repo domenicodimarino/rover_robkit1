@@ -30,3 +30,15 @@ Nessuna segnalazione sulle regole mandatory e required.
 | Regola | Categoria | File | Motivo |
 |---|---|---|---|
 | 8.7 | advisory | `g0_motor_driver.c`, `g0_imu.c`, `g0_comandi.c`, `g0_deadline_check.c`, `g0_filtro_test.c`, `g0_ident_seq.c` | `<modello>_initialize()`, `<modello>_step()`, gli ingressi `<modello>_U` e il puntatore `<modello>_M` sono l'interfaccia del modello, dichiarata `extern` nel `.h` generato: funzioni e ingressi li usano `app_freertos.c` e le prove SIL (`g0_filtro_test` solo la prova SIL). In `g0_deadline_check.c`, rientrante, la segnalazione riguarda solo le due funzioni. Il puntatore `<modello>_M` fa parte dell'interfaccia standard di Embedded Coder e non si toglie dalla configurazione. cppcheck analizza un file alla volta e non vede gli usi negli altri file. |
+
+### Deroghe in `app_freertos.c` per le prove sui motori
+
+Codice scritto a mano, compilato solo con `G0_PROVE_MOTORI` a 1 (`tools/g0_ident/README.md`). Con il flag a 0, quello di norma, le quattro 11.4 e la 8.9 di `g0_seq_avvia` non ci sono.
+
+| Regola | Categoria | Dove | Motivo |
+|---|---|---|---|
+| 11.4 | advisory | `g0_seq_step()` (SW2), `g0_seq_led()` (LED1, LED2, LED3) | `GPIOx` del CMSIS è l'indirizzo del registro convertito in puntatore: non c'è un altro modo di accedere alle periferiche con la libreria ST. |
+| 8.9 | advisory | `g0_seq_avvia` | la scrive il debugger, che la cerca per nome nel file `.elf`: resta a livello di file. |
+| 8.9 | advisory | `g0_vbatt` (solo con il flag a 0) | con le prove attive la leggono due funzioni; spostarla cambierebbe il codice tra le due compilazioni. |
+
+Con il flag a 0 cppcheck segnala anche la 2.5 sulle nove macro `G0_SEQ_*` e `G0_PH_PERIODO`: sono dentro `#if` esclusi, quindi non sono definite (falso positivo).

@@ -2,6 +2,20 @@
 
 Il G0 esegue da solo le sequenze di duty del modello `models/matlab_stateflow/g0/g0_ident_seq.slx` e salva le misure in RAM, così le prove si fanno anche a terra senza cavi. Dopo la corsa le misure si leggono via SWD e diventano un CSV nello schema `motor` di `docs/specs/log_format.md` (Sez. 3.1).
 
+## Firmware delle prove
+
+Le prove sono escluse dal firmware normale: in `app_freertos.c` il flag `G0_PROVE_MOTORI` vale 0 e toglie chiamata, funzioni e buffer (circa 4 KB di RAM), quindi SW2 non fa niente. Per le prove si compila con il flag a 1, senza modificare il file:
+
+```bash
+<STM32CubeIDE> --launcher.suppressErrors -nosplash \
+  -application org.eclipse.cdt.managedbuilder.core.headlessbuild -data <workspace temporaneo> \
+  -import <repository>/firmware/stm32_g0 -cleanBuild stm32_g0/Debug -D G0_PROVE_MOTORI=1
+```
+
+CubeIDE può riscrivere `.cproject` e `.settings/language.settings.xml`: non vanno committati.
+
+Dopo le prove si ricarica il firmware compilato con il flag a 0.
+
 ## Prove
 
 Stesso duty sulle due ruote, 19,5 s e 1950 campioni a 10 ms per ogni prova. Si va avanti e poi si torna indietro. La distanza è stimata dalle velocità a ruote sollevate.
@@ -31,7 +45,7 @@ Il G0 conta i periodi in cui il duty è stato ridotto (`limitati`): se non è ze
 | `n` | campioni registrati (1950 a corsa completa) |
 | `saturati` | conteggi del periodo tagliati a ±127 (atteso 0: circa 14 a duty 0,9) |
 | `limitati` | periodi in cui il driver ha ridotto il duty del canale A |
-| `stato` | 0 vuota, 1 in corsa, 2 completa, 3 interrotta (fail-silent) |
+| `stato` | 0 vuota, 1 in corsa, 2 completa, 3 interrotta (fail-silent, E-Stop o comandi scaduti) |
 | `livelli`, `per_livello` | livelli della prova e periodi per livello |
 | `prova`, `max_livelli` | 1, 2 o 3; dimensione delle due tabelle seguenti (30) |
 | `vbatt_mv[30]` | batteria (PA1, partitore 12 k / 10 k) a metà di ogni livello |
@@ -40,10 +54,11 @@ Il G0 conta i periodi in cui il duty è stato ridotto (`limitati`): se non è ze
 
 ## Procedura
 
-1. Caricare il firmware (`STM32_Programmer_CLI -c port=SWD mode=UR -w firmware/stm32_g0/Debug/stm32_g0.elf -v -rst`).
-2. Premere **SW2** 1, 2 o 3 volte (almeno 50 ms per pressione, pause sotto i 2 s) e controllare i LED. Durante la corsa nessuno script deve scrivere `g0_duty_r` / `g0_duty_l` (es. `passi_motori.py`): a fine corsa il driver tornerebbe a quei duty.
-3. Per fermare subito: **SW1** tenuto premuto (fail-silent, motori fermi, LED spenti; la corsa risulta interrotta). Si riparte solo con un reset.
-4. A corsa finita **non spegnere e non resettare** la scheda (la RAM si azzera): collegare lo ST-LINK e scaricare le misure senza reset. Lo `.elf` deve essere quello caricato sulla scheda.
+1. Caricare il firmware compilato con `G0_PROVE_MOTORI` a 1 (`STM32_Programmer_CLI -c port=SWD mode=UR -w firmware/stm32_g0/Debug/stm32_g0.elf -v -rst`).
+2. A terra: ESP32 collegato e joypad acceso, E-Stop pronto e già provato a ruote sollevate. Senza ESP32 l'unico stop è SW1 sul rover in moto.
+3. Premere **SW2** 1, 2 o 3 volte (almeno 50 ms per pressione, pause sotto i 2 s) e controllare i LED. Durante la corsa nessuno script deve scrivere `g0_duty_r` / `g0_duty_l` (es. `passi_motori.py`): a fine corsa il driver tornerebbe a quei duty.
+4. Per fermare subito: E-Stop dal joypad oppure **SW1** tenuto premuto (motori fermi, LED spenti; la corsa risulta interrotta). La corsa si interrompe anche se scadono i comandi dell'ESP32. Dopo SW1 si riparte solo con un reset.
+5. A corsa finita **non spegnere e non resettare** la scheda (la RAM si azzera): collegare lo ST-LINK e scaricare le misure senza reset. Lo `.elf` deve essere quello caricato sulla scheda.
 
 ```bash
 python3 -m tools.g0_ident.dump_seq --elf <file .elf caricato> --surface pavimento \
@@ -52,7 +67,7 @@ python3 -m tools.g0_ident.dump_seq --elf <file .elf caricato> --surface paviment
 
 Il CSV va in `tests/integration/results/edc/` con il nome di `log_format.md` Sez. 2.2 (`step_openloop`, `zona_morta` o `velocita`). Con `--bin <file>` lo script converte un dump già salvato.
 
-5. Per un'altra corsa: reset, poi di nuovo dal punto 2.
+6. Per un'altra corsa: reset, poi di nuovo dal punto 2.
 
 ## Analisi
 
