@@ -195,9 +195,11 @@ function code = build_tof_processor_script(p)
         'total_valid    = uint8(0);'
         'same_as_prev   = (has_prev ~= uint8(0)) && (valid_mask_lo == prev_mlo) && (valid_mask_hi == prev_mhi);'
         ''
-        'for row = uint8(0):uint8(7)'
-        '    for col = uint8(0):uint8(7)'
-        '        idx0 = uint8(row * uint8(8) + col);'
+        'for r = uint32(0):uint32(7)'
+        '    row = uint8(r);'
+        '    for c = uint32(0):uint32(7)'
+        '        col = uint8(c);'
+        '        idx0 = uint8(r * uint32(8) + c);'
         '        % Shift sempre in [0..31] (evita UB C shift >= 32)'
         '        idx_shift = bitand(idx0, uint8(31));'
         '        if idx0 < uint8(32)'
@@ -479,6 +481,8 @@ function configure_ert_h7_model(mdl, ts_s)
     set_param(cs, 'TargetLang', 'C');
     set_param(cs, 'TargetLangStandard', 'C99 (ISO)');
     set_param(cs, 'DataTypeReplacement', 'CDataTypesFixedWidth');
+    % MISRA C:2012: cast espliciti e parentesi complete nel codice generato
+    set_param(cs, 'CastingMode', 'Standards', 'ParenthesesLevel', 'Maximum');
     set_param(cs, 'CodeInterfacePackaging', 'Reusable function');
     set_param(cs, 'SupportNonFinite', 'off');
     set_param(cs, 'SupportComplex', 'off');

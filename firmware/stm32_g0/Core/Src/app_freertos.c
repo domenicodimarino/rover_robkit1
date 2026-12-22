@@ -37,6 +37,9 @@
 #include "g0_motor_driver/g0_motor_driver.h"
 #include "g0_imu/g0_imu.h"
 #include "g0_ident_seq/g0_ident_seq.h"
+#include "g0_comandi/g0_comandi.h"
+#include "rover_odometry/rover_odometry.h"
+#include "g0_uart_link.h"
 #include "i2c.h"
 #include "lsm6dsr_reg.h"
 /* USER CODE END Includes */
@@ -159,6 +162,29 @@ typedef struct {
 #define G0_SEQ_IN_CORSA       (1U)
 #define G0_SEQ_COMPLETA       (2U)
 #define G0_SEQ_INTERROTTA     (3U)
+/* Collegamento con l'ESP32 su USART1 (460800 baud: una cornice da 14 byte in 0,3 ms).
+   Ricezione in DMA circolare: 128 byte sono 2,8 ms di traffico continuo */
+#define G0_RX_LEN             (128U)
+/* Al massimo due cornici per ciclo di telemetria (20 ms) */
+#define G0_TX_CORNICI         (2U)
+/* Su 5 cicli (100 ms): 0x41 nei cicli 0 e 3 (in media ogni 50 ms), 0x50 nel ciclo 1 */
+#define G0_TX_CICLI           (5U)
+#define G0_TX_CICLO_IMU_1     (0U)
+#define G0_TX_CICLO_IMU_2     (3U)
+#define G0_TX_CICLO_ODO       (1U)
+/* Limiti dei segnali in rover.dbc */
+#define G0_LIM_V_MMS          (1000)
+#define G0_LIM_ACC_MG         (16000)
+#define G0_LIM_YAW_MRADS      (10000)
+#define G0_LIM_THETA_MRAD     (3142)
+#define G0_MMS_PER_TICK_S     (ROVER_ENCODER_M_PER_TICK * 1000.0F)
+#define G0_MG_PER_MS2         (1000.0F / 9.80665F)
+
+/* Stati di g0_comandi (build_g0_comandi.m) */
+#define G0_CMD_ATTIVO         (1U)
+#define G0_CMD_SCADUTO        (2U)
+#define G0_CMD_ESTOP          (3U)
+
 /* VBAT su PA1 con partitore 12 k / 10 k: mV = lettura * 3300 * 22 / (4095 * 10) */
 #define G0_VBAT_NUM           (72600U)
 #define G0_VBAT_DEN           (40950U)
@@ -200,6 +226,22 @@ static uint32_t g0_imu_err_i2c;
    scarico via SWD */
 static volatile uint8_t g0_seq_avvia;
 static volatile g0_seq_log_t g0_seq_log;
+/* Collegamento con l'ESP32: tCommRx riceve e passa a tMotor l'ultimo comando e lo stop */
+static uint8_t g0_rx_buf[G0_RX_LEN];
+static uint16_t g0_rx_letti;
+static volatile bool g0_rx_errore;
+static volatile uint32_t g0_rx_errori;
+static g0_link_rx_t g0_rx;
+static g0_link_cmd_t g0_cmd;
+static volatile bool g0_cmd_nuovo;
+static volatile bool g0_estop_nuovo;
+static uint32_t g0_tx_inviate;
+static uint32_t g0_tx_saltate;
+/* Conteggi delle ruote dall'avvio (avanti positivo), per l'odometria */
+static int32_t g0_ticks_r;
+static int32_t g0_ticks_l;
+/* Batteria in mV: l'ADC lo legge solo tTelemetry, in media ogni 50 ms */
+static volatile uint16_t g0_vbatt;
 /* USER CODE END Variables */
 /* Definitions for tSafety */
 osThreadId_t tSafetyHandle;
@@ -259,12 +301,17 @@ static bool g0_seq_step(void);
 static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r);
 static int8_t g0_seq_satura(int16_t ticks);
 static void g0_seq_led(uint8_t n);
-static uint16_t g0_vbatt_mv(void);
 static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
 static bool g0_imu_init(void);
 static void g0_i2c_sblocca(void);
 static void g0_imu_leggi(void);
+static void g0_rx_avvia(void);
+static void g0_rx_leggi(void);
+static void g0_comandi_passo(void);
+static void g0_odo_passo(void);
+static void g0_telemetria(void);
+static uint16_t g0_vbatt_mv(void);
 /* USER CODE END FunctionPrototypes */
 
 void SafetyTask(void *argument);
@@ -336,6 +383,9 @@ void MX_FREERTOS_Init(void) {
   g0_ident_seq_initialize();
   g0_seq_log.magic = G0_SEQ_MAGIC;
   g0_seq_log.max_livelli = (uint8_t)G0_SEQ_MAX_LIVELLI;
+  g0_comandi_initialize();
+  rover_odometry_initialize();
+  g0_link_rx_init(&g0_rx);
   (void)HAL_ADCEx_Calibration_Start(&hadc1);
   /* PWM a zero e driver in standby fino al primo passo di tMotor */
   g0_motor_driver_initialize();
@@ -400,7 +450,7 @@ void MX_FREERTOS_Init(void) {
 void SafetyTask(void *argument)
 {
   /* USER CODE BEGIN SafetyTask */
-  /* A evento: con il fail-silent driver in standby e PWM a zero */
+  /* A evento: con il fail-silent o lo stop di emergenza, driver in standby e PWM a zero */
   (void)argument;
   for (;;)
   {
@@ -410,6 +460,14 @@ void SafetyTask(void *argument)
     {
       g0_motors_off();
       g0_safe_tick = xTaskGetTickCount();
+    }
+    else if (g0_estop_nuovo)
+    {
+      g0_motors_off();
+    }
+    else
+    {
+      /* stop già preso in carico da tMotor */
     }
     g0_busy_wait_us(t0, G0_LOAD_SAFETY_US);
     g0_task_end(G0_T_SAFETY, t0);
@@ -456,20 +514,25 @@ void MotorTask(void *argument)
 void CommRxTask(void *argument)
 {
   /* USER CODE BEGIN CommRxTask */
-  /* A evento: comando dall'ESP32; senza comandi per 250 ms scatta il timeout.
-     Per ora conta solo i timeout: il fermo motori arriva con il driver e il collegamento UART. */
+  /* A evento: byte dall'ESP32. Il fermo alla scadenza dei comandi lo decide g0_comandi in tMotor */
   (void)argument;
+  g0_rx_avvia();
   for (;;)
   {
-    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(G0_COMM_TIMEOUT_MS)) == 0U)
+    uint32_t avvisi = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(G0_COMM_TIMEOUT_MS));
+    uint16_t t0 = g0_task_begin(G0_T_COMMRX, false);
+    if (avvisi == 0U)
     {
       g0_comm_timeouts++;
     }
-    else
+    g0_rx_leggi();
+    g0_busy_wait_us(t0, G0_LOAD_COMMRX_US);
+    g0_task_end(G0_T_COMMRX, t0);
+    if (g0_rx_errore || (huart1.RxState == HAL_UART_STATE_READY))
     {
-      uint16_t t0 = g0_task_begin(G0_T_COMMRX, false);
-      g0_busy_wait_us(t0, G0_LOAD_COMMRX_US);
-      g0_task_end(G0_T_COMMRX, t0);
+      /* Un errore di linea ferma la ricezione: si riparte, al massimo una volta per tick */
+      vTaskDelay(1U);
+      g0_rx_avvia();
     }
   }
   /* USER CODE END CommRxTask */
@@ -494,6 +557,7 @@ void TelemetryTask(void *argument)
     uint16_t t0 = g0_task_begin(G0_T_TELEM, true);
     if (!g0_fail_silent)
     {
+      g0_telemetria();
       g0_busy_wait_us(t0, G0_LOAD_TELEM_US);
     }
     g0_task_end(G0_T_TELEM, t0);
@@ -518,6 +582,7 @@ void ImuOdoTask(void *argument)
   {
     uint16_t t0 = g0_task_begin(G0_T_IMU_ODO, true);
     g0_imu_leggi();
+    g0_odo_passo();
     g0_busy_wait_us(t0, G0_LOAD_IMU_ODO_US);
     g0_task_end(G0_T_IMU_ODO, t0);
     g0_deadline_job(G0_T_IMU_ODO, g0_is_late(last, G0_PERIOD_IMU_ODO_MS));
@@ -781,9 +846,14 @@ static void g0_motor_step(void)
 {
   const ExtY_g0_motor_driver_T *y = &g0_motor_driver_Y;
   static uint16_t seq_cmd;
-  bool prova = g0_seq_step();
+  bool scaduto;
+  bool prova;
 
-  g0_motor_driver_U.enable = !g0_fail_silent;
+  g0_comandi_passo();
+  scaduto = (g0_comandi_Y.stato == G0_CMD_SCADUTO);
+  prova = g0_seq_step();
+
+  g0_motor_driver_U.enable = (!g0_fail_silent) && (g0_comandi_Y.stato != G0_CMD_ESTOP);
   if (prova)
   {
     /* Duty della sequenza; il contatore dei comandi avanza a ogni periodo */
@@ -794,8 +864,8 @@ static void g0_motor_step(void)
   }
   else
   {
-    g0_motor_driver_U.duty_r = g0_duty_r;
-    g0_motor_driver_U.duty_l = g0_duty_l;
+    g0_motor_driver_U.duty_r = scaduto ? 0.0F : g0_duty_r;
+    g0_motor_driver_U.duty_l = scaduto ? 0.0F : g0_duty_l;
     g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
   }
   g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
@@ -805,6 +875,8 @@ static void g0_motor_step(void)
 
   /* In sezione critica: non si riaccendono i motori dopo il fermo di tSafety */
   taskENTER_CRITICAL();
+  g0_ticks_r += y->ticks_r;
+  g0_ticks_l += y->ticks_l;
   if (g0_fail_silent || (!y->stby))
   {
     g0_motors_off();
@@ -862,7 +934,7 @@ static void g0_motor_step(void)
 }
 
 /* Passo delle prove sui motori: vero se in questo periodo comanda i motori.
-   Ferma con il fail-silent (anche SW1); una nuova corsa solo con le misure vuote.
+   Ferma con il fail-silent (anche SW1), lo stop o i comandi dell'ESP32 scaduti; una nuova corsa solo con le misure vuote.
    LED accesi = pressioni contate, poi numero della prova; spenti se interrotta */
 static bool g0_seq_step(void)
 {
@@ -872,7 +944,8 @@ static bool g0_seq_step(void)
   g0_ident_seq_U.sw2 = (HAL_GPIO_ReadPin(SW2_GPIO_Port, SW2_Pin) == GPIO_PIN_RESET);
   g0_ident_seq_U.abilita = vuota;
   g0_ident_seq_U.prova_dbg = vuota ? g0_seq_avvia : 0U;
-  g0_ident_seq_U.ferma = g0_fail_silent;
+  g0_ident_seq_U.ferma = g0_fail_silent || (g0_comandi_Y.stato == G0_CMD_ESTOP) ||
+                         (g0_comandi_Y.stato == G0_CMD_SCADUTO);
   g0_ident_seq_step();
 
   if (s->registra && vuota)
@@ -939,7 +1012,7 @@ static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r)
     }
     if (passo == (uint16_t)(s->periodi / 2U))
     {
-      g0_seq_log.vbatt_mv[livello] = g0_vbatt_mv();
+      g0_seq_log.vbatt_mv[livello] = g0_vbatt;
     }
     if (y->mod_a)
     {
@@ -977,6 +1050,194 @@ static int8_t g0_seq_satura(int16_t ticks)
     /* nel campo */
   }
   return (int8_t)v;
+}
+
+/* Avvisi della ricezione: metà buffer, buffer pieno o linea libera */
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+  BaseType_t sveglia = pdFALSE;
+
+  (void)Size;
+  if (huart->Instance == USART1)
+  {
+    vTaskNotifyGiveFromISR(tCommRxHandle, &sveglia);
+    portYIELD_FROM_ISR(sveglia);
+  }
+}
+
+/* Errore di linea: l'HAL ha già fermato la ricezione, la riavvia tCommRx */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+  BaseType_t sveglia = pdFALSE;
+
+  if (huart->Instance == USART1)
+  {
+    g0_rx_errore = true;
+    g0_rx_errori++;
+    vTaskNotifyGiveFromISR(tCommRxHandle, &sveglia);
+    portYIELD_FROM_ISR(sveglia);
+  }
+}
+
+/* Avvia la ricezione dall'inizio del buffer, dopo aver chiuso quella precedente: un errore
+   durante l'avvio può lasciare il DMA attivo e l'HAL rifiuterebbe ogni nuovo avvio. Se non riesce, tCommRx riprova */
+static void g0_rx_avvia(void)
+{
+  (void)HAL_UART_AbortReceive(&huart1);
+  g0_rx_errore = false;
+  g0_rx_letti = 0U;
+  g0_link_rx_riparti(&g0_rx);
+  (void)HAL_UARTEx_ReceiveToIdle_DMA(&huart1, g0_rx_buf, (uint16_t)G0_RX_LEN);
+}
+
+/* Elabora i byte arrivati fino alla posizione del DMA */
+static void g0_rx_leggi(void)
+{
+  uint16_t fine = (uint16_t)((G0_RX_LEN - __HAL_DMA_GET_COUNTER(huart1.hdmarx)) % G0_RX_LEN);
+  uint32_t ora_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+
+  while (g0_rx_letti != fine)
+  {
+    g0_link_cmd_t cmd;
+    g0_link_esito_t esito = g0_link_rx_byte(&g0_rx, g0_rx_buf[g0_rx_letti], ora_ms, &cmd);
+
+    g0_rx_letti = (uint16_t)((g0_rx_letti + 1U) % G0_RX_LEN);
+    if (esito == G0_LINK_RX_COMANDO)
+    {
+      taskENTER_CRITICAL();
+      g0_cmd = cmd;
+      g0_cmd_nuovo = true;
+      taskEXIT_CRITICAL();
+    }
+    else if (esito == G0_LINK_RX_ESTOP)
+    {
+      g0_estop_nuovo = true;
+      (void)xTaskNotifyGive(tSafetyHandle);
+    }
+    else
+    {
+      /* cornice in corso o scartata */
+    }
+  }
+}
+
+/* Passo di g0_comandi con quello che è arrivato nell'ultimo periodo.
+   v_rif, omega_rif e freno_rif sono i riferimenti per il controllo delle ruote */
+static void g0_comandi_passo(void)
+{
+  taskENTER_CRITICAL();
+  g0_comandi_U.cmd_nuovo = g0_cmd_nuovo;
+  g0_comandi_U.v_cmd = g0_cmd.v_mms;
+  g0_comandi_U.omega_cmd = g0_cmd.omega_mrads;
+  g0_comandi_U.freno_cmd = g0_cmd.brake_mode;
+  g0_comandi_U.estop_nuovo = g0_estop_nuovo;
+  g0_cmd_nuovo = false;
+  g0_estop_nuovo = false;
+  taskEXIT_CRITICAL();
+  g0_comandi_step();
+}
+
+/* Odometria (rover_odometry) con i conteggi dall'ultimo passo */
+static void g0_odo_passo(void)
+{
+  static int32_t prec_r;
+  static int32_t prec_l;
+  int32_t r;
+  int32_t l;
+
+  taskENTER_CRITICAL();
+  r = g0_ticks_r;
+  l = g0_ticks_l;
+  taskEXIT_CRITICAL();
+  rover_odometry_U.delta_ticks_R = r - prec_r;
+  rover_odometry_U.delta_ticks_L = l - prec_l;
+  rover_odometry_U.reset_pose = false;
+  prec_r = r;
+  prec_l = l;
+  rover_odometry_step();
+}
+
+/* Cornici per l'ESP32: 0x40 a ogni ciclo, 0x41 e 0x50 a turno. Assi dell'IMU: y avanti, z alto */
+static void g0_telemetria(void)
+{
+  static uint8_t g0_tx_buf[G0_TX_CORNICI * ROVER_UART_FRAME_LEN];
+  static g0_link_tx_t g0_tx;
+  static uint8_t ciclo;
+  uint16_t len = 0U;
+  uint8_t stato = ROVER_G0_STATUS_READY;
+  float vel_r;
+  float vel_l;
+  uint8_t cmd;
+
+  taskENTER_CRITICAL();
+  vel_r = g0_motor_driver_Y.vel_r;
+  vel_l = g0_motor_driver_Y.vel_l;
+  cmd = g0_comandi_Y.stato;
+  taskEXIT_CRITICAL();
+
+  if (cmd == G0_CMD_ATTIVO)
+  {
+    stato |= ROVER_G0_STATUS_CMD_OK;
+  }
+  else if (cmd == G0_CMD_SCADUTO)
+  {
+    stato |= ROVER_G0_STATUS_CMD_TIMEOUT;
+  }
+  else if (cmd == G0_CMD_ESTOP)
+  {
+    stato |= ROVER_G0_STATUS_ESTOP;
+  }
+  else
+  {
+    /* nessun comando dall'accensione */
+  }
+
+  if (huart1.gState == HAL_UART_STATE_READY)
+  {
+    if (g0_link_tx_ruote(&g0_tx, g0_link_sat16(vel_r * G0_MMS_PER_TICK_S, G0_LIM_V_MMS),
+                         g0_link_sat16(vel_l * G0_MMS_PER_TICK_S, G0_LIM_V_MMS), stato,
+                         g0_imu_Y.guasto ? ROVER_G0_FAULT_IMU : 0U, &g0_tx_buf[len]))
+    {
+      len += (uint16_t)ROVER_UART_FRAME_LEN;
+    }
+    if ((ciclo == G0_TX_CICLO_IMU_1) || (ciclo == G0_TX_CICLO_IMU_2))
+    {
+      g0_vbatt = g0_vbatt_mv();
+      if (g0_link_tx_imu(&g0_tx, g0_link_sat16(g0_imu_Y.acc[1] * G0_MG_PER_MS2, G0_LIM_ACC_MG),
+                         g0_link_sat16(g0_imu_Y.gyr[2] * 1000.0F, G0_LIM_YAW_MRADS),
+                         g0_vbatt, &g0_tx_buf[len]))
+      {
+        len += (uint16_t)ROVER_UART_FRAME_LEN;
+      }
+    }
+    else if (ciclo == G0_TX_CICLO_ODO)
+    {
+      if (g0_link_tx_odo(&g0_tx, g0_link_sat16(rover_odometry_Y.x_m * 1000.0F, INT16_MAX),
+                         g0_link_sat16(rover_odometry_Y.y_m * 1000.0F, INT16_MAX),
+                         g0_link_sat16(rover_odometry_Y.theta_rad * 1000.0F, G0_LIM_THETA_MRAD),
+                         &g0_tx_buf[len]))
+      {
+        len += (uint16_t)ROVER_UART_FRAME_LEN;
+      }
+    }
+    else
+    {
+      /* solo 0x40 */
+    }
+    if (HAL_UART_Transmit_DMA(&huart1, g0_tx_buf, len) == HAL_OK)
+    {
+      g0_tx_inviate += (uint32_t)len / ROVER_UART_FRAME_LEN;
+    }
+    else
+    {
+      g0_tx_saltate++;
+    }
+  }
+  else
+  {
+    g0_tx_saltate++;
+  }
+  ciclo = (uint8_t)((ciclo + 1U) % G0_TX_CICLI);
 }
 
 /* Tensione della batteria in mV (ADC1 canale 1, PA1); 0 se la conversione non riesce */
@@ -1111,6 +1372,29 @@ static void g0_report(void)
                  (unsigned long)imu_n, (unsigned long)imu_s, (unsigned long)imu_e, (imu.guasto ? 1U : 0U),
                  (long)(imu.acc[0] * 1000.0F), (long)(imu.acc[1] * 1000.0F), (long)(imu.acc[2] * 1000.0F),
                  (long)(imu.gyr[0] * 1000.0F), (long)(imu.gyr[1] * 1000.0F), (long)(imu.gyr[2] * 1000.0F));
+  if ((len > 0) && ((uint32_t)len < sizeof(line)))
+  {
+    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
+  }
+
+  /* ESP32: stato dei comandi (0 attesa, 1 attivo, 2 scaduto, 3 stop), riferimenti, cornici
+     ricevute e scartate, errori di linea, cornici trasmesse e cicli saltati */
+  taskENTER_CRITICAL();
+  ExtY_g0_comandi_T rif = g0_comandi_Y;
+  uint16_t cmd_id = g0_cmd.id;
+  g0_link_stat_t rx = g0_rx.stat;
+  taskEXIT_CRITICAL();
+  len = snprintf(line, sizeof(line), "CMD st=%u id=%02X v=%d w=%d fr=%u n=%lu stop=%lu tx=%lu salt=%lu\r\n",
+                 (unsigned int)rif.stato, (unsigned int)cmd_id, (int)rif.v_rif, (int)rif.omega_rif,
+                 (unsigned int)rif.freno_rif, (unsigned long)rx.comandi, (unsigned long)rx.estop,
+                 (unsigned long)g0_tx_inviate, (unsigned long)g0_tx_saltate);
+  if ((len > 0) && ((uint32_t)len < sizeof(line)))
+  {
+    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
+  }
+  len = snprintf(line, sizeof(line), "RX crc=%lu id=%lu seq=%lu val=%lu risinc=%lu linea=%lu\r\n",
+                 (unsigned long)rx.err_crc, (unsigned long)rx.err_id, (unsigned long)rx.err_seq,
+                 (unsigned long)rx.err_valore, (unsigned long)rx.risincr, (unsigned long)g0_rx_errori);
   if ((len > 0) && ((uint32_t)len < sizeof(line)))
   {
     (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);

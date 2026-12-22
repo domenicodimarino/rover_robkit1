@@ -86,7 +86,7 @@ void g4_rtsa_on_button_isr(uint16_t gpio_pin);
  * @brief Hook ISR da chiamare dentro HAL_TIM_IC_CaptureCallback() per i 3 sonar su TIM1.
  * @param htim Puntatore all'handle timer sorgente dell'interrupt Input Capture.
  */
-void g4_rtsa_on_tim_ic_isr(TIM_HandleTypeDef *htim);
+void g4_rtsa_on_tim_ic_isr(const TIM_HandleTypeDef *htim);
 
 /**
  * @brief Legge in modo atomico lo snapshot dello stato operativo corrente.

@@ -49,4 +49,21 @@ menu "Mini Rover ESP32 Bridge"
             Abilita su Core 0 il bench di verifica hardware degli hook T36
             (corruzione CRC/seq, failover H7->G4, drop UART TX e dual timeout).
 
+    config BRIDGE_LED_WS2812
+        bool "Usa LED RGB indirizzabile WS2812 integrato (anziche GPIO R/G/B discreti)"
+        default y if IDF_TARGET_ESP32S3
+        default n
+        help
+            Pilota il LED RGB integrato WS2812 tramite periferica RMT invece
+            di tre GPIO discreti R/G/B.
+
+    config BRIDGE_LED_WS2812_GPIO
+        int "GPIO del LED RGB WS2812 integrato"
+        depends on BRIDGE_LED_WS2812
+        range 0 48
+        default 48
+        help
+            Numero di GPIO collegato al LED WS2812 integrato sulla scheda
+            ESP32-S3-N16R8 (tipicamente GPIO 48 oppure GPIO 38).
+
 endmenu

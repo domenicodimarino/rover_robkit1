@@ -41,6 +41,18 @@ misra:
 		--suppress=misra-c2012-8.9:sil_vectors.h \
 		-I. -I$(EC_DIR)/rover_unicycle -I$(EC_DIR)/rover_odometry \
 		test_kinematics_sil.c
+	cppcheck --addon=misra --std=c99 --enable=style \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=misra-c2012-8.7 \
+		-I$(EC_DIR)/rover_unicycle \
+		$(EC_DIR)/rover_unicycle/rover_unicycle.c
+	cppcheck --addon=misra --std=c99 --enable=style \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=misra-c2012-8.7 \
+		-I$(EC_DIR)/rover_odometry \
+		$(EC_DIR)/rover_odometry/rover_odometry.c
 
 clean:
 	rm -rf build

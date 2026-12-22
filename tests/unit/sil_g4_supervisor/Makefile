@@ -38,6 +38,13 @@ misra:
 		--suppress=misra-c2012-8.9:sil_vectors.h \
 		-I. -I$(EC_DIR) \
 		test_g4_supervisor_sil.c
+	$(CPPCHECK) --addon=misra --std=c99 --enable=style \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=variableScope \
+		--suppress=misra-c2012-8.7 \
+		-I$(EC_DIR) \
+		$(EC_DIR)/g4_supervisor.c
 
 clean:
 	rm -rf build

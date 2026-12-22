@@ -108,16 +108,21 @@ class TestGlobalSchedulability(unittest.TestCase):
             self.assertEqual(joy_task["wcet_us"], 620.0)
             self.assertEqual(joy_task["measured_wcrt_us"], 640.0)
 
-    def test_course_utilization_bound_ud_passes_all_boards(self) -> None:
-        """Verifica il test sufficiente del corso U_D = sum(C_i / D_i) <= U_LL(n) su tutte le board."""
+    def test_course_utilization_bound_ud(self) -> None:
+        """Test sufficiente del corso U_D = sum(C_i / D_i) <= U_LL(n).
+
+        Se U_D supera il bound il test non conclude e deve passare la RTA esatta.
+        Succede solo sulla H7, che ha deadline molto piu corte dei periodi.
+        """
+        inconclusive = set()
         for board in self.model["boards"]:
             for mode in board["modes"]:
                 res = compute_board_rta(board, mode)
                 self.assertGreaterEqual(res["utilization_d"], res["utilization"])
-                self.assertTrue(
-                    res["ll_d_pass"],
-                    msg=f"{board['name']} ({mode}): U_D={res['utilization_d']:.4f} > U_LL={res['ll_bound']:.4f}",
-                )
+                if not res["ll_d_pass"]:
+                    inconclusive.add(board["name"])
+                    self.assertTrue(res["all_schedulable"], msg=f"{board['name']} ({mode})")
+        self.assertEqual(inconclusive, {"STM32H7"})
 
     def test_full_system_analysis_passes_and_under_250ms(self) -> None:
         all_ok, report = run_analysis(self.model_path)
@@ -128,6 +133,36 @@ class TestGlobalSchedulability(unittest.TestCase):
         self.assertIn("ESP32", report)
         self.assertIn("STM32H7", report)
         self.assertIn("STM32G0", report)
+
+    def test_h7_rta_matches_task_document(self) -> None:
+        """R+J della H7 come nella sez. 6 di docs/specs/h7_task_freertos.md [us].
+
+        Fa eccezione task_sd, il task di priorita piu bassa: lo script non gli somma
+        il blocco B di 20 us, il documento si.
+        """
+        common = {
+            "task_stop": 190, "task_can": 340, "task_sensors": 1540,
+            "task_supervision": 3190,
+        }
+        expected = {
+            "NORMAL": {**common, "task_tof": 4840, "task_uart": 5140,
+                       "task_diag": 5940, "task_sd": 6370},
+            "DEGRADED": {**common, "task_degraded": 4340, "task_tof": 5840,
+                         "task_uart": 6290, "task_diag": 7090, "task_sd": 7370},
+        }
+        board = next(b for b in self.model["boards"] if b["name"] == "STM32H7")
+        for mode, values in expected.items():
+            res = compute_board_rta(board, mode)
+            got = {t["name"]: round(t["rta_wcrt_us"]) for t in res["tasks"]}
+            self.assertEqual(got, values, msg=mode)
+
+    def test_h7_chain_ends_before_output_instant(self) -> None:
+        """La consegna a istante fisso vale solo se la catena finisce entro quell'istante."""
+        board = next(b for b in self.model["boards"] if b["name"] == "STM32H7")
+        instant = board["chain_output_instant_us"]
+        for task in board["tasks"]:
+            if task["name"] in ("task_sensors", "task_supervision", "task_degraded"):
+                self.assertLessEqual(task["deadline_us"], instant, msg=task["name"])
 
 
 if __name__ == "__main__":

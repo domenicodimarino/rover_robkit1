@@ -15,8 +15,8 @@ function p = rover_kinematics_params()
     p.r_left_m         = single(0.0325);
     p.wheel_base_m     = single(0.135);
 
-    % Risoluzione encoder di quadratura: 1092 tick/giro ruota
-    % (3 impulsi/giro motore x 4 fronti x riduttore 1:91, confermato su kit fisico G0).
+    % Risoluzione encoder di quadratura: 1092 tick/giro ruota confermati su kit fisico G0
+    % (3 impulsi/giro motore x 4 fronti x riduttore ~1:91 dedotto; UM3457 riporta 1:45 teorico).
     p.ticks_per_rev    = single(1092.0);
     p.k_enc_right_m    = single((2.0 * pi * double(p.r_right_m)) / double(p.ticks_per_rev));
     p.k_enc_left_m     = single((2.0 * pi * double(p.r_left_m))  / double(p.ticks_per_rev));

@@ -18,7 +18,7 @@
 #define ROVER_WHEEL_RADIUS_M            (0.0325F)
 #define ROVER_WHEEL_BASE_MM             (135U)
 #define ROVER_WHEEL_BASE_M              (0.135F)
-#define ROVER_ENCODER_TICKS_PER_REV     (1092U)       /**< 3 impulsi/giro motore * 4 fronti * riduttore 1:91 (confermato su kit) */
+#define ROVER_ENCODER_TICKS_PER_REV     (1092U)       /**< 1092 tick/giro ruota confermati su kit (3 impulsi * 4 fronti * riduttore ~1:91 dedotto; UM3457 riporta 1:45 teorico) */
 #define ROVER_ENCODER_M_PER_TICK        (0.00018700F) /**< 2*pi*0.0325 / 1092 [m/tick] */
 
 /* ==================== 2. Limiti di velocita, rotazione e rampe ==================== */
@@ -48,8 +48,6 @@
 #define ROVER_TIMEOUT_ESP32_STOP_MS     (200U)
 #define ROVER_TIMEOUT_G0_CMD_MS         (250U)  /**< Scadenza comandi sul G0: arresto autonomo senza frame da ESP32 [ms] */
 #define ROVER_TIMEOUT_G0_ALIVE_MS       (250U)  /**< Timeout liveness G0 lato ESP32 su link UART [ms] */
-/** @brief Alias temporaneo retrocompatibile per G0/G4 (valore numerico esplicito per parser MATLAB G0). */
-#define ROVER_TIMEOUT_G0_WATCHDOG_MS    (250U)
 #define ROVER_TIMEOUT_DISAGREE_MS       (500U)
 
 #define ROVER_CONSENSUS_DV_MMS          (30)
@@ -149,6 +147,12 @@ typedef enum {
 #define ROVER_G0_FAULT_STALL_RIGHT      ((uint8_t)(1U << 5U))
 #define ROVER_G0_FAULT_IMU              ((uint8_t)(1U << 6U))
 #define ROVER_G0_FAULT_RAIL_6V          ((uint8_t)(1U << 7U))
+
+/* Bitmask stato del G0 in G0_WHEEL_STATE.g0_status_flags (0x40). In fail-silent il G0 non trasmette */
+#define ROVER_G0_STATUS_READY           ((uint8_t)(1U << 0U)) /**< G0 avviato e in funzione */
+#define ROVER_G0_STATUS_CMD_OK          ((uint8_t)(1U << 1U)) /**< Comandi dell'ESP32 validi e recenti */
+#define ROVER_G0_STATUS_CMD_TIMEOUT     ((uint8_t)(1U << 2U)) /**< Nessun comando per ROVER_TIMEOUT_G0_CMD_MS dopo il primo valido */
+#define ROVER_G0_STATUS_ESTOP           ((uint8_t)(1U << 3U)) /**< Stop di emergenza attivo sul G0 */
 
 /* Bitmask pulsanti e stato salute in ESP32_JOYSTICK (0x3A) */
 #define ROVER_JOY_BTN_RESERVED_BIT      ((uint8_t)(1U << 0U)) /**< Bit 0 riservato (sempre 0, non usato) */

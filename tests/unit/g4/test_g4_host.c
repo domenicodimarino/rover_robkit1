@@ -69,8 +69,8 @@ static void test_rover_params_invariants(void)
     ASSERT_TRUE(ROVER_BATT_CRIT_PCT < ROVER_BATT_WARN_PCT);
     ASSERT_TRUE(ROVER_TIMEOUT_BOARD_MS < ROVER_TIMEOUT_ESP32_FAILOVER_MS);
     ASSERT_TRUE(ROVER_TIMEOUT_ESP32_FAILOVER_MS < ROVER_TIMEOUT_ESP32_STOP_MS);
-    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_WATCHDOG_MS);
-    ASSERT_TRUE(ROVER_TIMEOUT_G0_WATCHDOG_MS <= 250U);
+    ASSERT_TRUE(ROVER_TIMEOUT_ESP32_STOP_MS < ROVER_TIMEOUT_G0_CMD_MS);
+    ASSERT_TRUE(ROVER_TIMEOUT_G0_CMD_MS <= 250U);
 }
 
 static void test_battery_conversion(void)
@@ -78,20 +78,20 @@ static void test_battery_conversion(void)
     /* 0 V -> 0 mV */
     ASSERT_EQ_INT(0, g4_adc_to_batt_mv(0U));
 
-    /* Pacco 6x AA a 9,0 V: con partitore 33k/10k (1:4,3), V_pin = 2093 mV -> ADC ~ 2597 */
-    ASSERT_NEAR_INT(9000, g4_adc_to_batt_mv(2597U), 20);
+    /* Pacco 4x AA a 6,0 V: con partitore 33k/10k (1:4,3), V_pin = 1395 mV -> ADC ~ 1732 */
+    ASSERT_NEAR_INT(6000, g4_adc_to_batt_mv(1732U), 20);
 
-    /* Pre-allarme 7,2 V -> V_pin = 1674 mV -> ADC ~ 2077 */
-    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(2077U), 20);
+    /* Pre-allarme 4,8 V -> V_pin = 1116 mV -> ADC ~ 1385 */
+    ASSERT_NEAR_INT(G4_BATT_WARN_MV, g4_adc_to_batt_mv(1385U), 20);
 
     /* Saturazione oltre 12 bit (4095) */
     ASSERT_EQ_INT(g4_adc_to_batt_mv(4095U), g4_adc_to_batt_mv(5000U));
 
-    /* Stima percentuale su 6x AA (6000..9000 mV) */
-    ASSERT_EQ_INT(0, g4_batt_mv_to_pct(6000U));
-    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9000U));
-    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(9600U));
-    ASSERT_NEAR_INT(50, g4_batt_mv_to_pct(7500U), 1);
+    /* Stima percentuale su 4x AA (4000..6000 mV) */
+    ASSERT_EQ_INT(0, g4_batt_mv_to_pct(4000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(6000U));
+    ASSERT_EQ_INT(100, g4_batt_mv_to_pct(6400U));
+    ASSERT_NEAR_INT(50, g4_batt_mv_to_pct(5000U), 1);
 }
 
 static void test_tmp36_conversion(void)
@@ -365,16 +365,16 @@ static void test_g4_sonar_sched(void)
 static void test_g4_env_monitor(void)
 {
     g4_env_monitor_t m;
-    /* ADC grezzi nominali: joy centro 2048, temp 25 C (~931), batt 9.0V (~2599) */
+    /* ADC grezzi nominali: joy centro 2048, temp 25 C (~931), batt 4x AA 6.0 V (~1733) */
     const uint16_t raw_joy_ok  = 2048U;
     const uint16_t raw_t_25c   = 931U;
     const uint16_t raw_t_46c   = 1191U;  /* ~960 mV -> 46.0 C */
     const uint16_t raw_t_43c   = 1154U;  /* ~930 mV -> 43.0 C (in isteresi) */
     const uint16_t raw_t_41c   = 1129U;  /* ~910 mV -> 41.0 C (sotto isteresi) */
     const uint16_t raw_t_56c   = 1316U;  /* ~1060 mV -> 56.0 C */
-    const uint16_t raw_b_full  = 2599U;  /* ~9000 mV -> 100% */
-    const uint16_t raw_b_20pct = 1906U;  /* ~6600 mV -> 20% */
-    const uint16_t raw_b_5pct  = 1776U;  /* ~6150 mV -> 5% */
+    const uint16_t raw_b_full  = 1733U;  /* ~6002 mV -> 100% */
+    const uint16_t raw_b_20pct = 1270U;  /* ~4398 mV -> 19% (<= 25% WARN) */
+    const uint16_t raw_b_5pct  = 1183U;  /* ~4097 mV -> 4%  (<= 10% CRIT) */
 
     g4_env_monitor_init(&m);
     g4_env_monitor_update(&m, raw_joy_ok, raw_joy_ok, raw_t_25c, raw_b_full, 10U);

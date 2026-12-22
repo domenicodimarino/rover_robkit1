@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Wed Dec  9 17:51:26 2026
+ * C/C++ source code generated on : Sun Dec 20 19:12:05 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,7 +21,8 @@
 #define g4_safety_demo_h_
 #ifndef g4_safety_demo_COMMON_INCLUDES_
 #define g4_safety_demo_COMMON_INCLUDES_
-#include "rtwtypes.h"
+#include <stdbool.h>
+#include <stdint.h>
 #endif                                 /* g4_safety_demo_COMMON_INCLUDES_ */
 
 #include "g4_safety_demo_types.h"
@@ -37,27 +38,27 @@
 
 /* Block states (default storage) for system '<Root>' */
 typedef struct {
-  uint8_T is_active_c3_g4_safety_demo; /* '<Root>/G4_Safety_Chart' */
-  uint8_T is_c3_g4_safety_demo;        /* '<Root>/G4_Safety_Chart' */
+  uint8_t is_active_c3_g4_safety_demo; /* '<Root>/G4_Safety_Chart' */
+  uint8_t is_c3_g4_safety_demo;        /* '<Root>/G4_Safety_Chart' */
 } DW_g4_safety_demo_T;
 
 /* External inputs (root inport signals with default storage) */
 typedef struct {
-  uint16_T dist_front_mm;              /* '<Root>/dist_front_mm' */
-  int16_T temp_dc;                     /* '<Root>/temp_dc' */
-  uint16_T batt_mv;                    /* '<Root>/batt_mv' */
-  uint8_T estop_btn;                   /* '<Root>/estop_btn' */
+  uint16_t dist_front_mm;              /* '<Root>/dist_front_mm' */
+  int16_t temp_dc;                     /* '<Root>/temp_dc' */
+  uint16_t batt_mv;                    /* '<Root>/batt_mv' */
+  uint8_t estop_btn;                   /* '<Root>/estop_btn' */
 } ExtU_g4_safety_demo_T;
 
 /* External outputs (root outports fed by signals with default storage) */
 typedef struct {
-  uint8_T sys_mode;                    /* '<Root>/sys_mode' */
-  int16_T vel_limit_mms;               /* '<Root>/vel_limit_mms' */
+  uint8_t sys_mode;                    /* '<Root>/sys_mode' */
+  int16_t vel_limit_mms;               /* '<Root>/vel_limit_mms' */
 } ExtY_g4_safety_demo_T;
 
 /* Real-time Model Data Structure */
 struct tag_RTM_g4_safety_demo_T {
-  const char_T * volatile errorStatus;
+  const char * volatile errorStatus;
 };
 
 /* Block states (default storage) */
