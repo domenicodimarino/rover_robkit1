@@ -3,8 +3,8 @@
  * @brief Anello chiuso su PC: rampe, uniciclo, controllo delle ruote e driver veri, con un
  *        modello delle ruote (primo ordine, attrito, stacco da ferma, conteggi interi).
  *
- * Ogni prova gira con g0_ruote e con g0_motor_ctrl (generato) sugli stessi estremi di K,
- * tau, stacco e attrito. Obiettivi da 0,10 m/s in su: sovraelongazione entro il 10%,
+ * L'anello è chiuso da g0_ruote; g0_motor_ctrl (generato) riceve gli stessi ingressi e deve
+ * dare le stesse uscite. Ogni prova copre gli estremi di K, tau, stacco e attrito. Obiettivi da 0,10 m/s in su: sovraelongazione entro il 10%,
  * assestamento al 5% entro 0,30 s dalla fine della rampa, errore a regime entro l'1%.
  * Sono richiesti sulle medie misurate al banco; sugli intervalli più larghi si richiede
  * solo l'errore a regime, e la tabella segna dove gli altri due non sono rispettati.
@@ -52,7 +52,8 @@ typedef struct {
 } misura_t;
 
 static double w_storia[PASSI][2];
-static float duty_storia[PASSI][2];
+static double scarto;       /* duty: a mano meno generato, sugli stessi ingressi */
+static int segnali_diversi; /* periodi con saturo o bloccata diversi */
 
 /** @brief 10 ms di una ruota, a passi di 1 ms. */
 static void muovi(ruota_t *r, const motore_t *m, double u)
@@ -76,8 +77,8 @@ static uint16_t contatore(double pos)
     return (uint16_t)((uint32_t)(int32_t)(-floor(pos * CONT_RAD)) & 0xFFFFU);
 }
 
-/** @brief Una corsa: v0 dal passo 10, v1 dal passo i1. */
-static void corsa(bool a_mano, const motore_t m[2], double v0, double v1, int i1)
+/** @brief Una corsa: v0 dal passo 10, v1 dal passo i1, con la rotazione omega. */
+static void corsa(const motore_t m[2], double v0, double v1, double omega, int i1)
 {
     static g0_ruote_t stato;
     ruota_t r[2] = {{0.0, 0.0}, {0.0, 0.0}};
@@ -95,24 +96,29 @@ static void corsa(bool a_mano, const motore_t m[2], double v0, double v1, int i1
         double u[2];
 
         rover_braking_ramps_U.v_target_ms = (float)((k >= i1) ? v1 : ((k >= 10) ? v0 : 0.0));
+        rover_braking_ramps_U.omega_target_rads = (float)((k >= 10) ? omega : 0.0);
         rover_braking_ramps_step();
         rover_unicycle_U.v_cmd = rover_braking_ramps_Y.v_ramp_ms;
         rover_unicycle_U.omega_cmd = rover_braking_ramps_Y.omega_ramp_rads;
         rover_unicycle_step();
 
-        if (a_mano) {
+        {
             const g0_ruote_in_t in = {true, rover_unicycle_Y.omega_R_ref, rover_unicycle_Y.omega_L_ref,
                                       g0_motor_driver_Y.vel_r, g0_motor_driver_Y.vel_l};
+
             g0_ruote_passo(&stato, &in, &y);
-        } else {
-            g0_motor_ctrl_U.attivo = true;
-            g0_motor_ctrl_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
-            g0_motor_ctrl_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
-            g0_motor_ctrl_U.vel_r = g0_motor_driver_Y.vel_r;
-            g0_motor_ctrl_U.vel_l = g0_motor_driver_Y.vel_l;
+            g0_motor_ctrl_U.attivo = in.attivo;
+            g0_motor_ctrl_U.w_rif_r = in.w_rif_r;
+            g0_motor_ctrl_U.w_rif_l = in.w_rif_l;
+            g0_motor_ctrl_U.vel_r = in.vel_r;
+            g0_motor_ctrl_U.vel_l = in.vel_l;
             g0_motor_ctrl_step();
-            y.duty_r = g0_motor_ctrl_Y.duty_r;
-            y.duty_l = g0_motor_ctrl_Y.duty_l;
+        }
+        scarto = fmax(scarto, fabs((double)y.duty_r - (double)g0_motor_ctrl_Y.duty_r));
+        scarto = fmax(scarto, fabs((double)y.duty_l - (double)g0_motor_ctrl_Y.duty_l));
+        if ((y.bloccata_r != g0_motor_ctrl_Y.bloccata_r) || (y.bloccata_l != g0_motor_ctrl_Y.bloccata_l) ||
+            (y.saturo_r != g0_motor_ctrl_Y.saturo_r) || (y.saturo_l != g0_motor_ctrl_Y.saturo_l)) {
+            segnali_diversi++;
         }
         g0_motor_driver_U.enable = true;
         g0_motor_driver_U.a_modulato = true;
@@ -130,8 +136,6 @@ static void corsa(bool a_mano, const motore_t m[2], double v0, double v1, int i1
             muovi(&r[i], &m[i], u[i]);
             w_storia[k][i] = r[i].w;
         }
-        duty_storia[k][0] = y.duty_r;
-        duty_storia[k][1] = y.duty_l;
     }
 }
 
@@ -179,10 +183,8 @@ int main(void)
         {"tau fino a 0,155 s", {7.9, 9.0, 10.7}, {0.039, 0.155}, {0.06, 0.11}, false},
         {"tau fino a 0,20 s", {7.9, 9.0, 10.7}, {0.039, 0.20}, {0.06, 0.11}, false}};
     static const double STACCO[2] = {0.25, 0.35};
-    static double w_mano[PASSI][2];
-    static float duty_mano[PASSI][2];
-    double scarto_w = 0.0;
-    double scarto_duty = 0.0;
+    static const double CURVE[4][2] = {{0.0, 2.0}, {0.0, -2.0}, {0.20, 2.0}, {-0.10, 1.0}};
+    static const double PASSO = 0.135;
     int corse = 0;
     int falliti = 0;
 
@@ -205,20 +207,11 @@ int main(void)
                     {gr->k[o % 3], gr->tau[(o / 3) % 2], STACCO[(o / 6) % 2], gr->attrito[o / 12]}};
                 misura_t x;
 
-                corsa(true, m, v0, v1, i1);
+                corsa(m, v0, v1, 0.0, i1);
                 x = misura(v0, v1, i1);
                 peggio.sovra = fmax(peggio.sovra, x.sovra);
                 peggio.assest = fmax(peggio.assest, x.assest);
                 peggio.errore = fmax(peggio.errore, x.errore);
-                (void)memcpy(w_mano, w_storia, sizeof(w_mano));
-                (void)memcpy(duty_mano, duty_storia, sizeof(duty_mano));
-                corsa(false, m, v0, v1, i1);
-                for (int k = 0; k < PASSI; k++) {
-                    for (int r = 0; r < 2; r++) {
-                        scarto_w = fmax(scarto_w, fabs(w_mano[k][r] - w_storia[k][r]));
-                        scarto_duty = fmax(scarto_duty, fabs((double)duty_mano[k][r] - (double)duty_storia[k][r]));
-                    }
-                }
                 corse++;
             }
             dentro = (peggio.sovra <= 10.0) && (peggio.assest <= 0.305);
@@ -230,8 +223,36 @@ int main(void)
                          peggio.errore, (!ok) ? "FAIL" : (dentro ? "ok" : "oltre gli obiettivi"));
         }
     }
-    (void)printf("Confronto con g0_motor_ctrl su %d corse: scarto massimo %.1e rad/s, %.1e di duty\n", corse,
-                 scarto_w, scarto_duty);
+    /* Rotazione sul posto e curve; oltre 0,20 m/s le due ruote si riducono in proporzione */
+    (void)printf("curve\n  v [m/s]  omega [rad/s]  destra e sinistra [m/s]\n");
+    for (int c = 0; c < 4; c++) {
+        const motore_t m[2] = {{8.8, 0.07, 0.30, 0.095}, {9.3, 0.06, 0.30, 0.095}};
+        double atteso[2] = {CURVE[c][0] + ((CURVE[c][1] * PASSO) / 2.0), CURVE[c][0] - ((CURVE[c][1] * PASSO) / 2.0)};
+        const double massimo = fmax(fabs(atteso[0]), fabs(atteso[1]));
+        double media[2] = {0.0, 0.0};
+        bool ok = true;
+
+        corsa(m, CURVE[c][0], CURVE[c][0], CURVE[c][1], 10);
+        for (int r = 0; r < 2; r++) {
+            atteso[r] *= (massimo > 0.20) ? (0.20 / massimo) : 1.0;
+            for (int k = PASSI - 100; k < PASSI; k++) {
+                media[r] += (w_storia[k][r] * RAGGIO) / 100.0;
+            }
+            ok = ok && (fabs((media[r] / atteso[r]) - 1.0) <= 0.01);
+        }
+        corse++;
+        if (!ok) {
+            falliti++;
+        }
+        (void)printf("  %5.2f    %5.1f          %.3f  %.3f  %s\n", CURVE[c][0], CURVE[c][1], media[0], media[1],
+                     ok ? "ok" : "FAIL");
+    }
+
+    if ((scarto > 1.0e-5) || (segnali_diversi != 0)) {
+        falliti++;
+    }
+    (void)printf("Confronto con g0_motor_ctrl, %d corse sugli stessi ingressi: scarto massimo %.1e di duty, "
+                 "segnalazioni diverse %d\n", corse, scarto, segnali_diversi);
     (void)printf("[%s] anello chiuso\n", (falliti == 0) ? "PASS" : "FAIL");
     return (falliti == 0) ? 0 : 1;
 }

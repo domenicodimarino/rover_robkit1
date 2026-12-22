@@ -115,6 +115,98 @@ static void prova_ruote(void)
     esito("blocco azzerato da spento", ok);
 }
 
+/** @brief Da ferme: duty da 0,35 a 0,40, blocco esattamente dopo 30 periodi, ripartenza. */
+static void prova_stacco(void)
+{
+    g0_ruote_t s;
+    g0_ruote_out_t y;
+    g0_ruote_in_t u = {.attivo = true, .w_rif_r = 3.0F, .w_rif_l = -3.0F};
+    bool ok = true;
+
+    g0_ruote_init(&s);
+    for (uint32_t k = 1U; k < 30U; k++) {
+        g0_ruote_passo(&s, &u, &y);
+        ok = ok && (y.duty_r >= 0.35F) && (y.duty_r <= 0.40F) && (!y.bloccata_r);
+        ok = ok && (y.duty_l <= -0.35F) && (y.duty_l >= -0.40F) && (!y.bloccata_l);
+    }
+    g0_ruote_passo(&s, &u, &y);
+    ok = ok && y.bloccata_r && y.bloccata_l && (fabsf(y.duty_r) <= 0.0F) && (fabsf(y.duty_l) <= 0.0F);
+    u.w_rif_r = 0.0F;
+    g0_ruote_passo(&s, &u, &y);
+    ok = ok && (!y.bloccata_r) && y.bloccata_l;
+    u.w_rif_l = 0.0F;
+    g0_ruote_passo(&s, &u, &y);
+    u.w_rif_r = 3.0F;
+    g0_ruote_passo(&s, &u, &y);
+    ok = ok && (!y.bloccata_l) && (y.duty_r >= 0.35F);
+    esito("stacco, blocco dopo 30 periodi e ripartenza", ok);
+}
+
+/** @brief Destra ferma e sinistra in moto: si fermano tutte e due, segnalata solo la destra. */
+static void prova_bloccata(void)
+{
+    g0_ruote_t s;
+    g0_ruote_out_t y;
+    g0_ruote_in_t u = {.attivo = true, .w_rif_r = 3.0F, .w_rif_l = 3.0F, .vel_l = 520.0F};
+    bool ok = true;
+
+    g0_ruote_init(&s);
+    for (uint32_t k = 1U; k <= 60U; k++) {
+        g0_ruote_passo(&s, &u, &y);
+        if (k < 30U) {
+            ok = ok && (!y.bloccata_r) && (y.duty_l > 0.0F);
+        } else {
+            ok = ok && y.bloccata_r && (fabsf(y.duty_r) <= 0.0F) && (fabsf(y.duty_l) <= 0.0F);
+        }
+    }
+    /* La sinistra, ferma per l'arresto comune, non deve risultare bloccata */
+    u.vel_l = 0.0F;
+    for (uint32_t k = 0U; k < 100U; k++) {
+        g0_ruote_passo(&s, &u, &y);
+        ok = ok && y.bloccata_r && (!y.bloccata_l) && (fabsf(y.duty_l) <= 0.0F);
+    }
+    u.w_rif_r = 0.0F;
+    g0_ruote_passo(&s, &u, &y);
+    g0_ruote_passo(&s, &u, &y);
+    ok = ok && (!y.bloccata_r) && (!y.bloccata_l) && (y.duty_l > 0.3F);
+    esito("una ruota bloccata: ferme tutte e due, segnalata solo quella", ok);
+}
+
+/** @brief Duty massimo, inversione diretta e riferimento NaN su una sola ruota. */
+static void prova_limiti(void)
+{
+    g0_ruote_t s;
+    g0_ruote_out_t y;
+    g0_ruote_in_t u = {.attivo = true, .w_rif_r = 6.0F, .w_rif_l = 6.0F, .vel_r = 900.0F, .vel_l = 900.0F};
+    bool ok = true;
+
+    g0_ruote_init(&s);
+    for (uint32_t k = 0U; k < 500U; k++) {
+        g0_ruote_passo(&s, &u, &y);
+        ok = ok && (y.duty_r <= 0.9F) && (y.duty_r >= 0.0F);
+    }
+    ok = ok && vicino(y.duty_r, 0.9F) && y.saturo_r;
+    esito("duty massimo 0,9", ok);
+
+    u.w_rif_r = 3.0F;
+    for (uint32_t k = 0U; k < 10U; k++) {
+        g0_ruote_passo(&s, &u, &y);
+    }
+    esito("uscita dalla saturazione", (!y.saturo_r) && (y.duty_r < 0.8F));
+
+    /* Dall'integrale positivo a un riferimento negativo senza passare da zero */
+    ok = (s.r.pid.integ > 0.05F);
+    u.w_rif_r = -3.0F;
+    u.vel_r = 0.0F;
+    g0_ruote_passo(&s, &u, &y);
+    ok = ok && vicino(s.r.pid.integ, 0.0F) && (y.duty_r <= 0.0F);
+    esito("inversione: integrale azzerato", ok);
+
+    u.w_rif_r = NAN;
+    g0_ruote_passo(&s, &u, &y);
+    esito("NaN su una ruota sola", (fabsf(y.duty_r) <= 0.0F) && (y.duty_l > 0.0F));
+}
+
 /** @brief Stessi ingressi e stesse uscite del modello Simulink. */
 static void prova_vettori(void)
 {
@@ -150,6 +242,9 @@ int main(void)
     prova_termini();
     prova_clamping();
     prova_ruote();
+    prova_stacco();
+    prova_bloccata();
+    prova_limiti();
     prova_vettori();
     return (falliti == 0U) ? 0 : 1;
 }
