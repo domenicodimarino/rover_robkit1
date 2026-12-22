@@ -31,6 +31,12 @@
 #define G0_PROVE_MOTORI       (0)
 #endif
 
+/* Controllo delle ruote: 0 = g0_ruote, con il PID scritto a mano; 1 = g0_motor_ctrl,
+   generato da Simulink, per il confronto */
+#ifndef G0_PID_GENERATO
+#define G0_PID_GENERATO       (0)
+#endif
+
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -46,7 +52,10 @@
 #include "g0_ident_seq/g0_ident_seq.h"
 #endif
 #include "g0_comandi/g0_comandi.h"
+#if (G0_PID_GENERATO != 0)
 #include "g0_motor_ctrl/g0_motor_ctrl.h"
+#endif
+#include "g0_ruote.h"
 #include "rover_braking_ramps/rover_braking_ramps.h"
 #include "rover_unicycle/rover_unicycle.h"
 #include "rover_odometry/rover_odometry.h"
@@ -274,6 +283,11 @@ static int32_t g0_ticks_r;
 static int32_t g0_ticks_l;
 /* Batteria in mV: l'ADC lo legge solo tTelemetry, in media ogni 50 ms */
 static volatile uint16_t g0_vbatt;
+/* Duty e segnalazioni dell'ultimo passo del controllo delle ruote */
+static g0_ruote_out_t g0_ruote_Y;
+#if (G0_PID_GENERATO == 0)
+static g0_ruote_t g0_ruote;
+#endif
 /* Durata massima della catena rampe, uniciclo e controllo delle ruote [us] */
 static volatile uint16_t g0_ctrl_us;
 #if (G0_MISURA_CTRL != 0)
@@ -432,7 +446,11 @@ void MX_FREERTOS_Init(void) {
   g0_comandi_initialize();
   rover_braking_ramps_initialize();
   rover_unicycle_initialize();
+#if (G0_PID_GENERATO != 0)
   g0_motor_ctrl_initialize();
+#else
+  g0_ruote_init(&g0_ruote);
+#endif
 #if (G0_MISURA_CTRL != 0)
   g0_misura_ctrl();
 #endif
@@ -933,8 +951,8 @@ static void g0_motor_step(void)
   {
     /* Il contatore dei comandi avanza a ogni periodo: la scadenza è già in g0_comandi */
     seq_cmd++;
-    g0_motor_driver_U.duty_r = g0_motor_ctrl_Y.duty_r;
-    g0_motor_driver_U.duty_l = g0_motor_ctrl_Y.duty_l;
+    g0_motor_driver_U.duty_r = g0_ruote_Y.duty_r;
+    g0_motor_driver_U.duty_l = g0_ruote_Y.duty_l;
     g0_motor_driver_U.cmd_seq = seq_cmd;
   }
 #if (G0_PROVE_MOTORI != 0)
@@ -1025,6 +1043,7 @@ static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno)
 {
   uint16_t t0 = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
   uint16_t durata;
+  g0_ruote_in_t in;
 
   rover_braking_ramps_U.reset_ramp = !attivo;
   rover_braking_ramps_U.v_target_ms = v;
@@ -1036,12 +1055,27 @@ static void g0_ctrl_step(bool attivo, float v, float omega, uint8_t freno)
   rover_unicycle_U.omega_cmd = rover_braking_ramps_Y.omega_ramp_rads;
   rover_unicycle_step();
 
-  g0_motor_ctrl_U.attivo = attivo;
-  g0_motor_ctrl_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
-  g0_motor_ctrl_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
-  g0_motor_ctrl_U.vel_r = g0_motor_driver_Y.vel_r;
-  g0_motor_ctrl_U.vel_l = g0_motor_driver_Y.vel_l;
+  in.attivo = attivo;
+  in.w_rif_r = rover_unicycle_Y.omega_R_ref;
+  in.w_rif_l = rover_unicycle_Y.omega_L_ref;
+  in.vel_r = g0_motor_driver_Y.vel_r;
+  in.vel_l = g0_motor_driver_Y.vel_l;
+#if (G0_PID_GENERATO != 0)
+  g0_motor_ctrl_U.attivo = in.attivo;
+  g0_motor_ctrl_U.w_rif_r = in.w_rif_r;
+  g0_motor_ctrl_U.w_rif_l = in.w_rif_l;
+  g0_motor_ctrl_U.vel_r = in.vel_r;
+  g0_motor_ctrl_U.vel_l = in.vel_l;
   g0_motor_ctrl_step();
+  g0_ruote_Y.duty_r = g0_motor_ctrl_Y.duty_r;
+  g0_ruote_Y.duty_l = g0_motor_ctrl_Y.duty_l;
+  g0_ruote_Y.saturo_r = g0_motor_ctrl_Y.saturo_r;
+  g0_ruote_Y.saturo_l = g0_motor_ctrl_Y.saturo_l;
+  g0_ruote_Y.bloccata_r = g0_motor_ctrl_Y.bloccata_r;
+  g0_ruote_Y.bloccata_l = g0_motor_ctrl_Y.bloccata_l;
+#else
+  g0_ruote_passo(&g0_ruote, &in, &g0_ruote_Y);
+#endif
 
   durata = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
   if (durata > g0_ctrl_us)
@@ -1332,8 +1366,8 @@ static void g0_telemetria(void)
   vel_r = g0_motor_driver_Y.vel_r;
   vel_l = g0_motor_driver_Y.vel_l;
   cmd = g0_comandi_Y.stato;
-  guasti |= g0_motor_ctrl_Y.bloccata_r ? ROVER_G0_FAULT_STALL_RIGHT : 0U;
-  guasti |= g0_motor_ctrl_Y.bloccata_l ? ROVER_G0_FAULT_STALL_LEFT : 0U;
+  guasti |= g0_ruote_Y.bloccata_r ? ROVER_G0_FAULT_STALL_RIGHT : 0U;
+  guasti |= g0_ruote_Y.bloccata_l ? ROVER_G0_FAULT_STALL_LEFT : 0U;
   taskEXIT_CRITICAL();
 
   if (cmd == G0_CMD_ATTIVO)
