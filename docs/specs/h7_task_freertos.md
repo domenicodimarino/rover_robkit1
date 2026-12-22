@@ -2,13 +2,14 @@
 
 **Scheda:** STEVAL-ROBKIT1, STM32H725IGT6 (Cortex-M7 a 550 MHz)
 **Autore:** Edmondo Battipaglia (P1, H7)
-**Data:** 18/12/2026 (rev. 2 dopo la review di Domenico e Giovanni sulla PR #45)
-**Stato:** proposta da confermare con il gruppo. Le durate (WCET) sono **stime**: si misurano con la versione a stub, come ha fatto la G4 (`tests/integration/results/t10_g4_freertos_rtsa.md`).
+**Data:** 18/12/2026 (rev. 2 dopo la review di Domenico e Giovanni sulla PR #45); allineato allo stato del repository il 22/12/2026 (rev. 3, solo stato e riferimenti, nessun cambio di task)
+**Stato:** tabella dei task accettata dal gruppo (la PR #45 è approvata da Giovanni e Domenico sulla rev. 2) e già nella parte H7 di `system_model.json` (PR #55). Le durate (WCET) sono ancora **stime**: si misurano con la versione a stub, come ha fatto la G4 (`tests/integration/results/t10_g4_freertos_rtsa.md`).
 **Riferimenti:**
 - Specifiche di progetto (PR #40), sez. 3.2, 4.3–4.8, 4.10;
 - `tools/rtsa_schedulability/system_model.json`;
 - `firmware/common/rover.dbc`;
-- PR #21 (modello `H7_Rover_Controller`), #37 (CAN della H7), #17 (ToF a 3 zone).
+- PR #21 (modello `H7_Rover_Controller`), #37 (CAN della H7), #17 (ToF a 3 zone), #55 (parte H7 di `system_model.json`);
+- `tests/integration/results/t13_global_schedulability_preliminary.md` (analisi globale, rigenerata con la #55).
 
 ---
 
@@ -200,7 +201,8 @@ Response Time Analysis con blocco massimo B = 0,02 ms (mutex breve dei dati cond
 | `task_diag` | 12 | 100 | 100 | 0,8 | 5,94 | 7,09 |
 | `task_sd` (solo con periferica dedicata) | 8 | 200 | 200 | 0,3 | 6,39 | 7,39 |
 
-- **Utilizzo della CPU:** circa **27%** in NORMAL e **32%** in DEGRADED. Il limite di Liu-Layland per 8–9 task è circa 72%.
+- **Utilizzo della CPU:** circa **27%** in NORMAL e **32%** in DEGRADED ($U_T = \sum C_i/T_i$). Il limite di Liu-Layland per 8–9 task è circa 72%.
+- **Densità $U_D = \sum C_i/D_i$:** 106,45% in NORMAL e 120,74% in DEGRADED, sopra il limite. Non è un errore del calcolo: dipende da `task_can` (0,15 ms su D = 0,4 ms, da solo 37,5%), `task_supervision` (25%) e `task_sensors` (24%), che hanno la deadline molto più corta del periodo. Il criterio con $U_D$ è solo sufficiente: sopra il limite non conclude (esito `CHECK`) e decide la RTA esatta, che qui passa con margine (tabella sopra). Nella relazione RTSA va scritto così, con il margine di `task_can` (0,06 ms) come punto critico.
 - **Vincolo critico: `task_can`**: 0,34 ms su 0,4 ms, cioè J 0,02 + B 0,02 + stop 0,15 + C 0,15.
   - Il limite fisico è circa 0,44 ms: tre messaggi attaccati con 2 buffer.
   - Nella prima versione, con la SD su SPI5 e B = 0,1 ms, si arrivava a 0,42 ms: oltre la deadline.
@@ -219,11 +221,11 @@ Response Time Analysis con blocco massimo B = 0,02 ms (mutex breve dei dati cond
 
 Da FAULT_STOP non si esce fino allo spegnimento. Da DEGRADED si torna a OPERATIONAL quando nessuna causa è presente da 1 s (spec 4.10, in prova).
 
-## 8. Differenze da allineare con `system_model.json`
+## 8. Differenze rispetto al modello iniziale (già applicate)
 
-Il modello dei tempi del gruppo ha già una H7 stimata. Questa proposta la cambia così (da aggiornare insieme dopo l'accordo):
+Il modello dei tempi del gruppo aveva una H7 stimata più semplice. Le differenze qui sotto sono già nella parte H7 di `system_model.json` (PR #55, unita il 21/12/2026); la tabella resta come registro del cambiamento.
 
-| `system_model.json` oggi | Proposta |
+| `system_model.json` prima della #55 | Ora |
 |---|---|
 | nessun task CAN | **`task_can`**, priorità 36, 4 ms più gli eventi, D 0,4 ms dall'INT |
 | `task_tx` (25, 20 ms) | dentro `task_can`: stesso proprietario dell'MCP2515 |
@@ -237,7 +239,11 @@ Il modello dei tempi del gruppo ha già una H7 stimata. Questa proposta la cambi
 
 ## 9. Da fare (in ordine)
 
-1. Accordo del gruppo su questa tabella; poi aggiornare la parte H7 di `system_model.json` e rifare l'analisi globale, coordinandosi con la PR di Alessandro sul G0 (e con il cambio `task_joy_temp` → `task_temp` della G4).
+1. **Fatto:** accordo del gruppo sulla tabella (#45), parte H7 di `system_model.json` e analisi globale rigenerata (#55, 21/12/2026).
+   **Ancora aperto, non riguarda la parte H7:**
+   - **G0:** dopo la PR #56 il firmware ha sei task (`tSafety`, `tMotor`, `tCommRx`, `tTelemetry`, `tImuOdo`, `tDiag`), il modello ne ha quattro (`task_safety`, `task_pid_ramps`, `task_imu_odom`, `task_telemetry`): la parte G0 va riallineata con Alessandro e l'analisi globale rifatta;
+   - **G4:** il codice (`g4_rtsa_tasks.c`) e il modello hanno ancora `task_joy_temp`: il cambio in `task_temp` va con l'allineamento della G4 alle specifiche v1.6 (Giovanni);
+   - **H7:** `U_D` sopra il limite (sezione 6) da giustificare nella relazione RTSA.
 2. **Versione a stub** (consegna RTSA, spec 3.2): stessi task con carichi finti calibrati in cicli, misure con DWT, scenari NORMAL / DEGRADED / STOP / 3 deadline mancate, come `g4_rtsa_tasks.c`.
 3. Hardware:
    - INT dell'MCP2515 su PB14;
