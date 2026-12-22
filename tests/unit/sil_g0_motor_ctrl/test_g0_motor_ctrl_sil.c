@@ -129,7 +129,7 @@ static uint32_t prova_esame(void)
     for (uint32_t k = 1U; k <= 45U; k++) {
         g0_motor_ctrl_U.esame_r = (k > 10U) && (k <= 25U);
         g0_motor_ctrl_step();
-        ok = ok && (g0_motor_ctrl_Y.bloccata_r == (k == 45U));
+        ok = ok && ((k == 45U) ? g0_motor_ctrl_Y.bloccata_r : (!g0_motor_ctrl_Y.bloccata_r));
         ok = ok && ((k == 45U) || (g0_motor_ctrl_Y.duty_r >= 0.35F));
     }
     return esito("encoder in esame: conteggio sospeso", ok);
@@ -199,12 +199,12 @@ int main(void)
         g0_motor_ctrl_U.esame_l = v->esame_l;
         g0_motor_ctrl_step();
 
-        const float er = fabsf(y->duty_r - v->duty_r);
-        const float el = fabsf(y->duty_l - v->duty_l);
-        const bool ok = (er <= SIL_DUTY_TOL) && (el <= SIL_DUTY_TOL) &&
+        const float err_r = fabsf(y->duty_r - v->duty_r);
+        const float err_l = fabsf(y->duty_l - v->duty_l);
+        const bool ok = (err_r <= SIL_DUTY_TOL) && (err_l <= SIL_DUTY_TOL) &&
                         (y->saturo_r == v->saturo_r) && (y->saturo_l == v->saturo_l) &&
                         (y->bloccata_r == v->bloccata_r) && (y->bloccata_l == v->bloccata_l);
-        err_max = fmaxf(err_max, fmaxf(er, el));
+        err_max = fmaxf(err_max, fmaxf(err_r, err_l));
         if (!ok) {
             falliti++;
             (void)printf("[FAIL] k=%u duty %.7f/%.7f attesi %.7f/%.7f\n", (unsigned int)k,

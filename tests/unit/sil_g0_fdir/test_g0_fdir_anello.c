@@ -1,7 +1,7 @@
 /**
  * @file test_g0_fdir_anello.c
  * @brief Prova in anello chiuso dei guasti del G0: codice generato di g0_fdir, rampe,
- *        uniciclo, g0_motor_ctrl e g0_motor_driver, nell'ordine di tMotor, con un
+ *        uniciclo, controllo delle ruote e g0_motor_driver, nell'ordine di tMotor, con un
  *        modello delle due ruote (primo ordine, attrito, stacco) e del giroscopio.
  *
  * Mini Rover STEVAL-ROBKIT1
@@ -19,6 +19,7 @@
 #include "g0_fdir/g0_fdir.h"
 #include "g0_motor_ctrl/g0_motor_ctrl.h"
 #include "g0_motor_driver/g0_motor_driver.h"
+#include "g0_ruote.h"
 #include "rover_braking_ramps/rover_braking_ramps.h"
 #include "rover_unicycle/rover_unicycle.h"
 
@@ -35,6 +36,11 @@
 #define BIT_FERMA_DX (0x20U)
 #define BIT_IMU     (0x40U)
 #define BIT_TENSIONE (0x80U)
+
+/* 1 = controllo generato (g0_motor_ctrl), 0 = scritto a mano (g0_ruote) */
+#ifndef PID_GENERATO
+#define PID_GENERATO (0)
+#endif
 
 /** @brief Ruota: G(s) = K/(tau s + 1) con attrito e duty minimo per partire da ferma. */
 typedef struct {
@@ -64,6 +70,11 @@ typedef struct {
     int32_t strada; /**< Conteggi destra meno sinistra, come per l'odometria. */
 } banco_t;
 
+static g0_ruote_out_t ctrl; /* uscite del controllo in prova */
+#if (PID_GENERATO == 0)
+static g0_ruote_t stato_pid;
+#endif
+
 static void riparti(banco_t *b, double k, double tau, double stacco, double attrito)
 {
     const ruota_t r = { k, tau, stacco, attrito, 0.0, 0.0, false, false, 0U };
@@ -85,6 +96,10 @@ static void riparti(banco_t *b, double k, double tau, double stacco, double attr
     rover_braking_ramps_initialize();
     rover_unicycle_initialize();
     g0_motor_ctrl_initialize();
+#if (PID_GENERATO == 0)
+    g0_ruote_init(&stato_pid);
+#endif
+    (void)memset(&ctrl, 0, sizeof(ctrl));
     g0_motor_driver_initialize();
     rover_braking_ramps_U.reset_ramp = true;
     rover_braking_ramps_step();
@@ -130,8 +145,8 @@ static void passo(banco_t *b, float v, float omega)
     g0_fdir_U.ticks_l = g0_motor_driver_Y.ticks_l;
     g0_fdir_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
     g0_fdir_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
-    g0_fdir_U.bloccata_r = g0_motor_ctrl_Y.bloccata_r;
-    g0_fdir_U.bloccata_l = g0_motor_ctrl_Y.bloccata_l;
+    g0_fdir_U.bloccata_r = ctrl.bloccata_r;
+    g0_fdir_U.bloccata_l = ctrl.bloccata_l;
     g0_fdir_U.v_cmd = v;
     g0_fdir_U.omega_cmd = omega;
     g0_fdir_step();
@@ -146,6 +161,7 @@ static void passo(banco_t *b, float v, float omega)
     rover_unicycle_U.v_cmd = rover_braking_ramps_Y.v_ramp_ms;
     rover_unicycle_U.omega_cmd = rover_braking_ramps_Y.omega_ramp_rads;
     rover_unicycle_step();
+#if (PID_GENERATO != 0)
     g0_motor_ctrl_U.attivo = !g0_fdir_Y.ferma;
     g0_motor_ctrl_U.w_rif_r = rover_unicycle_Y.omega_R_ref;
     g0_motor_ctrl_U.w_rif_l = rover_unicycle_Y.omega_L_ref;
@@ -154,11 +170,27 @@ static void passo(banco_t *b, float v, float omega)
     g0_motor_ctrl_U.esame_r = g0_fdir_Y.esame_r;
     g0_motor_ctrl_U.esame_l = g0_fdir_Y.esame_l;
     g0_motor_ctrl_step();
+    ctrl.duty_r = g0_motor_ctrl_Y.duty_r;
+    ctrl.duty_l = g0_motor_ctrl_Y.duty_l;
+    ctrl.bloccata_r = g0_motor_ctrl_Y.bloccata_r;
+    ctrl.bloccata_l = g0_motor_ctrl_Y.bloccata_l;
+#else
+    {
+        const g0_ruote_in_t in = {.attivo = !g0_fdir_Y.ferma,
+                                  .w_rif_r = rover_unicycle_Y.omega_R_ref,
+                                  .w_rif_l = rover_unicycle_Y.omega_L_ref,
+                                  .vel_r = g0_fdir_Y.vel_ruota_r,
+                                  .vel_l = g0_fdir_Y.vel_ruota_l,
+                                  .esame_r = g0_fdir_Y.esame_r,
+                                  .esame_l = g0_fdir_Y.esame_l};
+        g0_ruote_passo(&stato_pid, &in, &ctrl);
+    }
+#endif
 
     b->seq++;
     g0_motor_driver_U.enable = !g0_fdir_Y.ferma;
-    g0_motor_driver_U.duty_r = g0_motor_ctrl_Y.duty_r;
-    g0_motor_driver_U.duty_l = g0_motor_ctrl_Y.duty_l;
+    g0_motor_driver_U.duty_r = ctrl.duty_r;
+    g0_motor_driver_U.duty_l = ctrl.duty_l;
     g0_motor_driver_U.cmd_seq = b->seq;
     g0_motor_driver_U.a_modulato = true;
     g0_motor_driver_U.enc_r = b->ruote[DX].enc;
