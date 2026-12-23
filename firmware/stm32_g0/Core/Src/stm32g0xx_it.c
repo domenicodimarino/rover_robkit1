@@ -22,6 +22,7 @@
 #include "stm32g0xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "g0_tempi.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -169,6 +170,13 @@ void TIM6_DAC_LPTIM1_IRQHandler(void)
 void TIM17_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM17_IRQn 0 */
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t inizio = SysTick->VAL;
+  uint32_t cnt = TIM17->CNT;
+  uint32_t sr = TIM17->SR;
+  uint32_t psc = TIM17->PSC;
+  uint32_t fine;
+#endif
   /* PHASE_A alto da inizio periodo fino a CCR1, poi basso. Il livello si
      decide dal contatore: un interrupt in ritardo non inverte la fase. */
   TIM17->SR = ~(TIM_SR_UIF | TIM_SR_CC1IF);
@@ -180,6 +188,12 @@ void TIM17_IRQHandler(void)
   {
     MOT_R_PH_GPIO_Port->BRR = MOT_R_PH_Pin;
   }
+#if (G0_MISURA_TEMPI != 0)
+  fine = SysTick->VAL;
+  /* Il ritardo si ricava solo a inizio periodo, dove l'evento è a contatore zero */
+  g0_tempi_isr(&g0_tempi, g0_tempi_cicli(inizio, fine),
+               ((sr & (TIM_SR_UIF | TIM_SR_CC1IF)) == TIM_SR_UIF) ? (cnt * (psc + 1U)) : 0U);
+#endif
   /* USER CODE END TIM17_IRQn 0 */
   /* USER CODE BEGIN TIM17_IRQn 1 */
 

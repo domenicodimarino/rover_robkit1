@@ -61,6 +61,7 @@
 #include "rover_unicycle/rover_unicycle.h"
 #include "rover_odometry/rover_odometry.h"
 #include "g0_uart_link.h"
+#include "g0_tempi.h"
 #include "i2c.h"
 #include "lsm6dsr_reg.h"
 /* USER CODE END Includes */
@@ -310,6 +311,21 @@ static volatile uint16_t g0_ctrl_us;
 #if (G0_GUASTI_SIMULATI != 0)
 static volatile uint8_t g0_guasto_sim;
 #endif
+#if (G0_MISURA_TEMPI != 0)
+/* Tempi per l'analisi di schedulabilità, letti via SWD (g0_tempi.h) */
+#define G0_TEMPI_CATENA       (6U)  /* voce di tTelemetry dal rilascio di tImuOdo */
+#define G0_TEMPI_PROVE        (8U)  /* registrazioni di prova per il costo */
+#define G0_TEMPI_RX_MAX_MS    (60U) /* oltre, TIM14 può aver fatto il giro */
+volatile g0_tempi_t g0_tempi;
+/* Rilascio dei task a evento: istante del primo avviso non ancora servito (TIM14) */
+typedef struct {
+  uint16_t avviso;
+  uint16_t rilascio;
+  bool attesa;
+  bool valido;
+} g0_tempi_evento_t;
+static volatile g0_tempi_evento_t g0_tempi_ev[G0_T_COUNT];
+#endif
 #if (G0_MISURA_CTRL != 0)
 static volatile uint16_t g0_misura_max;
 static volatile uint32_t g0_misura_tot;
@@ -363,6 +379,15 @@ const osThreadAttr_t tDiag_attributes = {
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic);
 static void g0_task_end(g0_task_id_t id, uint16_t t0);
 static void g0_busy_wait_us(uint16_t t0, uint16_t us);
+#if (G0_MISURA_TEMPI != 0)
+static void g0_tempi_avviso(g0_task_id_t id);
+static void g0_tempi_distanza_rx(void);
+static void g0_tempi_inizio(g0_task_id_t id);
+static uint32_t g0_tempi_risposta(TickType_t rilascio);
+static void g0_tempi_fine_tick(uint32_t voce, uint16_t t0, TickType_t rilascio);
+static void g0_tempi_fine_evento(g0_task_id_t id, uint16_t t0);
+static void g0_tempi_servizio(void);
+#endif
 static bool g0_is_late(TickType_t release, uint32_t period_ms);
 static void g0_deadline_job(g0_task_id_t id, bool late);
 static void g0_report(void);
@@ -461,6 +486,9 @@ void MX_FREERTOS_Init(void) {
                                  &g0_dl[i].fail, &g0_dl[i].n_miss);
   }
   (void)HAL_TIM_Base_Start(&htim14);
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_azzera(&g0_tempi);
+#endif
   g0_imu_initialize();
 #if (G0_PROVE_MOTORI != 0)
   g0_ident_seq_initialize();
@@ -551,6 +579,9 @@ void SafetyTask(void *argument)
   {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     uint16_t t0 = g0_task_begin(G0_T_SAFETY, false);
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_inizio(G0_T_SAFETY);
+#endif
     if (g0_fail_silent)
     {
       g0_motors_off();
@@ -566,6 +597,9 @@ void SafetyTask(void *argument)
     }
     g0_busy_wait_us(t0, G0_LOAD_SAFETY_US);
     g0_task_end(G0_T_SAFETY, t0);
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_fine_evento(G0_T_SAFETY, t0);
+#endif
   }
   /* USER CODE END SafetyTask */
 }
@@ -594,6 +628,9 @@ void MotorTask(void *argument)
     }
     g0_task_end(G0_T_MOTOR, t0);
     g0_deadline_job(G0_T_MOTOR, g0_is_late(last, G0_PERIOD_MOTOR_MS));
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_fine_tick((uint32_t)G0_T_MOTOR, t0, last);
+#endif
     vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_MOTOR_MS));
   }
   /* USER CODE END MotorTask */
@@ -616,6 +653,12 @@ void CommRxTask(void *argument)
   {
     uint32_t avvisi = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(G0_COMM_TIMEOUT_MS));
     uint16_t t0 = g0_task_begin(G0_T_COMMRX, false);
+#if (G0_MISURA_TEMPI != 0)
+    if (avvisi != 0U)
+    {
+      g0_tempi_inizio(G0_T_COMMRX);
+    }
+#endif
     if (avvisi == 0U)
     {
       g0_comm_timeouts++;
@@ -623,6 +666,12 @@ void CommRxTask(void *argument)
     g0_rx_leggi();
     g0_busy_wait_us(t0, G0_LOAD_COMMRX_US);
     g0_task_end(G0_T_COMMRX, t0);
+#if (G0_MISURA_TEMPI != 0)
+    if (avvisi != 0U)
+    {
+      g0_tempi_fine_evento(G0_T_COMMRX, t0);
+    }
+#endif
     if (g0_rx_errore || (huart1.RxState == HAL_UART_STATE_READY))
     {
       /* Un errore di linea ferma la ricezione: si riparte, al massimo una volta per tick */
@@ -650,6 +699,9 @@ void TelemetryTask(void *argument)
   {
     (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     uint16_t t0 = g0_task_begin(G0_T_TELEM, true);
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_inizio(G0_T_TELEM);
+#endif
     if (!g0_fail_silent)
     {
       g0_telemetria();
@@ -657,6 +709,10 @@ void TelemetryTask(void *argument)
     }
     g0_task_end(G0_T_TELEM, t0);
     g0_deadline_job(G0_T_TELEM, g0_is_late(g0_odo_release, G0_PERIOD_TELEM_MS));
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_fine_evento(G0_T_TELEM, t0);
+    g0_tempi_fine_tick(G0_TEMPI_CATENA, t0, g0_odo_release);
+#endif
   }
   /* USER CODE END TelemetryTask */
 }
@@ -682,6 +738,10 @@ void ImuOdoTask(void *argument)
     g0_task_end(G0_T_IMU_ODO, t0);
     g0_deadline_job(G0_T_IMU_ODO, g0_is_late(last, G0_PERIOD_IMU_ODO_MS));
     g0_odo_release = last;
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_fine_tick((uint32_t)G0_T_IMU_ODO, t0, last);
+    g0_tempi_avviso(G0_T_TELEM);
+#endif
     (void)xTaskNotifyGive(tTelemetryHandle);
     vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_IMU_ODO_MS));
   }
@@ -722,6 +782,10 @@ void DiagTask(void *argument)
       g0_report();
     }
     g0_task_end(G0_T_DIAG, t0);
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_fine_tick((uint32_t)G0_T_DIAG, t0, last);
+    g0_tempi_servizio();
+#endif
     vTaskDelayUntil(&last, pdMS_TO_TICKS(G0_PERIOD_DIAG_MS));
   }
   /* USER CODE END DiagTask */
@@ -1012,6 +1076,9 @@ static void g0_motor_step(void)
 
   /* In sezione critica: non si riaccendono i motori dopo il fermo di tSafety */
   taskENTER_CRITICAL();
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t sez = SysTick->VAL;
+#endif
   g0_ticks_r += g0_fdir_Y.conteggi_r;
   g0_ticks_l += g0_fdir_Y.conteggi_l;
   if (g0_fail_silent || (!y->stby))
@@ -1062,7 +1129,13 @@ static void g0_motor_step(void)
       HAL_GPIO_WritePin(MOT_R_PH_GPIO_Port, MOT_R_PH_Pin, y->ph_a ? GPIO_PIN_SET : GPIO_PIN_RESET);
     }
   }
+#if (G0_MISURA_TEMPI != 0)
+  sez = g0_tempi_cicli(sez, SysTick->VAL);
+#endif
   taskEXIT_CRITICAL();
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_sezione(&g0_tempi, sez);
+#endif
 
 #if (G0_PROVE_MOTORI != 0)
   if (prova)
@@ -1350,6 +1423,13 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
   (void)Size;
   if (huart->Instance == USART1)
   {
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_avviso(G0_T_COMMRX);
+    if (huart->RxEventType == HAL_UART_RXEVENT_IDLE)
+    {
+      g0_tempi_distanza_rx();
+    }
+#endif
     vTaskNotifyGiveFromISR(tCommRxHandle, &sveglia);
     portYIELD_FROM_ISR(sveglia);
   }
@@ -1364,6 +1444,9 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
   {
     g0_rx_errore = true;
     g0_rx_errori++;
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_avviso(G0_T_COMMRX);
+#endif
     vTaskNotifyGiveFromISR(tCommRxHandle, &sveglia);
     portYIELD_FROM_ISR(sveglia);
   }
@@ -1402,7 +1485,15 @@ static void g0_rx_leggi(void)
     else if (esito == G0_LINK_RX_ESTOP)
     {
       g0_estop_nuovo = true;
+#if (G0_MISURA_TEMPI != 0)
+      /* Avviso e notifica insieme: un tick in mezzo farebbe girare prima tMotor */
+      taskENTER_CRITICAL();
+      g0_tempi_avviso(G0_T_SAFETY);
       (void)xTaskNotifyGive(tSafetyHandle);
+      taskEXIT_CRITICAL();
+#else
+      (void)xTaskNotifyGive(tSafetyHandle);
+#endif
     }
     else
     {
@@ -1592,6 +1683,120 @@ static void g0_task_end(g0_task_id_t id, uint16_t t0)
   taskEXIT_CRITICAL();
 }
 
+#if (G0_MISURA_TEMPI != 0)
+/* Avviso a un task a evento: vale il primo non ancora servito. Per tSafety, che ha più
+   mittenti, va chiamata in sezione critica */
+static void g0_tempi_avviso(g0_task_id_t id)
+{
+  volatile g0_tempi_evento_t *e = &g0_tempi_ev[id];
+
+  if (!e->attesa)
+  {
+    e->avviso = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
+    e->attesa = true;
+  }
+}
+
+/* Distanza dalla fine della cornice precedente (linea libera), scartata se TIM14 può aver
+   fatto il giro. Gli avvisi di metà e fine buffer non contano: cadono dentro le cornici */
+static void g0_tempi_distanza_rx(void)
+{
+  static uint16_t prec;
+  static uint32_t prec_ms;
+  static bool visto;
+  uint16_t ora = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
+  uint32_t ora_ms = HAL_GetTick();
+
+  if (visto && ((ora_ms - prec_ms) < G0_TEMPI_RX_MAX_MS))
+  {
+    g0_tempi_rx(&g0_tempi, (uint32_t)(uint16_t)(ora - prec));
+  }
+  prec = ora;
+  prec_ms = ora_ms;
+  visto = true;
+}
+
+/* Il task a evento prende in carico l'avviso */
+static void g0_tempi_inizio(g0_task_id_t id)
+{
+  volatile g0_tempi_evento_t *e = &g0_tempi_ev[id];
+
+  taskENTER_CRITICAL();
+  e->rilascio = e->avviso;
+  e->valido = e->attesa;
+  e->attesa = false;
+  taskEXIT_CRITICAL();
+}
+
+/* Tempo dal tick di rilascio [us]; se il tick scatta tra le due letture si rilegge il contatore */
+static uint32_t g0_tempi_risposta(TickType_t rilascio)
+{
+  uint32_t val;
+  uint32_t tick;
+  bool in_attesa;
+
+  taskENTER_CRITICAL();
+  tick = xTaskGetTickCount() - rilascio;
+  val = SysTick->VAL;
+  in_attesa = ((SCB->ICSR & SCB_ICSR_PENDSTSET_Msk) != 0U);
+  if (in_attesa)
+  {
+    val = SysTick->VAL;
+  }
+  taskEXIT_CRITICAL();
+  return g0_tempi_da_tick(tick, val, in_attesa);
+}
+
+static void g0_tempi_fine_tick(uint32_t voce, uint16_t t0, TickType_t rilascio)
+{
+  uint32_t resp = g0_tempi_risposta(rilascio);
+  uint16_t exec = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
+
+  g0_tempi_job(&g0_tempi.voce[voce], (uint32_t)exec, resp);
+}
+
+static void g0_tempi_fine_evento(g0_task_id_t id, uint16_t t0)
+{
+  uint16_t ora = (uint16_t)__HAL_TIM_GET_COUNTER(&htim14);
+  const volatile g0_tempi_evento_t *e = &g0_tempi_ev[id];
+
+  if (e->valido)
+  {
+    g0_tempi_job(&g0_tempi.voce[id], (uint32_t)(uint16_t)(ora - t0), (uint32_t)(uint16_t)(ora - e->rilascio));
+  }
+  else
+  {
+    g0_tempi.senza_avviso++;
+  }
+}
+
+/* In tDiag: costo di una registrazione, una volta, e azzeramento chiesto dal debugger */
+static void g0_tempi_servizio(void)
+{
+  if (g0_tempi.costo == 0U)
+  {
+    static volatile g0_tempi_voce_t prova;
+    uint32_t minimo = UINT32_MAX;
+
+    for (uint32_t i = 0U; i < G0_TEMPI_PROVE; i++)
+    {
+      uint32_t inizio = SysTick->VAL;
+      g0_tempi_job(&prova, 0U, g0_tempi_risposta(0U));
+      uint32_t cicli = g0_tempi_cicli(inizio, SysTick->VAL);
+      if (cicli < minimo)
+      {
+        minimo = cicli;
+      }
+    }
+    g0_tempi.costo = minimo;
+  }
+  if (g0_tempi.azzera != 0U)
+  {
+    g0_tempi_azzera(&g0_tempi);
+  }
+}
+#endif
+
 static void g0_busy_wait_us(uint16_t t0, uint16_t us)
 {
   while ((uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0) < us)
@@ -1622,12 +1827,18 @@ static void g0_deadline_job(g0_task_id_t id, bool late)
   {
     g0_fail_silent = true;
     g0_fail_tick = xTaskGetTickCount();
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_avviso(G0_T_SAFETY);
+    (void)xTaskNotifyGive(tSafetyHandle);
+#endif
   }
   taskEXIT_CRITICAL();
+#if (G0_MISURA_TEMPI == 0)
   if (first)
   {
     (void)xTaskNotifyGive(tSafetyHandle);
   }
+#endif
 }
 
 /* Per task: periodo min-max, tempo inizio-fine max [us], stack mai usato [byte], esecuzioni, deadline mancate */
