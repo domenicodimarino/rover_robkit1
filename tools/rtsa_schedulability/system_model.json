@@ -1,9 +1,9 @@
 {
   "meta": {
     "project": "Mini Rover STEVAL-ROBKIT1",
-    "version": "1.1",
-    "date": "2026-12-21",
-    "author": "Giovanni Adinolfi (P2 - STM32G4); task set H7: Edmondo Battipaglia (P1 - STM32H7)",
+    "version": "1.2",
+    "date": "2026-12-24",
+    "author": "Giovanni Adinolfi (P2 - STM32G4); task set H7: Edmondo Battipaglia (P1 - STM32H7); task set G0: Alessandro Scandone (P3 - STM32G0)",
     "end_to_end_limit_ms": 250.0
   },
   "boards": [
@@ -256,49 +256,80 @@
       "id": 4,
       "name": "STM32G0",
       "mcu": "STM32G071 (Cortex-M0+ @ 64 MHz, soft-float)",
-      "wcet_status": "ESTIMATED",
-      "blocking_us": 30.0,
+      "wcet_status": "MEASURED",
+      "blocking_us": 18.0,
       "release_jitter_us": 30.0,
       "modes": ["NORMAL"],
       "tasks": [
         {
+          "task_id": 6,
+          "name": "TIM17_IRQ",
+          "priority": 56,
+          "period_us": 800.0,
+          "deadline_us": 800.0,
+          "wcet_us": 4.6,
+          "measured_wcrt_us": null,
+          "modes": ["NORMAL"]
+        },
+        {
           "task_id": 0,
-          "name": "task_safety",
-          "priority": 40,
+          "name": "tSafety",
+          "priority": 48,
           "period_us": 10000.0,
           "deadline_us": 2000.0,
-          "wcet_us": 200.0,
-          "measured_wcrt_us": null,
+          "wcet_us": 28.0,
+          "measured_wcrt_us": 43.0,
           "modes": ["NORMAL"]
         },
         {
           "task_id": 1,
-          "name": "task_pid_ramps",
-          "priority": 35,
+          "name": "tMotor",
+          "priority": 40,
           "period_us": 10000.0,
           "deadline_us": 10000.0,
-          "wcet_us": 1800.0,
-          "measured_wcrt_us": null,
+          "wcet_us": 584.0,
+          "measured_wcrt_us": 599.0,
           "modes": ["NORMAL"]
         },
         {
           "task_id": 2,
-          "name": "task_imu_odom",
-          "priority": 25,
-          "period_us": 20000.0,
-          "deadline_us": 20000.0,
-          "wcet_us": 2500.0,
-          "measured_wcrt_us": null,
+          "name": "tCommRx",
+          "priority": 32,
+          "period_us": 15000.0,
+          "deadline_us": 15000.0,
+          "wcet_us": 1682.0,
+          "measured_wcrt_us": 855.0,
           "modes": ["NORMAL"]
         },
         {
           "task_id": 3,
-          "name": "task_telemetry",
-          "priority": 20,
+          "name": "tTelemetry",
+          "priority": 31,
           "period_us": 20000.0,
           "deadline_us": 20000.0,
-          "wcet_us": 800.0,
-          "measured_wcrt_us": null,
+          "wcet_us": 714.0,
+          "release_jitter_us": 7058.0,
+          "measured_wcrt_us": 4644.0,
+          "modes": ["NORMAL"]
+        },
+        {
+          "task_id": 4,
+          "name": "tImuOdo",
+          "priority": 24,
+          "period_us": 20000.0,
+          "deadline_us": 20000.0,
+          "wcet_us": 3960.0,
+          "measured_wcrt_us": 4259.0,
+          "modes": ["NORMAL"]
+        },
+        {
+          "task_id": 5,
+          "name": "tDiag",
+          "priority": 8,
+          "period_us": 100000.0,
+          "deadline_us": 100000.0,
+          "wcet_us": 50762.0,
+          "measured_wcrt_us": 52050.0,
           "modes": ["NORMAL"]
         }
       ]
