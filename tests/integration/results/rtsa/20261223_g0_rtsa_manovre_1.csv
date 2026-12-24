@@ -1,0 +1,23 @@
+# data: 2026-12-23
+# firmware: g0_tempi_debug.elf
+# note: corsa del PID, manovre 1; build Debug, ruote sollevate, 4 pile AA, ESP32 con 0x020 ogni 20 ms a v=0
+# una riga per task: massimi osservati; exec_us comprende le interferenze
+#                                 n    E max    R max  deadline  [us]
+# tSafety                         0        -        -      2000
+# tMotor                       3136      577      588     10000  ok
+# tCommRx                      1883      841      855     15000  ok
+# tTelemetry                   1568      686      701         -
+# tImuOdo                      1568     3685     3984     20000  ok
+# tDiag                         314    50383    50394    100000  ok
+# tTelemetry da tImuOdo        1568      693     4372     20000  ok
+# ISR di TIM17: 1.28 us + 1 di ingresso e uscita, 34994 volte; ritardo massimo 17.38 us
+# Sezione critica di g0_motor_step: 8.84 us, 3136 volte
+# Tra le fini di due cornici: minimo 15587 us; sotto 1 ms 0, sotto 5 ms 0, su 1566
+# Costo di una registrazione: 5.34 us; attivazioni senza avviso: 6
+# task_id: 0=tSafety, 1=tMotor, 2=tCommRx, 3=tTelemetry, 4=tImuOdo, 5=tDiag
+t_ms,board_id,task_id,release_us,start_us,finish_us,exec_us,resp_us,deadline_us,missed
+0,4,1,0,0,0,577,588,10000,0
+0,4,2,0,0,0,841,855,15000,0
+0,4,3,0,0,0,686,4372,20000,0
+0,4,4,0,0,0,3685,3984,20000,0
+0,4,5,0,0,0,50383,50394,100000,0
