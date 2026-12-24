@@ -1,6 +1,6 @@
 /**
  * @file sim_pins.h
- * @brief Mappatura pin TWAI (CAN) e modalita operativa per esp32_sim (T06).
+ * @brief Mappatura pin TWAI (CAN) e modalita operativa per esp32_sim (T06/T30/T38).
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -22,10 +22,21 @@
     #define SIM_PIN_CAN_RX      (GPIO_NUM_22) /**< Pin TWAI RX su ESP32 classico */
 #endif
 
-/**
- * @brief 1U = self-test loopback interno (funziona senza transceiver CAN),
- *        0U = modalita bus CAN fisico reale (con transceiver SN65HVD230).
- */
-#define SIM_TWAI_LOOPBACK       (1U)
+#if defined(CONFIG_SIM_TWAI_MODE_NORMAL)
+    /** @brief 1U = self-test loopback interno, 0U = bus fisico CAN. */
+    #define SIM_TWAI_LOOPBACK    (0U)
+    /** @brief 1U = modalita listen-only (sniffer passivo), 0U = partecipazione attiva. */
+    #define SIM_TWAI_LISTEN_ONLY (0U)
+#elif defined(CONFIG_SIM_TWAI_MODE_LISTEN_ONLY)
+    /** @brief 1U = self-test loopback interno, 0U = bus fisico CAN. */
+    #define SIM_TWAI_LOOPBACK    (0U)
+    /** @brief 1U = modalita listen-only (sniffer passivo), 0U = partecipazione attiva. */
+    #define SIM_TWAI_LISTEN_ONLY (1U)
+#else
+    /** @brief 1U = self-test loopback interno, 0U = bus fisico CAN. */
+    #define SIM_TWAI_LOOPBACK    (1U)
+    /** @brief 1U = modalita listen-only (sniffer passivo), 0U = partecipazione attiva. */
+    #define SIM_TWAI_LISTEN_ONLY (0U)
+#endif
 
 #endif /* SIM_PINS_H */

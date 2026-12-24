@@ -1,0 +1,70 @@
+menu "Mini Rover ESP32 CAN Simulator (T06 / T30 / T38)"
+
+    choice SIM_TWAI_MODE
+        prompt "Modalita controller CAN TWAI (500 kbit/s)"
+        default SIM_TWAI_MODE_LOOPBACK
+        help
+            Seleziona la modalita elettrica/logica del controller TWAI.
+
+        config SIM_TWAI_MODE_LOOPBACK
+            bool "Loopback interno (self-test senza transceiver CAN)"
+            help
+                Modalita self-test loopback: TX e RX condividono il pin TX via
+                GPIO matrix. Non richiede transceiver fisico.
+
+        config SIM_TWAI_MODE_NORMAL
+            bool "Normale (bus CAN fisico con transceiver 500 kbit/s)"
+            help
+                Modalita operativa su bus CAN reale (con transceiver WCMCU-2551 /
+                SN65HVD230): partecipa ad ACK e trasmette gli scenari o ascolta.
+
+        config SIM_TWAI_MODE_LISTEN_ONLY
+            bool "Listen-Only (sniffer passivo non intrusivo per T30 3-nodi)"
+            help
+                Modalita solo ascolto su bus CAN fisico: non trasmette frame e
+                non invia ACK, ideale per monitorare il bus reale a 3 nodi (T30).
+    endchoice
+
+    choice SIM_RUN_PROFILE
+        prompt "Profilo operativo del simulatore"
+        default SIM_PROFILE_MONITOR if SIM_TWAI_MODE_LISTEN_ONLY
+        default SIM_PROFILE_SCENARIOS
+        help
+            Seleziona se emettere gli scenari ciclici T38 o eseguire solo
+            monitoraggio/validazione passiva T30.
+
+        config SIM_PROFILE_SCENARIOS
+            bool "Scenari ciclici CAN (NOMINAL, H7_FAIL, G4_FAIL, DISAGREE, DUAL_FAIL, FAULT_INJ)"
+            depends on !SIM_TWAI_MODE_LISTEN_ONLY
+            help
+                Trasmette i 6 scenari ciclici allineati a rover.dbc v1.7 con
+                pacing 4 ms e valida in RX tutti e 19 gli ID CAN.
+                Attenzione: in modalita NORMAL + SCENARIOS il simulatore emette
+                ID di tutte le board (H7, G4, ESP32, G0); tenere spente o
+                scollegate dal bus le schede reali emulate per evitare collisioni
+                sullo stesso ID CAN.
+
+        config SIM_PROFILE_MONITOR
+            bool "Solo monitor/sniffer bus CAN (validazione 19 ID per T30)"
+            help
+                Non trasmette frame sul bus; valida CRC-8 e sequenze di tutti e
+                19 gli ID rover.dbc e stampa il report periodico T30.
+    endchoice
+
+    config SIM_SCENARIO_PERIOD_MS
+        int "Durata di ciascuno scenario ciclico [ms]"
+        range 1000 30000
+        default 3000
+        help
+            Intervallo di permanenza in ciascuno dei 6 scenari prima di passare
+            allo scenario successivo.
+
+    config SIM_MONITOR_REPORT_S
+        int "Finestra report riassuntivo monitor T30 [s]"
+        range 10 3600
+        default 600
+        help
+            Durata in secondi prima di stampare il riepilogo completo per canale
+            (600 s = 10 min per la prova T30 in laboratorio).
+
+endmenu
