@@ -39,7 +39,6 @@
 
 #include <math.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include "rover_params.h"
 #include "iwdg.h"
 #include "adc.h"
@@ -62,6 +61,7 @@
 #include "rover_odometry/rover_odometry.h"
 #include "g0_uart_link.h"
 #include "g0_vbatt.h"
+#include "g0_testo.h"
 #include "g0_tempi.h"
 #include "i2c.h"
 #include "lsm6dsr_reg.h"
@@ -238,7 +238,9 @@ typedef struct {
 #endif
 
 /* 1 = all'avvio, a motori spenti, misura i tempi di un passo del controllo delle ruote */
+#ifndef G0_MISURA_CTRL
 #define G0_MISURA_CTRL        (0)
+#endif
 #define G0_MISURA_PASSI       (400U)
 
 #define G0_ADC_TIMEOUT_MS     (1U)
@@ -272,7 +274,6 @@ static volatile float g0_duty_l;
 static volatile uint32_t g0_duty_seq;
 /* IMU: accesso ai registri per il driver ST; letture con dati nuovi, cicli senza, errori I2C */
 static stmdev_ctx_t g0_imu_ctx;
-static bool g0_imu_pronta;
 static uint32_t g0_imu_letture;
 static uint32_t g0_imu_senza;
 static uint32_t g0_imu_err_i2c;
@@ -466,7 +467,7 @@ void vApplicationMallocFailedHook(void)
 void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN Init */
   /* Causa dell'ultimo reset, stampata nel riepilogo */
-  g0_iwdg_reset = (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != 0U) ? 1U : 0U;
+  g0_iwdg_reset = ((RCC->CSR & RCC_CSR_IWDGRSTF) != 0U) ? 1U : 0U;
   __HAL_RCC_CLEAR_RESET_FLAGS();
 #ifdef DEBUG
   /* IWDG fermo con il core in pausa nel debugger; TIM1 e TIM16 fermi con le uscite
@@ -815,13 +816,15 @@ void g0_assert_failed(void)
 /* Registri dell'IMU su I2C2, per il driver ST (lsm6dsr_reg.c) */
 static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
 {
-  return (HAL_I2C_Mem_Write((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+  (void)handle;
+  return (HAL_I2C_Mem_Write(&hi2c2, LSM6DSR_I2C_ADD_H, reg,
                             I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
 }
 
 static int32_t g0_imu_read(void *handle, uint8_t reg, uint8_t *buf, uint16_t len)
 {
-  return (HAL_I2C_Mem_Read((I2C_HandleTypeDef *)handle, LSM6DSR_I2C_ADD_H, reg,
+  (void)handle;
+  return (HAL_I2C_Mem_Read(&hi2c2, LSM6DSR_I2C_ADD_H, reg,
                            I2C_MEMADD_SIZE_8BIT, buf, len, G0_I2C_TIMEOUT_MS) == HAL_OK) ? 0 : -1;
 }
 
@@ -926,6 +929,7 @@ static void g0_i2c_sblocca(void)
    trasferimento la lascia occupata) e l'IMU si riconfigura; anche dopo G0_IMU_MAX_SENZA cicli senza dati */
 static void g0_imu_leggi(void)
 {
+  static bool g0_imu_pronta;
   static uint8_t attesa;
   static uint8_t senza;
   lsm6dsr_status_reg_t st;
@@ -1419,7 +1423,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
   BaseType_t sveglia = pdFALSE;
 
   (void)Size;
-  if (huart->Instance == USART1)
+  if (huart == &huart1)
   {
 #if (G0_MISURA_TEMPI != 0)
     g0_tempi_avviso(G0_T_COMMRX);
@@ -1438,7 +1442,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
   BaseType_t sveglia = pdFALSE;
 
-  if (huart->Instance == USART1)
+  if (huart == &huart1)
   {
     g0_rx_errore = true;
     g0_rx_errori++;
@@ -1851,6 +1855,15 @@ static void g0_deadline_job(g0_task_id_t id, bool late)
 #endif
 }
 
+/* Manda una riga del riepilogo su USART2; una riga incompleta non parte */
+static void g0_report_invia(const g0_testo_t *t)
+{
+  if (!t->troppo)
+  {
+    (void)HAL_UART_Transmit(&huart2, (const uint8_t *)t->buf, t->len, G0_UART_TIMEOUT_MS);
+  }
+}
+
 /* Per task: periodo min-max, tempo inizio-fine max [us], stack mai usato [byte], esecuzioni, deadline mancate */
 static void g0_report(void)
 {
@@ -1860,7 +1873,7 @@ static void g0_report(void)
   };
   g0_task_time_t snap[G0_T_COUNT];
   char line[G0_REPORT_LEN];
-  int len;
+  g0_testo_t t;
 
   taskENTER_CRITICAL();
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
@@ -1872,14 +1885,15 @@ static void g0_report(void)
   }
   taskEXIT_CRITICAL();
 
-  len = snprintf(line, sizeof(line), "t=%lu ms timeout_rx=%lu reset_iwdg=%lu fail_silent=%u (%lu-%lu ms)\r\n",
-                 (unsigned long)xTaskGetTickCount(), (unsigned long)g0_comm_timeouts,
-                 (unsigned long)g0_iwdg_reset, (g0_fail_silent ? 1U : 0U),
-                 (unsigned long)g0_fail_tick, (unsigned long)g0_safe_tick);
-  if ((len > 0) && ((uint32_t)len < sizeof(line)))
-  {
-    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
-  }
+  g0_testo_inizia(&t, line, (uint16_t)sizeof(line));
+  g0_testo_u32(&t, "t=", xTaskGetTickCount());
+  g0_testo_u32(&t, " ms timeout_rx=", g0_comm_timeouts);
+  g0_testo_u32(&t, " reset_iwdg=", g0_iwdg_reset);
+  g0_testo_u32(&t, " fail_silent=", g0_fail_silent ? 1U : 0U);
+  g0_testo_u32(&t, " (", g0_fail_tick);
+  g0_testo_u32(&t, "-", g0_safe_tick);
+  g0_testo_str(&t, " ms)\r\n");
+  g0_report_invia(&t);
 
   /* IMU: letture con dati nuovi, cicli senza, errori I2C, guasto, accelerazione [mm/s^2] e
      velocità angolare [mrad/s] */
@@ -1889,14 +1903,19 @@ static void g0_report(void)
   uint32_t imu_s = g0_imu_senza;
   uint32_t imu_e = g0_imu_err_i2c;
   taskEXIT_CRITICAL();
-  len = snprintf(line, sizeof(line), "IMU nuove=%lu senza=%lu i2c=%lu G=%u a=%ld,%ld,%ld w=%ld,%ld,%ld\r\n",
-                 (unsigned long)imu_n, (unsigned long)imu_s, (unsigned long)imu_e, (imu.guasto ? 1U : 0U),
-                 (long)(imu.acc[0] * 1000.0F), (long)(imu.acc[1] * 1000.0F), (long)(imu.acc[2] * 1000.0F),
-                 (long)(imu.gyr[0] * 1000.0F), (long)(imu.gyr[1] * 1000.0F), (long)(imu.gyr[2] * 1000.0F));
-  if ((len > 0) && ((uint32_t)len < sizeof(line)))
-  {
-    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
-  }
+  g0_testo_inizia(&t, line, (uint16_t)sizeof(line));
+  g0_testo_u32(&t, "IMU nuove=", imu_n);
+  g0_testo_u32(&t, " senza=", imu_s);
+  g0_testo_u32(&t, " i2c=", imu_e);
+  g0_testo_u32(&t, " G=", imu.guasto ? 1U : 0U);
+  g0_testo_i32(&t, " a=", (int32_t)(imu.acc[0] * 1000.0F));
+  g0_testo_i32(&t, ",", (int32_t)(imu.acc[1] * 1000.0F));
+  g0_testo_i32(&t, ",", (int32_t)(imu.acc[2] * 1000.0F));
+  g0_testo_i32(&t, " w=", (int32_t)(imu.gyr[0] * 1000.0F));
+  g0_testo_i32(&t, ",", (int32_t)(imu.gyr[1] * 1000.0F));
+  g0_testo_i32(&t, ",", (int32_t)(imu.gyr[2] * 1000.0F));
+  g0_testo_str(&t, "\r\n");
+  g0_report_invia(&t);
 
   /* ESP32: stato dei comandi (0 attesa, 1 attivo, 2 scaduto, 3 stop), riferimenti, cornici
      ricevute e scartate, errori di linea, cornici trasmesse e cicli saltati */
@@ -1905,37 +1924,41 @@ static void g0_report(void)
   uint16_t cmd_id = g0_cmd.id;
   g0_link_stat_t rx = g0_rx.stat;
   taskEXIT_CRITICAL();
-  len = snprintf(line, sizeof(line), "CMD st=%u id=%02X v=%d w=%d fr=%u n=%lu stop=%lu tx=%lu salt=%lu\r\n",
-                 (unsigned int)rif.stato, (unsigned int)cmd_id, (int)rif.v_rif, (int)rif.omega_rif,
-                 (unsigned int)rif.freno_rif, (unsigned long)rx.comandi, (unsigned long)rx.estop,
-                 (unsigned long)g0_tx_inviate, (unsigned long)g0_tx_saltate);
-  if ((len > 0) && ((uint32_t)len < sizeof(line)))
-  {
-    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
-  }
-  len = snprintf(line, sizeof(line), "RX crc=%lu id=%lu seq=%lu val=%lu risinc=%lu linea=%lu\r\n",
-                 (unsigned long)rx.err_crc, (unsigned long)rx.err_id, (unsigned long)rx.err_seq,
-                 (unsigned long)rx.err_valore, (unsigned long)rx.risincr, (unsigned long)g0_rx_errori);
-  if ((len > 0) && ((uint32_t)len < sizeof(line)))
-  {
-    (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
-  }
+  g0_testo_inizia(&t, line, (uint16_t)sizeof(line));
+  g0_testo_u32(&t, "CMD st=", rif.stato);
+  g0_testo_hex(&t, " id=", cmd_id);
+  g0_testo_i32(&t, " v=", (int32_t)rif.v_rif);
+  g0_testo_i32(&t, " w=", (int32_t)rif.omega_rif);
+  g0_testo_u32(&t, " fr=", rif.freno_rif);
+  g0_testo_u32(&t, " n=", rx.comandi);
+  g0_testo_u32(&t, " stop=", rx.estop);
+  g0_testo_u32(&t, " tx=", g0_tx_inviate);
+  g0_testo_u32(&t, " salt=", g0_tx_saltate);
+  g0_testo_str(&t, "\r\n");
+  g0_report_invia(&t);
+  g0_testo_inizia(&t, line, (uint16_t)sizeof(line));
+  g0_testo_u32(&t, "RX crc=", rx.err_crc);
+  g0_testo_u32(&t, " id=", rx.err_id);
+  g0_testo_u32(&t, " seq=", rx.err_seq);
+  g0_testo_u32(&t, " val=", rx.err_valore);
+  g0_testo_u32(&t, " risinc=", rx.risincr);
+  g0_testo_u32(&t, " linea=", g0_rx_errori);
+  g0_testo_str(&t, "\r\n");
+  g0_report_invia(&t);
 
   for (uint32_t i = 0U; i < (uint32_t)G0_T_COUNT; i++)
   {
     osThreadId_t h = *handles[i];
-    len = snprintf(line, sizeof(line), "%-10s T=%u-%u E=%u S=%lu N=%lu M=%lu\r\n",
-                   osThreadGetName(h),
-                   (unsigned int)((snap[i].per_max > 0U) ? snap[i].per_min : 0U),
-                   (unsigned int)snap[i].per_max,
-                   (unsigned int)snap[i].exec_max,
-                   (unsigned long)osThreadGetStackSpace(h),
-                   (unsigned long)snap[i].runs,
-                   (unsigned long)snap[i].misses);
-    if ((len > 0) && ((uint32_t)len < sizeof(line)))
-    {
-      (void)HAL_UART_Transmit(&huart2, (uint8_t *)line, (uint16_t)len, G0_UART_TIMEOUT_MS);
-    }
+    g0_testo_inizia(&t, line, (uint16_t)sizeof(line));
+    g0_testo_str_n(&t, osThreadGetName(h), 10U);
+    g0_testo_u32(&t, " T=", (snap[i].per_max > 0U) ? snap[i].per_min : 0U);
+    g0_testo_u32(&t, "-", snap[i].per_max);
+    g0_testo_u32(&t, " E=", snap[i].exec_max);
+    g0_testo_u32(&t, " S=", osThreadGetStackSpace(h));
+    g0_testo_u32(&t, " N=", snap[i].runs);
+    g0_testo_u32(&t, " M=", snap[i].misses);
+    g0_testo_str(&t, "\r\n");
+    g0_report_invia(&t);
   }
 }
 /* USER CODE END Application */

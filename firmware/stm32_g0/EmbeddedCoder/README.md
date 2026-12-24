@@ -33,14 +33,32 @@ Nessuna segnalazione sulle regole mandatory e required.
 |---|---|---|---|
 | 8.7 | advisory | `g0_motor_driver.c`, `g0_imu.c`, `g0_comandi.c`, `g0_deadline_check.c`, `g0_filtro_test.c`, `g0_ident_seq.c`, `g0_motor_ctrl.c`, `g0_fdir.c` | `<modello>_initialize()`, `<modello>_step()`, gli ingressi `<modello>_U` e il puntatore `<modello>_M` sono l'interfaccia del modello, dichiarata `extern` nel `.h` generato: funzioni e ingressi li usano `app_freertos.c` e le prove SIL (`g0_filtro_test` solo la prova SIL). In `g0_deadline_check.c`, rientrante, la segnalazione riguarda solo le due funzioni. Il puntatore `<modello>_M` fa parte dell'interfaccia standard di Embedded Coder e non si toglie dalla configurazione. cppcheck analizza un file alla volta e non vede gli usi negli altri file. |
 
-### Deroghe in `app_freertos.c` per le prove sui motori
+### Segnalazioni ammesse in `app_freertos.c`
 
-Codice scritto a mano, compilato solo con `G0_PROVE_MOTORI` a 1 (`tools/g0_ident/README.md`). Con il flag a 0, quello di norma, le quattro 11.4 e la 8.9 di `g0_seq_avvia` non ci sono.
+Il controllo si lancia con `make -C tests/unit/g0_app misra`: analizza il file con i flag normali, con prove, guasti simulati e misure dei tempi, e con il PID generato. Fallisce se trova una segnalazione che non è in queste tabelle. Negli header di `App/Inc` e `common/inc` ammette solo 2.3, 2.4 e 2.5 (advisory): macro e tipi usati solo da altri file. Gli header generati non sono controllati.
 
-| Regola | Categoria | Dove | Motivo |
-|---|---|---|---|
-| 11.4 | advisory | `g0_seq_step()` (SW2), `g0_seq_led()` (LED1, LED2, LED3) | `GPIOx` del CMSIS è l'indirizzo del registro convertito in puntatore: non c'è un altro modo di accedere alle periferiche con la libreria ST. |
-| 8.9 | advisory | `g0_seq_avvia` | la scrive il debugger, che la cerca per nome nel file `.elf`: resta a livello di file. |
-| 8.9 | advisory | `g0_vbatt` (solo con il flag a 0) | con le prove attive la leggono due funzioni; spostarla cambierebbe il codice tra le due compilazioni. |
+Codice scritto a mano, solo regole advisory:
 
-Con il flag a 0 cppcheck segnala anche la 2.5 sulle nove macro `G0_SEQ_*` e `G0_PH_PERIODO`: sono dentro `#if` esclusi, quindi non sono definite (falso positivo).
+| Regola | Dove | Motivo |
+|---|---|---|
+| 11.4 | porte `*_GPIO_Port`, `TIM1`, `TIM17`, `RCC`, `SysTick`, `SCB` | il CMSIS definisce le periferiche come indirizzi convertiti in puntatore: con la libreria ST non c'è un altro modo di accedere ai registri. |
+| 8.9 | `g0_duty_r`, `g0_duty_l`, `g0_duty_seq`, `g0_ctrl_us`, `g0_seq_avvia`, `g0_misura_max`, `g0_misura_tot` | le legge o le scrive il debugger, che le cerca per nome nel file `.elf`: restano a livello di file. |
+| 8.7 | `g0_assert_failed`, funzioni chiamate dall'HAL e da FreeRTOS | sono usate da altri file, cppcheck ne analizza uno alla volta. |
+
+Macro delle librerie ST e FreeRTOS e codice generato da CubeMX, esclusi dalla regola del progetto:
+
+| Regola | Dove |
+|---|---|
+| 11.4 | `__HAL_RCC_CLEAR_RESET_FLAGS`, `__HAL_RCC_DBGMCU_CLK_ENABLE`, `__HAL_DBGMCU_FREEZE_*` |
+| 13.4 | `__HAL_TIM_SET_COMPARE` |
+| 7.2 | `portYIELD_FROM_ISR` |
+| 14.4 | `portYIELD_FROM_ISR`, `__HAL_RCC_DBGMCU_CLK_ENABLE` |
+| 8.4, 8.7 | handle e attributi dei task, `MX_FREERTOS_Init` |
+
+Falsi positivi di cppcheck:
+
+| Regola | Dove | Perché |
+|---|---|---|
+| 17.3 | `taskDISABLE_INTERRUPTS()` | è un'istruzione assembly, non una funzione senza dichiarazione. |
+| 7.3 | `gpio.Pull` | il nome del campo è scambiato per una costante con suffisso `l`. |
+| 2.5 | `G0_SEQ_*`, `G0_SIM_*`, `G0_TEMPI_*`, `G0_PH_PERIODO`, `G0_MISURA_PASSI` | macro usate solo dentro `#if` esclusi. |
