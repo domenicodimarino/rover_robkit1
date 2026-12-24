@@ -9,41 +9,66 @@
 
 ## 1. Configurazione sperimentale
 
-- **Meccanica:** rover completo assemblato su telaio stampato v2.0, ruote a terra su pavimento piano.
-- **Alimentazione motori (`VBAT` su `J1`):** pacco `5xAA NiMH` (`6,40 V` misurati a vuoto al multimetro).
+- **Meccanica:** telaio stampato v2.0 con `STM32G0`, motori, encoder, batteria e `ESP32-S3` + powerbank, ruote a terra su pavimento piano. **Nota massa:** a bordo **mancavano `STM32H7` e `STM32G4`** (circa `900 g` in meno rispetto alla configurazione finale a 4 schede).
+- **Alimentazione motori (`VBAT` su `J1`):**
+  - **Serie `5xAA NiMH` (cariche):** `6,40 V` misurati a vuoto al multimetro (`20261223_1626..1639_*`), calo sotto carico `~0,2 V`.
+  - **Serie `4xAA` alcaline (parzialmente scariche):** `5,55 V` a vuoto (`20261223_g0_motor_4aa_*`, derivate da `D_vel2`, `D_gr2`, `D_zm2`, `D_zm3`), calo sotto carico `~0,9–1,0 V` (resistenza interna elevata delle alcaline).
 - **Alimentazione logica (`3V3` su `J1-2`):** `ESP32-S3` alimentata da powerbank (`V_target` letta dallo ST-LINK `~3,08 V`).
-- **Campionamento:** `Ts = 10 ms` esatti (`1950/1950` campioni per ciascuna corsa, `saturati = 0`, `limitati_canale_a = 0` su gradini/zona morta e `9` nella corsa velocità a `duty 0,90`).
+- **Campionamento:** `Ts = 10 ms` esatti (`1950/1950` campioni per ciascuna corsa, `saturati = 0`). Conteggio `limitati_canale_a`: `0` su gradini/zona morta `5xAA` e `9` su velocità `5xAA`; `45` su gradini `4xAA`, `365` su velocità `4xAA`, `0` su zona morta `4xAA`.
 
-> **Nota sulla lettura `v_batt_mv`:** l'ADC del G0 converte assumendo `VDDA = 3,30 V`; con `V_target ~ 3,08 V` la tensione riportata nei CSV (`6510–6908 mV`) corrisponde a una `VBAT` reale sotto carico di circa `6,08–6,45 V`.
+> **Nota sulla lettura `v_batt_mv`:** l'ADC del G0 converte assumendo `VDDA = 3,30 V`; con `V_target ~ 3,08 V` le letture ADC nei CSV vanno scalate di un fattore `3,08 / 3,30 ~ 0,933` (es. `6510–6908 mV` ADC su `5xAA` corrispondono a `~6,08–6,45 V` reali; `4816–5884 mV` ADC su `4xAA` corrispondono a `~4,50–5,49 V` reali).
 
 ---
 
 ## 2. File archiviati
 
-| File | Contenuto |
-|---|---|
-| `20261223_1626_g0_motor_step_openloop.csv` | Corsa 1: gradini incrementali avanti/indietro (`40% -> 60% -> 80% -> 60% -> 40%`, 1950 campioni) |
-| `20261223_1632_g0_motor_zona_morta.csv` | Corsa 2: scansione zona morta avvio/arresto avanti e indietro (1950 campioni) |
-| `20261223_1639_g0_motor_velocita.csv` | Corsa 3: gradini fino a `duty ±90%` per verifica `v_max` a terra (1950 campioni) |
-| `motor_id_report.md` | Report identificazione `G(s) = K / (tau * s + 1)` generato da `tools/motor_id/identify.py` |
-| `motor_id_report.json` | Dati strutturati dell'identificazione (stessi parametri di `motor_id_report.md`) |
-| `plot_motor_id.m` | Script MATLAB generato da `tools/motor_id/identify.py` per i grafici EDC |
+| File | Pacco | Contenuto |
+|---|---|---|
+| `20261223_1626_g0_motor_step_openloop.csv` | `5xAA NiMH` | Gradini incrementali avanti/indietro (`40% -> 60% -> 80% -> 60% -> 40%`, 1950 campioni) |
+| `20261223_1632_g0_motor_zona_morta.csv` | `5xAA NiMH` | Scansione zona morta avvio/arresto avanti e indietro (1950 campioni) |
+| `20261223_1639_g0_motor_velocita.csv` | `5xAA NiMH` | Gradini fino a `duty ±90%` per verifica `v_max` a terra (1950 campioni) |
+| `20261223_g0_motor_4aa_velocita.csv` | `4xAA` alc. | Corsa velocità a terra (`D_vel2`, `duty ±90%`, 1950 campioni, `limitati = 365`) |
+| `20261223_g0_motor_4aa_step_openloop.csv` | `4xAA` alc. | Corsa gradini a terra (`D_gr2`, 1950 campioni, `limitati = 45`) |
+| `20261223_g0_motor_4aa_zona_morta_1.csv` | `4xAA` alc. | Corsa zona morta 1 (`D_zm2`, 1950 campioni) |
+| `20261223_g0_motor_4aa_zona_morta_2.csv` | `4xAA` alc. | Corsa zona morta 2 (`D_zm3`, 1950 campioni) |
+| `motor_id_report.md` | `5xAA NiMH` | Report identificazione `G(s) = K / (tau * s + 1)` generato da `tools/motor_id/identify.py` |
+| `motor_id_report.json` | `5xAA NiMH` | Dati strutturati dell'identificazione (stessi parametri di `motor_id_report.md`) |
+| `plot_motor_id.m` | `5xAA NiMH` | Script MATLAB generato da `tools/motor_id/identify.py` per i grafici EDC |
 
 ---
 
 ## 3. Sintesi risultati
 
+### 3.1 Serie `5xAA NiMH` (`6,40 V` a vuoto, `~6,08–6,45 V` sotto carico)
+
 | Grandezza | Ruota Sinistra (L) | Ruota Destra (R) | Unità | Fonte |
 |---|---:|---:|---|---|
-| Guadagno differenziale `K` (gradini incrementali) | `9,60` | `9,08` | `rad/(s·u)` | `identify.py` (3900 campioni, `Delta K = 5,62%`) |
-| Costante di tempo `tau_63` / `tau_fit (L=0)` | `63,7` / `96,9` | `71,0` / `101,8` | `ms` | `identify.py` (`Delta tau_63 = 10,91%`) |
-| Tempo morto equivalente `L_fopdt` | `1` | `4` | `ms` | `identify.py` (`tau_fopdt = 95,9 / 97,5 ms`) |
+| Guadagno differenziale `K` (gradini incrementali) | `9,60` | `9,08` | `rad/(s·u)` | `identify.py` (`Delta K = 5,62%`) |
+| `tau_63` (media / mediana) | `63,7` / `68,9` | `71,0` / `66,2` | `ms` | `identify.py` (`18` gradini) |
+| `tau_fit (L=0)` **mediana** *(consigliata)* | **`76,6`** | **`87,5`** | `ms` | Mediana sui `18` gradini |
+| `tau_fit (L=0)` media (tutti / solo `R² >= 0`) | `96,9` / **`73,2`** | `101,8` / `101,8` | `ms` | Escluso gradino `#17` SX (`R² = -0,24`) |
+| Tempo morto equivalente `L_fopdt` | `1` | `4` | `ms` | `identify.py` |
 | Zona morta avvio / arresto (avanti) | `0,30` / `0,25` | `0,30` / `0,25` | `duty` | `zona_morta.py` su Corsa 2 |
 | Zona morta avvio / arresto (indietro) | `0,20` / `0,20` | `0,25` / `0,20` | `duty` | `zona_morta.py` su Corsa 2 |
 | Velocità lineare massima a terra (`duty = +0,90`) | `0,218` | `0,219` | `m/s` | Corsa 3 (`1168 / 1170 tick/s`) |
 | Velocità lineare massima a terra (`duty = -0,90`) | `0,226` | `0,226` | `m/s` | Corsa 3 (`1210 / 1210 tick/s`) |
 
-**Nota su `ROVER_V_MAX_MS`:** a terra con `5xAA NiMH` cariche e `duty = 0,90` la velocità massima si attesta a `0,218–0,226 m/s` (inferiore al target iniziale `0,25 m/s`). Il dato conferma l'opportunità di convergere in gruppo su `ROVER_V_MAX_MS = 0,18 m/s` (`duty ~ 0,75–0,78`) per lasciare margine al PID al calare della tensione batteria.
+**Note sui gradini anomali (`5xAA`):**
+- **Sinistra (`#17`, `-0,70 -> -0,90` nella corsa velocità):** il fit si ferma al limite superiore della ricerca (`tau_fit = 0,500 s`, `R² = -0,24`). Escludendo questo singolo gradino non riuscito, la media sinistra di `tau_fit` scende da `96,9 ms` a **`73,2 ms`** (in linea con la mediana di `76,6 ms`).
+- **Destra (`#9` e `#10` nei gradini):** al ritorno `-0,80 -> -0,60` la ruota destra scende a **`107 mm/s`** (`-3,30 rad/s`) contro **`158 mm/s`** (`-4,85 rad/s`) della sinistra; quel gradino (`tau_fit = 167,6 ms`) e il successivo (`-0,60 -> -0,40`, `tau_fit = 280,9 ms`) alzano la media di destra a `101,8 ms` rispetto alla mediana di **`87,5 ms`**.
+
+### 3.2 Confronto con serie `4xAA` alcaline (`5,55 V` a vuoto, forte calo sotto carico)
+
+| Grandezza (`4xAA` alcaline) | Ruota Sinistra (L) | Ruota Destra (R) | Unità | Fonte |
+|---|---:|---:|---|---|
+| Tensione `v_batt_mv` letta da ADC (`D_vel2`) | `4816 – 5884` (`~4,50 – 5,49 V` reali) | — | `mV` | Calo `~1,07 V` ADC (`~0,9–1,0 V` reali) |
+| Velocità a terra `duty = +0,90` (`D_vel2`) | `0,151` (`810 tick/s`) | `0,153` (`821 tick/s`) | `m/s` | `v_batt_adc ~ 4935 mV` (`~4,61 V` reali) |
+| Velocità a terra `duty = -0,90` (`D_vel2`) | `0,138` (`739 tick/s`) | `0,128` (`687 tick/s`) | `m/s` | `v_batt_adc ~ 4818 mV`, `limitati = 365` |
+| Guadagno differenziale `K` (`D_gr2 + D_vel2`) | `6,24` | `6,93` | `rad/(s·u)` | `identify.py` (`tau_63 = 58,0 / 83,2 ms`) |
+| Zona morta avvio / arresto avanti (`D_zm2` / `D_zm3`) | `0,35/0,25` · `0,30/0,30` | `0,30/0,30` · `0,35/0,30` | `duty` | `zona_morta.py` |
+| Zona morta avvio / arresto indietro (`D_zm2` / `D_zm3`) | `0,40/0,30` · `0,40/0,40` | `0,35/0,30` · `0,30/0,40` | `duty` | `zona_morta.py` |
+
+**Stato decisione `ROVER_V_MAX_MS` (aperto):** a terra con `5xAA NiMH` (`6,40 V` a vuoto) il rover raggiunge `0,218–0,226 m/s` a `duty 0,90` (inferiore al target iniziale `0,25 m/s`), ma con il pacco `4xAA` alcaline usato in `D_vel2` si ferma a **`0,151–0,153 m/s`** in avanti a causa del calo di `~0,9 V` sotto carico. La scelta definitiva di `ROVER_V_MAX_MS` resta quindi **non confermata** finché la corsa di velocità a terra non viene ripetuta con `4xAA` alcaline nuove/cariche e protette da fusibile (e con la massa completa a bordo).
 
 ---
 
@@ -56,9 +81,13 @@ python3 -m tools.motor_id.identify \
   tests/integration/results/edc/20261223_1626_g0_motor_step_openloop.csv \
   tests/integration/results/edc/20261223_1639_g0_motor_velocita.csv \
   --omega-source encoder \
-  --md-out tests/integration/results/edc/motor_id_report.md \
-  --json-out tests/integration/results/edc/motor_id_report.json \
-  --matlab-out tests/integration/results/edc/plot_motor_id.m
+  --md-out /tmp/motor_id_check.md
+diff -u tests/integration/results/edc/motor_id_report.md /tmp/motor_id_check.md
+
+python3 -m tools.motor_id.identify \
+  tests/integration/results/edc/20261223_g0_motor_4aa_step_openloop.csv \
+  tests/integration/results/edc/20261223_g0_motor_4aa_velocita.csv \
+  --omega-source encoder
 
 python3 -m unittest discover -s tools/motor_id/tests -v
 ```
