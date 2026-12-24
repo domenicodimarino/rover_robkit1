@@ -228,7 +228,8 @@ def compute_end_to_end_chains(
     h7_chain_ms = float(h7_norm["chain_output_instant_us"]) / 1000.0 + _lookup_rta_ms(h7_norm, "task_can")
     h7_chain_key = "H7_consegna_a_istante_fisso_plus_WCRT_can"
     esp_fwd_ms = 4.0 + _lookup_rta_ms(esp_norm, "task_can_rx_fwd")
-    g0_act_ms = 10.0 + _lookup_rta_ms(g0_norm, "task_pid_ramps")
+    g0_rx_ms = _lookup_rta_ms(g0_norm, "tCommRx")
+    g0_act_ms = 10.0 + _lookup_rta_ms(g0_norm, "tMotor")
 
     chains = [
         {
@@ -244,6 +245,7 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
@@ -260,6 +262,7 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
@@ -273,6 +276,7 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_CMD_G4_0x021": _lookup_can_ms(can_res, "CMD_G4"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
@@ -286,6 +290,7 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_CMD_G4_0x021": _lookup_can_ms(can_res, "CMD_G4"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
@@ -299,6 +304,7 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_CMD_H7_0x020": _lookup_can_ms(can_res, "CMD_H7"),
                 "ESP32_pacing_plus_WCRT_fwd": esp_fwd_ms,
                 "UART_ESP32_G0_14B": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
                 "G0_periodo_plus_WCRT_pid": g0_act_ms,
             },
         },
@@ -309,7 +315,10 @@ def compute_end_to_end_chains(
                 "WCRT_CAN_ESTOP_G4_0x011": _lookup_can_ms(can_res, "ESTOP_G4"),
                 "WCRT_ESP32_task_estop": _lookup_rta_ms(esp_norm, "task_estop"),
                 "UART_ESP32_G0_14B": uart_tx_ms,
-                "WCRT_G0_task_safety": _lookup_rta_ms(g0_norm, "task_safety"),
+                # Lo stop puo partire subito dietro un comando: aspetta che la UART finisca di trasmetterlo
+                "UART_stop_dietro_un_comando": uart_tx_ms,
+                "WCRT_G0_tCommRx": g0_rx_ms,
+                "WCRT_G0_tSafety": _lookup_rta_ms(g0_norm, "tSafety"),
             },
         },
     ]
@@ -406,7 +415,8 @@ def render_markdown_report(
             [
                 "",
                 "`CHECK` nel test $U_D$: il criterio e solo sufficiente e, superato il bound, non conclude. "
-                "Decide la RTA esatta. Succede dove le deadline sono molto piu corte dei periodi.",
+                "Decide la RTA esatta. Succede dove le deadline sono molto piu corte dei periodi (H7) o dove un task a bassa "
+                "priorita occupa a lungo la CPU (tDiag del G0, stampa bloccante su seriale).",
             ]
         )
 
