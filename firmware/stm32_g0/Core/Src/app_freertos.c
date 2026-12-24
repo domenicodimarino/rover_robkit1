@@ -61,6 +61,7 @@
 #include "rover_unicycle/rover_unicycle.h"
 #include "rover_odometry/rover_odometry.h"
 #include "g0_uart_link.h"
+#include "g0_vbatt.h"
 #include "g0_tempi.h"
 #include "i2c.h"
 #include "lsm6dsr_reg.h"
@@ -240,9 +241,6 @@ typedef struct {
 #define G0_MISURA_CTRL        (0)
 #define G0_MISURA_PASSI       (400U)
 
-/* VBAT su PA1 con partitore 12 k / 10 k: mV = lettura * 3300 * 22 / (4095 * 10) */
-#define G0_VBAT_NUM           (72600U)
-#define G0_VBAT_DEN           (40950U)
 #define G0_ADC_TIMEOUT_MS     (1U)
 #if (G0_PROVE_MOTORI != 0)
 /* Canale A modulato: duty applicato = 2 * CCR1 / periodo di TIM17 - 1 (driver) */
@@ -1631,20 +1629,32 @@ static void g0_telemetria(void)
   ciclo = (uint8_t)((ciclo + 1U) % G0_TX_CICLI);
 }
 
-/* Tensione della batteria in mV (ADC1 canale 1, PA1); 0 se la conversione non riesce */
+/* Tensione della batteria in mV: ADC1 converte PA1 e poi VREFINT; 0 se una conversione non riesce.
+   L'ADC resta acceso tra due letture: il riferimento interno impiega fino a 12 us ad avviarsi */
 static uint16_t g0_vbatt_mv(void)
 {
-  uint32_t mv = 0U;
+  uint16_t mv = 0U;
+  uint16_t pa1;
+  bool ok = false;
 
   if (HAL_ADC_Start(&hadc1) == HAL_OK)
   {
     if (HAL_ADC_PollForConversion(&hadc1, G0_ADC_TIMEOUT_MS) == HAL_OK)
     {
-      mv = (HAL_ADC_GetValue(&hadc1) * G0_VBAT_NUM) / G0_VBAT_DEN;
+      /* VREFINT parte solo dopo questa lettura (attesa automatica) */
+      pa1 = (uint16_t)HAL_ADC_GetValue(&hadc1);
+      if (HAL_ADC_PollForConversion(&hadc1, G0_ADC_TIMEOUT_MS) == HAL_OK)
+      {
+        mv = g0_vbatt_calcola(pa1, (uint16_t)HAL_ADC_GetValue(&hadc1), *VREFINT_CAL_ADDR);
+        ok = true;
+      }
     }
+  }
+  if (!ok)
+  {
     (void)HAL_ADC_Stop(&hadc1);
   }
-  return (uint16_t)mv;
+  return mv;
 }
 
 static uint16_t g0_task_begin(g0_task_id_t id, bool periodic)

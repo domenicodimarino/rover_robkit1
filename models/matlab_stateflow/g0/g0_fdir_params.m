@@ -21,7 +21,7 @@ p.n_risveglio = 10;                     % letture ignorate dopo l'uscita dallo s
 
 % Tensione dei motori
 p.v_min     = 4000;                     % sotto lo stop per batteria della G4 (circa 4,2 V)
-p.v_max     = 7000;                     % la lettura arriva a 7,26 V
+p.v_max     = 7000;                     % a fondo scala g0_vbatt dà 7,26 V
 p.v_min_ok  = 4500;                     % rientro, con isteresi
 p.v_max_ok  = 6800;
 p.n_tensione = 50;                      % conferma: 0,5 s
