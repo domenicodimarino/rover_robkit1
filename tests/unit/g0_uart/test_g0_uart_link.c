@@ -190,7 +190,7 @@ static void prova_estop(void)
 
     /* CRC del messaggio errato, CRC della cornice giusto */
     buf[5] ^= 0x01U;
-    buf[13] = rover_crc8(&buf[2], 11U);
+    buf[13] = rover_crc8(buf, 13U);
     verifica(manda(&rx, buf, &cmd) == G0_LINK_RX_SCARTATO, "stop con CRC del messaggio errato");
     verifica((rx.stat.estop == 7U) && (rx.stat.err_crc == 1U), "contatori dello stop");
 }
