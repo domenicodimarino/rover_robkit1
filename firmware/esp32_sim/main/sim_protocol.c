@@ -115,13 +115,7 @@ static void sim_rx_decode_snapshot(sim_rx_monitor_t *mon,
             break;
     }
 
-    if (sim_rx_is_board_alive(mon, ROVER_BOARD_H7, now_ms, ROVER_TIMEOUT_BOARD_MS) &&
-        sim_rx_is_board_alive(mon, ROVER_BOARD_G4, now_ms, ROVER_TIMEOUT_BOARD_MS)) {
-        int32_t dv = sim_abs_diff_i16(mon->last_h7_v_mms, mon->last_g4_v_mms);
-        mon->disagree_active = (dv > (int32_t)ROVER_CONSENSUS_DV_MMS);
-    } else {
-        mon->disagree_active = false;
-    }
+    sim_rx_refresh_disagree(mon, now_ms);
 }
 
 /**
@@ -253,7 +247,7 @@ static void sim_tx_add_nominal_aux(sim_tx_gen_t *gen,
             m.pitch_cdeg = (int16_t)0;
             m.roll_cdeg = (int16_t)0;
             m.tof_flags = 0U;
-            m.imu_status = 1U;
+            m.imu_status = 0U;
             (void)rover_h7_attitude_tof_pack(raw, &m, ROVER_CAN_DLC);
             sim_tx_append(gen, (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID, raw, out_frames, out_count);
             break;
@@ -481,6 +475,7 @@ void sim_rx_init(sim_rx_monitor_t *mon)
     if (mon != NULL) {
         for (uint8_t i = 0U; i < SIM_CHAN_COUNT; i++) {
             rover_seq_rx_init(&mon->channels[i].seq_ctx);
+            mon->channels[i].seq_old_consec = 0U;
             mon->channels[i].rx_ok = 0U;
             mon->channels[i].crc_err = 0U;
             mon->channels[i].seq_dup = 0U;
@@ -492,6 +487,7 @@ void sim_rx_init(sim_rx_monitor_t *mon)
         mon->total_crc_err = 0U;
         mon->total_seq_dup = 0U;
         mon->total_seq_old = 0U;
+        mon->total_seq_resyncs = 0U;
         mon->total_unknown_id = 0U;
         mon->total_dlc_err = 0U;
         mon->last_h7_v_mms = (int16_t)0;
@@ -528,7 +524,20 @@ sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
                 sim_channel_stat_t *ch = &mon->channels[ch_idx];
                 rover_msg_status_t st = rover_msg_rx_validate(frame->data, &ch->seq_ctx);
 
+                if (st == ROVER_MSG_ERR_SEQ_OLD) {
+                    ch->seq_old++;
+                    mon->total_seq_old++;
+                    ch->seq_old_consec++;
+                    if (ch->seq_old_consec >= SIM_SEQ_OLD_RESYNC_LIMIT) {
+                        rover_seq_rx_init(&ch->seq_ctx);
+                        st = rover_msg_rx_validate(frame->data, &ch->seq_ctx);
+                        ch->seq_old_consec = 0U;
+                        mon->total_seq_resyncs++;
+                    }
+                }
+
                 if (st == ROVER_MSG_OK) {
+                    ch->seq_old_consec = 0U;
                     ch->rx_ok++;
                     ch->last_rx_ms = now_ms;
                     ch->seen = true;
@@ -540,12 +549,11 @@ sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
                     mon->total_crc_err++;
                     res = SIM_RX_ERR_CRC;
                 } else if (st == ROVER_MSG_ERR_SEQ_DUP) {
+                    ch->seq_old_consec = 0U;
                     ch->seq_dup++;
                     mon->total_seq_dup++;
                     res = SIM_RX_ERR_SEQ_DUP;
                 } else {
-                    ch->seq_old++;
-                    mon->total_seq_old++;
                     res = SIM_RX_ERR_SEQ_OLD;
                 }
             }
@@ -553,6 +561,19 @@ sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
     }
 
     return res;
+}
+
+void sim_rx_refresh_disagree(sim_rx_monitor_t *mon, uint32_t now_ms)
+{
+    if (mon != NULL) {
+        if (sim_rx_is_board_alive(mon, ROVER_BOARD_H7, now_ms, ROVER_TIMEOUT_BOARD_MS) &&
+            sim_rx_is_board_alive(mon, ROVER_BOARD_G4, now_ms, ROVER_TIMEOUT_BOARD_MS)) {
+            int32_t dv = sim_abs_diff_i16(mon->last_h7_v_mms, mon->last_g4_v_mms);
+            mon->disagree_active = (dv > (int32_t)ROVER_CONSENSUS_DV_MMS);
+        } else {
+            mon->disagree_active = false;
+        }
+    }
 }
 
 bool sim_rx_is_board_alive(const sim_rx_monitor_t *mon,
@@ -599,15 +620,30 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
         *out_count = 0U;
 
         switch (scen) {
-            case SIM_SCEN_NOMINAL:
+            case SIM_SCEN_NOMINAL: {
+                static const uint32_t s_slow_aux[8] = {
+                    4U, 5U, 1U, 3U, 6U, 9U, 10U, 11U
+                };
+                /* Slot 0 & 1 (20 ms): CMD_H7 (0x20) + G0_WHEEL_STATE (0x40, G4 timeout 25 ms) */
                 sim_tx_add_cmd_h7(gen, (int16_t)SIM_NOMINAL_V_MMS,
                                   (uint8_t)ROVER_MODE_NORMAL, 1U, out_frames, out_count);
-                sim_tx_add_cmd_g4(gen, (int16_t)SIM_NOMINAL_V_MMS,
-                                  (uint8_t)ROVER_MODE_NORMAL, 1U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, cycle_idx * 2U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, (cycle_idx * 2U) + 1U, out_frames, out_count);
+                sim_tx_add_nominal_aux(gen, 8U, out_frames, out_count);
+                /* Slot 2 & 3 (40 ms, < ROVER_TIMEOUT_BOARD_MS = 100 ms):
+                 * pari: CMD_G4 (0x21) + H7_TOF_DIST (0x30)
+                 * dispari: ESP32_JOYSTICK (0x3A) + H7_ATTITUDE_TOF (0x31, imu_status=0) */
+                if ((cycle_idx % 2U) == 0U) {
+                    sim_tx_add_cmd_g4(gen, (int16_t)SIM_NOMINAL_V_MMS,
+                                      (uint8_t)ROVER_MODE_NORMAL, 1U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 0U, out_frames, out_count);
+                } else {
+                    sim_tx_add_nominal_aux(gen, 7U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 2U, out_frames, out_count);
+                }
+                /* Slot 4 (rotazione 8 cicli = 160 ms): altri 8 ID (0x32,0x33,0x38,0x39,0x3B,0x41,0x50,0x58) */
+                sim_tx_add_nominal_aux(gen, s_slow_aux[cycle_idx % 8U], out_frames, out_count);
                 ok = true;
                 break;
+            }
 
             case SIM_SCEN_H7_FAIL: {
                 if (cycle_idx == 0U) {

@@ -106,12 +106,48 @@ static void test_all_six_scenarios_and_19_ids(void)
     sim_rx_init(&mon);
     sim_tx_init(&gen);
 
-    /* 1. NOMINAL: 6 cicli -> copre tutti i 14 ID nominali (2 CMD + 12 aux) */
-    for (uint32_t c = 0U; c < 6U; c++) {
+    /* 1. NOMINAL: 8 cicli -> copre tutti i 14 ID nominali (20 ms: 0x20/0x40, 40 ms: 0x21/0x30/0x31/0x3A, 160 ms: 8 aux) */
+    uint32_t last_seen_30 = 0U;
+    uint32_t last_seen_31 = 0U;
+    uint32_t last_seen_3a = 0U;
+    uint32_t max_gap_30 = 0U;
+    uint32_t max_gap_31 = 0U;
+    uint32_t max_gap_3a = 0U;
+    bool imu_status_ok = true;
+    for (uint32_t c = 0U; c < 8U; c++) {
         check(sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count), "nominal build");
+        for (uint8_t i = 0U; i < count; i++) {
+            if (batch[i].id == (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID) {
+                if ((last_seen_30 > 0U) && ((t_ms - last_seen_30) > max_gap_30)) {
+                    max_gap_30 = t_ms - last_seen_30;
+                }
+                last_seen_30 = t_ms;
+            } else if (batch[i].id == (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID) {
+                struct rover_h7_attitude_tof_t att;
+                if ((rover_h7_attitude_tof_unpack(&att, batch[i].data, ROVER_CAN_DLC) != 0) ||
+                    (att.imu_status != 0U)) {
+                    imu_status_ok = false;
+                }
+                if ((last_seen_31 > 0U) && ((t_ms - last_seen_31) > max_gap_31)) {
+                    max_gap_31 = t_ms - last_seen_31;
+                }
+                last_seen_31 = t_ms;
+            } else if (batch[i].id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) {
+                if ((last_seen_3a > 0U) && ((t_ms - last_seen_3a) > max_gap_3a)) {
+                    max_gap_3a = t_ms - last_seen_3a;
+                }
+                last_seen_3a = t_ms;
+            } else {
+                /* altri ID */
+            }
+        }
         feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
         t_ms += ROVER_PERIOD_SUPERVISOR_MS;
     }
+    check(imu_status_ok, "0x31 imu_status == 0 (OK per G4)");
+    check((max_gap_30 > 0U) && (max_gap_30 <= 80U), "0x30 H7_TOF_DIST period <= 80 ms");
+    check((max_gap_31 > 0U) && (max_gap_31 <= 80U), "0x31 H7_ATTITUDE_TOF period <= 80 ms");
+    check((max_gap_3a > 0U) && (max_gap_3a <= 80U), "0x3A ESP32_JOYSTICK period <= 80 ms");
     check(err_cnt == 0U, "nominal zero errors");
     check(mon.last_h7_v_mms == SIM_NOMINAL_V_MMS, "nominal H7 velocity 180 mm/s");
     check(mon.last_g4_v_mms == SIM_NOMINAL_V_MMS, "nominal G4 velocity 180 mm/s");
@@ -144,10 +180,12 @@ static void test_all_six_scenarios_and_19_ids(void)
     check(mon.disagree_active, "disagree detected (|180 - 100| > 30 mm/s)");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
 
-    /* 5. DUAL_FAIL: silenzio */
+    /* 5. DUAL_FAIL: silenzio -> dis si azzera su sim_rx_refresh_disagree */
     check(sim_tx_build_cycle(&gen, SIM_SCEN_DUAL_FAIL, 0U, batch, &count), "dual_fail build");
     check(count == 0U, "dual_fail emits 0 frames");
     t_ms += 300U;
+    sim_rx_refresh_disagree(&mon, t_ms);
+    check(!mon.disagree_active, "dis cleared on H7+G4 silence");
     check(!sim_rx_is_board_alive(&mon, ROVER_BOARD_H7, t_ms, ROVER_TIMEOUT_ESP32_FAILOVER_MS),
           "H7 dead after 300 ms silence");
     check(!sim_rx_is_board_alive(&mon, ROVER_BOARD_G4, t_ms, ROVER_TIMEOUT_ESP32_STOP_MS),
@@ -204,11 +242,39 @@ static void test_liveness_wraparound(void)
           "liveness wraparound expired (160 ms >= 150 ms)");
 }
 
+static void test_fast_reboot_seq_resync(void)
+{
+    sim_rx_monitor_t mon;
+    sim_tx_gen_t gen;
+    rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
+    uint8_t count = 0U;
+
+    sim_rx_init(&mon);
+    sim_tx_init(&gen);
+    for (uint32_t c = 0U; c < 30U; c++) {
+        (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count);
+        (void)sim_rx_process_frame(&mon, &batch[0], 100U + (c * 20U));
+    }
+
+    /* Simula riavvio scheda: seq riparte da 0 -> 1o e 2o SEQ_OLD, 3o attiva resync */
+    sim_tx_init(&gen);
+    (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, 0U, batch, &count);
+    check(sim_rx_process_frame(&mon, &batch[0], 1000U) == SIM_RX_ERR_SEQ_OLD, "reboot seq=0 -> SEQ_OLD 1/3");
+    (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, 1U, batch, &count);
+    check(sim_rx_process_frame(&mon, &batch[0], 1020U) == SIM_RX_ERR_SEQ_OLD, "reboot seq=1 -> SEQ_OLD 2/3");
+    (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, 2U, batch, &count);
+    check(sim_rx_process_frame(&mon, &batch[0], 1040U) == SIM_RX_OK, "reboot seq=2 -> resync 3/3 OK");
+    check(mon.total_seq_resyncs == 1U, "total_seq_resyncs == 1");
+    (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, 3U, batch, &count);
+    check(sim_rx_process_frame(&mon, &batch[0], 1060U) == SIM_RX_OK, "post-resync seq=3 OK");
+}
+
 int main(void)
 {
     test_null_and_channel_table();
     test_all_six_scenarios_and_19_ids();
     test_liveness_wraparound();
+    test_fast_reboot_seq_resync();
 
     printf("\nRisultato unit test esp32_sim: %lu/%lu PASS, %lu FAIL\n",
            (unsigned long)g_pass,

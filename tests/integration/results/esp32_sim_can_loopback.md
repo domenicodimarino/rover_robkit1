@@ -38,10 +38,10 @@
 
 - **Branch:** `esp32/sim-align-dbc`
 - **Hardware:** `ESP32-S3-N16R8` (`/dev/cu.usbmodem101`, ESP-IDF v6.1.1, `CONFIG_SIM_TWAI_MODE_LOOPBACK=y` + `CONFIG_SIM_PROFILE_SCENARIOS=y`).
-- **Verifiche statiche e host:** `tests/unit/esp32_sim` **`57/57 PASS`** · `cppcheck --addon=misra` (`sim_protocol.c`) = **0 violazioni** · build ESP-IDF `esp32_can_sim.bin` (`0` errori/warning).
+- **Verifiche statiche e host:** `tests/unit/esp32_sim` **`69/69 PASS`** · cross-check host `sim_protocol.c` vs `g4_app_bridge` + `g4_supervisor` (**`400/400` cicli `NORMAL @ 180 mm/s`**, `0` timeout joystick/ToF/G0, `0` fault IMU) · `cppcheck --addon=misra` (`sim_protocol.c`) = **0 violazioni** · `doxygen` strict = **0 warning** · build ESP-IDF `esp32_can_sim.bin` (`0` errori/warning su entrambi i profili `SCENARIOS` e `LISTEN_ONLY + MONITOR`).
 - **Novità principali:**
-  - Configurazione via `Kconfig.projbuild`: scelta `TWAI` (`LOOPBACK` / `NORMAL` / `LISTEN_ONLY` per sniffer passivo `T30`) e profilo (`SCENARIOS` `T38` / `MONITOR` passivo `T30` con report finale a `600 s`).
-  - Modulo puro C `sim_protocol.{h,c}` con copertura e validazione indipendente di **tutti e 19 gli ID** di `rover.dbc`, parametri Spec v1.7 (`4xAA 6000 mV`, `180 mm/s` nominale, `120 mm/s` degradata, `ESP32_JOYSTICK 0x3A`, `G0_*`, `ESP32_STATUS 0x58`), monitoraggio `bus-off`/`error-passive`/`rx_drop` e allocazione FreeRTOS statica.
+  - Configurazione via `Kconfig.projbuild`: scelta `TWAI` (`LOOPBACK` / `NORMAL` / `LISTEN_ONLY` per sniffer passivo `T30`) e profilo (`SCENARIOS` `T38` / `MONITOR` passivo `T30` con report finale a `600 s`, inclusa avvertenza di scollegare le board reali emulate in `NORMAL + SCENARIOS`).
+  - Modulo puro C `sim_protocol.{h,c}` con copertura e validazione indipendente di **tutti e 19 gli ID** di `rover.dbc`, `0x31 imu_status = 0` (OK per `g4_app_bridge`), cadenza nominale `20 ms` (`0x20`, `0x40`) e `40 ms` (`0x21`, `0x30`, `0x31`, `0x3A`, tutti `< ROVER_TIMEOUT_BOARD_MS = 100 ms`), auto-resync dopo `3` `SEQ_OLD` consecutivi (riavvio veloce), aggiornamento di `dis` su silenzio, monitoraggio `bus-off`/`error-passive`/`rx_drop` e allocazione FreeRTOS statica.
 
 ### 4.1 Scenari Verificati su Hardware Reale (ciclo completo `18 s`, `19/19` ID)
 

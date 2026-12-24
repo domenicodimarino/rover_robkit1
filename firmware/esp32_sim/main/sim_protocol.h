@@ -20,10 +20,12 @@
 
 /** @brief Numero totale di canali CAN definiti in rover.dbc. */
 #define SIM_CHAN_COUNT              (19U)
-/** @brief Numero massimo di frame emessi in un singolo ciclo da 20 ms (pacing 4 ms). */
-#define SIM_MAX_CYCLE_FRAMES        (4U)
+/** @brief Numero massimo di frame emessi in un singolo ciclo da 20 ms (5 slot x 4 ms). */
+#define SIM_MAX_CYCLE_FRAMES        (5U)
 /** @brief Numero totale di scenari ciclici di validazione T38. */
 #define SIM_SCENARIO_COUNT          (6U)
+/** @brief Numero di SEQ_OLD consecutivi sullo stesso ID che attiva il resync automatico (riavvio veloce). */
+#define SIM_SEQ_OLD_RESYNC_LIMIT    (3U)
 
 /* Parametri fisici nominali allineati a Spec v1.7 (pacco 4xAA 6,0 V) */
 #define SIM_NOMINAL_V_MMS           (180)    /**< Velocita lineare nominale simulata [mm/s]. */
@@ -59,13 +61,14 @@ typedef enum {
 
 /** @brief Statistiche e stato sequenza di un singolo canale CAN rover.dbc. */
 typedef struct {
-    rover_seq_rx_t seq_ctx;     /**< Contesto validazione sequence counter del canale. */
-    uint32_t       rx_ok;       /**< Frame validi ricevuti su questo ID. */
-    uint32_t       crc_err;     /**< Errori CRC-8 rilevati su questo ID. */
-    uint32_t       seq_dup;     /**< Errori sequenza duplicata su questo ID. */
-    uint32_t       seq_old;     /**< Errori sequenza vecchia su questo ID. */
-    uint32_t       last_rx_ms;  /**< Timestamp ultimo frame valido ricevuto [ms]. */
-    bool           seen;        /**< True dopo almeno un frame valido su questo ID. */
+    rover_seq_rx_t seq_ctx;        /**< Contesto validazione sequence counter del canale. */
+    uint8_t        seq_old_consec; /**< Contatore SEQ_OLD consecutivi per auto-resync su riavvio. */
+    uint32_t       rx_ok;          /**< Frame validi ricevuti su questo ID. */
+    uint32_t       crc_err;        /**< Errori CRC-8 rilevati su questo ID. */
+    uint32_t       seq_dup;        /**< Errori sequenza duplicata su questo ID. */
+    uint32_t       seq_old;        /**< Errori sequenza vecchia su questo ID. */
+    uint32_t       last_rx_ms;     /**< Timestamp ultimo frame valido ricevuto [ms]. */
+    bool           seen;           /**< True dopo almeno un frame valido su questo ID. */
 } sim_channel_stat_t;
 
 /** @brief Stato completo del monitor RX CAN su tutti e 19 gli ID rover.dbc. */
@@ -75,6 +78,7 @@ typedef struct {
     uint32_t total_crc_err;                      /**< Totale errori CRC-8. */
     uint32_t total_seq_dup;                      /**< Totale sequenze duplicate. */
     uint32_t total_seq_old;                      /**< Totale sequenze vecchie. */
+    uint32_t total_seq_resyncs;                  /**< Totale resync automatici dopo 3 SEQ_OLD consecutivi. */
     uint32_t total_unknown_id;                   /**< Totale frame con ID fuori rover.dbc. */
     uint32_t total_dlc_err;                      /**< Totale frame con DLC != 8. */
     int16_t  last_h7_v_mms;                      /**< Ultima velocita valida ricevuta da CMD_H7. */
@@ -140,6 +144,13 @@ void sim_rx_init(sim_rx_monitor_t *mon);
 sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
                                      const rover_can_frame_t *frame,
                                      uint32_t now_ms);
+
+/**
+ * @brief Aggiorna il flag disagree_active in base alla liveness corrente di H7 e G4.
+ * @param mon    Puntatore al contesto monitor RX.
+ * @param now_ms Timestamp corrente [ms].
+ */
+void sim_rx_refresh_disagree(sim_rx_monitor_t *mon, uint32_t now_ms);
 
 /**
  * @brief Verifica se una board (H7, G4, ESP32 o G0) ha trasmesso entro timeout_ms.

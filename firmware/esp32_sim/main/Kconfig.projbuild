@@ -39,6 +39,10 @@ menu "Mini Rover ESP32 CAN Simulator (T06 / T30 / T38)"
             help
                 Trasmette i 6 scenari ciclici allineati a rover.dbc v1.7 con
                 pacing 4 ms e valida in RX tutti e 19 gli ID CAN.
+                Attenzione: in modalita NORMAL + SCENARIOS il simulatore emette
+                ID di tutte le board (H7, G4, ESP32, G0); tenere spente o
+                scollegate dal bus le schede reali emulate per evitare collisioni
+                sullo stesso ID CAN.
 
         config SIM_PROFILE_MONITOR
             bool "Solo monitor/sniffer bus CAN (validazione 19 ID per T30)"

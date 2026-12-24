@@ -253,14 +253,15 @@ static void sim_print_channel_report(const sim_rx_monitor_t *mon,
     }
     ESP_LOGI(TAG,
              "TOTALS: ids=%u/%u ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32
-             " unk=%" PRIu32 " dlc=%" PRIu32 " drop=%" PRIu32 " boff=%" PRIu32 " epas=%" PRIu32
-             " | batt H7=%" PRIu16 "mV G4=%" PRIu16 "mV",
+             " resync=%" PRIu32 " unk=%" PRIu32 " dlc=%" PRIu32 " drop=%" PRIu32 " boff=%" PRIu32
+             " epas=%" PRIu32 " | batt H7=%" PRIu16 "mV G4=%" PRIu16 "mV",
              (unsigned int)active_ids,
              (unsigned int)SIM_CHAN_COUNT,
              mon->total_ok,
              mon->total_crc_err,
              mon->total_seq_dup,
              mon->total_seq_old,
+             mon->total_seq_resyncs,
              mon->total_unknown_id,
              mon->total_dlc_err,
              rx_drop,
@@ -317,6 +318,7 @@ static void sim_rx_task(void *arg)
 
         if ((uint32_t)(now_ms - last_log_ms) >= SIM_LOG_PERIOD_MS) {
             last_log_ms = now_ms;
+            sim_rx_refresh_disagree(&s_mon, now_ms);
             bool h7_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_H7, now_ms, ROVER_TIMEOUT_ESP32_FAILOVER_MS);
             bool g4_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_G4, now_ms, ROVER_TIMEOUT_ESP32_STOP_MS);
             bool esp_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_ESP32, now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
