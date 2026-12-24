@@ -1,6 +1,6 @@
 /**
  * @file main.c
- * @brief Simulatore di traffico CAN (rover.dbc) per test al banco (T06).
+ * @brief Simulatore di traffico CAN e monitor passivo (rover.dbc 19 ID) per T06, T30 e T38.
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -8,55 +8,73 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_twai.h"
 #include "esp_twai_onchip.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 
 #include "rover.h"
 #include "rover_msg.h"
 #include "rover_params.h"
 #include "sim_pins.h"
+#include "sim_protocol.h"
 
-#define SIM_TX_QUEUE_DEPTH      (16U)   /**< Profondita coda hardware TX TWAI */
-#define SIM_RX_QUEUE_LEN        (32U)   /**< Numero massimo frame in coda RX FreeRTOS */
-#define SIM_TX_TIMEOUT_MS       (10)    /**< Timeout trasmissione singolo frame CAN [ms] */
-#define SIM_RX_POLL_MS          (100U)  /**< Timeout attesa coda RX per stampa periodica [ms] */
-#define SIM_SCENARIO_PERIOD_MS  (3000U) /**< Durata di ciascuno scenario di simulazione [ms] */
-#define SIM_SCENARIO_COUNT      (5U)    /**< Numero totale di scenari ciclici */
-#define SIM_LOG_PERIOD_MS       (1000U) /**< Periodo di stampa delle statistiche RX [ms] */
-#define SIM_TASK_STACK_BYTES    (4096U) /**< Dimensione stack dei task FreeRTOS [byte] */
-#define SIM_RX_TASK_PRIO        (6U)    /**< Priorita task RX (piu alta di TX) */
-#define SIM_TX_TASK_PRIO        (5U)    /**< Priorita task TX periodico a 20 ms */
+#define SIM_TX_QUEUE_DEPTH      (16U)   /**< Profondita coda hardware TX TWAI. */
+#define SIM_RX_QUEUE_LEN        (64U)   /**< Numero massimo frame in coda RX FreeRTOS. */
+#define SIM_TX_TIMEOUT_MS       (10)    /**< Timeout trasmissione singolo frame CAN [ms]. */
+#define SIM_RX_POLL_MS          (100U)  /**< Timeout attesa coda RX per stampa periodica [ms]. */
+#define SIM_LOG_PERIOD_MS       (1000U) /**< Periodo di stampa delle statistiche RX [ms]. */
+#define SIM_TASK_STACK_BYTES    (4096U) /**< Dimensione stack statico dei task FreeRTOS [byte]. */
+#define SIM_RX_TASK_PRIO        (6U)    /**< Priorita task RX (piu alta di TX). */
+#define SIM_TX_TASK_PRIO        (5U)    /**< Priorita task TX periodico a 20 ms. */
 
-/* Valori nominali simulati per i 5 scenari */
-#define SIM_NOMINAL_V_MMS       (200)   /**< Velocita nominale simulata [mm/s] */
-#define SIM_DEGRADED_V_MMS      (120)   /**< Velocita degradata livello 1 simulata [mm/s] */
-#define SIM_SONAR_CLEAR_MM      (2500U) /**< Distanza sonar libera simulata [mm] */
-#define SIM_TOF_CLEAR_MM        (1500U) /**< Distanza ToF libera simulata [mm] */
-#define SIM_CRC_FLIP_MASK       (0x01U) /**< Maschera bit flip per fault injection CRC-8 */
+#ifdef CONFIG_SIM_SCENARIO_PERIOD_MS
+/** @brief Durata di ciascuno scenario ciclico [ms]. */
+#define SIM_SCENARIO_PERIOD_MS  ((uint32_t)CONFIG_SIM_SCENARIO_PERIOD_MS)
+#else
+/** @brief Durata di ciascuno scenario ciclico [ms]. */
+#define SIM_SCENARIO_PERIOD_MS  (3000U)
+#endif
 
-/** @brief Scenari ciclici emessi dal simulatore CAN. */
-typedef enum {
-    SIM_SCEN_NOMINAL   = 0, /**< H7 e G4 attive e concordi + sensori */
-    SIM_SCEN_H7_FAIL   = 1, /**< Failure H7: trasmette solo G4 degradata */
-    SIM_SCEN_G4_FAIL   = 2, /**< Failure G4: trasmette solo H7 degradata */
-    SIM_SCEN_DUAL_FAIL = 3, /**< Doppia avaria: silenzio totale sul bus */
-    SIM_SCEN_ESTOP_CRC = 4  /**< ESTOP H7 valido + CMD H7 con CRC corrotto */
-} sim_scenario_t;
+#ifdef CONFIG_SIM_MONITOR_REPORT_S
+/** @brief Finestra temporale di stampa del report monitor T30 [ms]. */
+#define SIM_MONITOR_REPORT_MS   ((uint32_t)CONFIG_SIM_MONITOR_REPORT_S * 1000U)
+#else
+/** @brief Finestra temporale di stampa del report monitor T30 [ms]. */
+#define SIM_MONITOR_REPORT_MS   (600000U)
+#endif
 
-static const char *TAG = "ESP32_SIM";       /**< Tag log ESP-IDF del simulatore */
-static twai_node_handle_t g_twai_node = NULL; /**< Handle del nodo TWAI hardware */
-static QueueHandle_t g_rx_queue = NULL;     /**< Coda RX tra ISR TWAI e sim_rx_task */
+static const char *const TAG = "ESP32_SIM";       /**< Tag log ESP-IDF del simulatore. */
+static twai_node_handle_t g_twai_node = NULL;     /**< Handle del nodo TWAI hardware. */
+static QueueHandle_t g_rx_queue = NULL;           /**< Coda statica RX ISR -> sim_rx_task. */
+
+static portMUX_TYPE g_isr_mux = portMUX_INITIALIZER_UNLOCKED; /**< Spinlock per contatori condivisi con ISR TWAI. */
+static uint32_t g_isr_rx_dropped = 0U;            /**< Frame persi in ISR per coda RX piena. */
+static uint32_t g_isr_bus_off_cnt = 0U;           /**< Eventi bus-off TWAI rilevati in ISR. */
+static uint32_t g_isr_err_passive_cnt = 0U;       /**< Eventi error-passive rilevati in ISR. */
+static bool g_bus_off_pending = false;            /**< Richiesta recovery bus-off pendente. */
 
 /** @brief Prototipo entry point richiesto dal runtime ESP-IDF (MISRA Rule 8.4). */
 void app_main(void);
+
+/**
+ * @brief Restituisce il tempo monotono in millisecondi.
+ * @return Timestamp monotono corrente [ms].
+ */
+static uint32_t sim_now_ms(void)
+{
+    int64_t us = esp_timer_get_time();
+    return (us > 0) ? (uint32_t)((uint64_t)us / 1000U) : 0U;
+}
 
 /**
  * @brief Callback ISR chiamata dal controller TWAI alla ricezione di un frame CAN.
@@ -80,15 +98,21 @@ static bool IRAM_ATTR sim_twai_rx_cb(twai_node_handle_t handle,
     rx_frame.buffer_len = ROVER_CAN_DLC;
 
     if (twai_node_receive_from_isr(handle, &rx_frame) == ESP_OK) {
-        if ((g_rx_queue != NULL) && (rx_frame.header.dlc == ROVER_CAN_DLC)) {
-            rover_can_frame_t msg;
+        if ((rx_frame.header.ide == 0U) && (rx_frame.header.rtr == 0U) && (g_rx_queue != NULL)) {
+            rover_can_frame_t msg = {0};
+            uint8_t dlc_u8 = (uint8_t)rx_frame.header.dlc;
+            uint8_t copy_len = (dlc_u8 <= ROVER_CAN_DLC) ? dlc_u8 : ROVER_CAN_DLC;
 
             msg.id = (uint16_t)(rx_frame.header.id & TWAI_STD_ID_MASK);
-            msg.dlc = (uint8_t)rx_frame.header.dlc;
-            for (uint8_t i = 0U; i < ROVER_CAN_DLC; i++) {
+            msg.dlc = dlc_u8;
+            for (uint8_t i = 0U; i < copy_len; i++) {
                 msg.data[i] = rx_buf[i];
             }
-            (void)xQueueSendFromISR(g_rx_queue, &msg, &high_prio_woken);
+            if (xQueueSendFromISR(g_rx_queue, &msg, &high_prio_woken) != pdTRUE) {
+                portENTER_CRITICAL_ISR(&g_isr_mux);
+                g_isr_rx_dropped++;
+                portEXIT_CRITICAL_ISR(&g_isr_mux);
+            }
         }
     }
 
@@ -96,28 +120,60 @@ static bool IRAM_ATTR sim_twai_rx_cb(twai_node_handle_t handle,
 }
 
 /**
+ * @brief Callback ISR TWAI su cambio stato errori (error-passive / bus-off).
+ * @param handle   Handle nodo TWAI sorgente.
+ * @param edata    Nuovo stato errori del controller.
+ * @param user_ctx Contesto utente (non usato).
+ * @return Sempre false.
+ */
+static bool IRAM_ATTR sim_twai_state_cb(twai_node_handle_t handle,
+                                        const twai_state_change_event_data_t *edata,
+                                        void *user_ctx)
+{
+    (void)handle;
+    (void)user_ctx;
+
+    if (edata != NULL) {
+        if (edata->new_sta == TWAI_ERROR_BUS_OFF) {
+            portENTER_CRITICAL_ISR(&g_isr_mux);
+            g_isr_bus_off_cnt++;
+            g_bus_off_pending = true;
+            portEXIT_CRITICAL_ISR(&g_isr_mux);
+        } else if (edata->new_sta == TWAI_ERROR_PASSIVE) {
+            portENTER_CRITICAL_ISR(&g_isr_mux);
+            g_isr_err_passive_cnt++;
+            portEXIT_CRITICAL_ISR(&g_isr_mux);
+        } else {
+            /* Altri cambi stato (es. ritorno ERROR_ACTIVE). */
+        }
+    }
+
+    return false;
+}
+
+#ifndef CONFIG_SIM_PROFILE_MONITOR
+/**
  * @brief Trasmette un frame CAN da 8 byte in modo sincrono sul controller TWAI.
- * @param id   Identificativo standard CAN a 11 bit.
- * @param data Buffer payload da 8 byte (gia protetto da seq e CRC-8).
+ * @param frame Frame CAN sorgente (DLC = 8, payload gia finalizzato).
  * @return ESP_OK se trasmesso correttamente, codice di errore ESP-IDF altrimenti.
  */
-static esp_err_t sim_twai_send(uint16_t id, const uint8_t data[ROVER_CAN_DLC])
+static esp_err_t sim_twai_send(const rover_can_frame_t *frame)
 {
     uint8_t tx_buf[ROVER_CAN_DLC] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
-    twai_frame_t frame = {0};
+    twai_frame_t twai_f = {0};
     esp_err_t err = ESP_ERR_INVALID_STATE;
 
-    if ((g_twai_node != NULL) && (data != NULL)) {
+    if ((g_twai_node != NULL) && (frame != NULL) && (frame->dlc == ROVER_CAN_DLC)) {
         for (uint8_t i = 0U; i < ROVER_CAN_DLC; i++) {
-            tx_buf[i] = data[i];
+            tx_buf[i] = frame->data[i];
         }
 
-        frame.header.id = id;
-        frame.header.dlc = ROVER_CAN_DLC;
-        frame.buffer = tx_buf;
-        frame.buffer_len = ROVER_CAN_DLC;
+        twai_f.header.id = frame->id;
+        twai_f.header.dlc = ROVER_CAN_DLC;
+        twai_f.buffer = tx_buf;
+        twai_f.buffer_len = ROVER_CAN_DLC;
 
-        err = twai_node_transmit(g_twai_node, &frame, SIM_TX_TIMEOUT_MS);
+        err = twai_node_transmit(g_twai_node, &twai_f, SIM_TX_TIMEOUT_MS);
         if (err == ESP_OK) {
             err = twai_node_transmit_wait_all_done(g_twai_node, SIM_TX_TIMEOUT_MS);
         }
@@ -125,9 +181,10 @@ static esp_err_t sim_twai_send(uint16_t id, const uint8_t data[ROVER_CAN_DLC])
 
     return err;
 }
+#endif
 
 /**
- * @brief Inizializza e abilita il controller TWAI a 500 kbit/s.
+ * @brief Inizializza e abilita il controller TWAI a 500 kbit/s secondo Kconfig.
  * @return ESP_OK se l'inizializzazione riesce, codice di errore ESP-IDF altrimenti.
  */
 static esp_err_t sim_twai_init(void)
@@ -145,8 +202,10 @@ static esp_err_t sim_twai_init(void)
     cfg.tx_queue_depth = SIM_TX_QUEUE_DEPTH;
     cfg.flags.enable_self_test = (SIM_TWAI_LOOPBACK != 0U) ? 1U : 0U;
     cfg.flags.enable_loopback = (SIM_TWAI_LOOPBACK != 0U) ? 1U : 0U;
+    cfg.flags.enable_listen_only = (SIM_TWAI_LISTEN_ONLY != 0U) ? 1U : 0U;
 
     cbs.on_rx_done = sim_twai_rx_cb;
+    cbs.on_state_change = sim_twai_state_cb;
 
     err = twai_new_node_onchip(&cfg, &g_twai_node);
     if (err == ESP_OK) {
@@ -160,289 +219,210 @@ static esp_err_t sim_twai_init(void)
 }
 
 /**
- * @brief Task di ricezione e validazione CRC/seq dei frame sul bus CAN.
+ * @brief Stampa la tabella completa per canale dei 19 ID rover.dbc (report T30/T38).
+ * @param mon         Puntatore al contesto monitor RX.
+ * @param elapsed_ms  Tempo trascorso dall'avvio [ms].
+ * @param rx_drop     Contatore frame RX persi in ISR per coda piena.
+ * @param bus_off     Contatore eventi TWAI bus-off.
+ * @param err_passive Contatore eventi TWAI error-passive.
+ */
+static void sim_print_channel_report(const sim_rx_monitor_t *mon,
+                                     uint32_t elapsed_ms,
+                                     uint32_t rx_drop,
+                                     uint32_t bus_off,
+                                     uint32_t err_passive)
+{
+    uint8_t active_ids = 0U;
+
+    ESP_LOGI(TAG, "==================== CAN REPORT (t=%" PRIu32 " ms) ====================", elapsed_ms);
+    for (uint8_t i = 0U; i < SIM_CHAN_COUNT; i++) {
+        const sim_channel_stat_t *ch = &mon->channels[i];
+        if (ch->seen || (ch->crc_err > 0U) || (ch->seq_dup > 0U) || (ch->seq_old > 0U)) {
+            if (ch->seen) {
+                active_ids++;
+            }
+            ESP_LOGI(TAG,
+                     "  0x%02X %-14s | ok=%5" PRIu32 " crc=%3" PRIu32 " dup=%3" PRIu32 " old=%3" PRIu32,
+                     (unsigned int)sim_rx_channel_id(i),
+                     sim_rx_channel_name(i),
+                     ch->rx_ok,
+                     ch->crc_err,
+                     ch->seq_dup,
+                     ch->seq_old);
+        }
+    }
+    ESP_LOGI(TAG,
+             "TOTALS: ids=%u/%u ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32
+             " unk=%" PRIu32 " dlc=%" PRIu32 " drop=%" PRIu32 " boff=%" PRIu32 " epas=%" PRIu32
+             " | batt H7=%" PRIu16 "mV G4=%" PRIu16 "mV",
+             (unsigned int)active_ids,
+             (unsigned int)SIM_CHAN_COUNT,
+             mon->total_ok,
+             mon->total_crc_err,
+             mon->total_seq_dup,
+             mon->total_seq_old,
+             mon->total_unknown_id,
+             mon->total_dlc_err,
+             rx_drop,
+             bus_off,
+             err_passive,
+             mon->last_h7_batt_mv,
+             mon->last_g4_batt_mv);
+}
+
+/**
+ * @brief Task di ricezione, validazione su tutti e 19 gli ID rover.dbc e logging T30/T38.
  * @param arg Parametro FreeRTOS del task (non usato).
  */
 static void sim_rx_task(void *arg)
 {
-    rover_can_frame_t msg;
-    rover_seq_rx_t seq_cmd_h7;
-    rover_seq_rx_t seq_cmd_g4;
-    rover_seq_rx_t seq_estop_h7;
-    rover_seq_rx_t seq_tof;
-    rover_seq_rx_t seq_sonar;
-    uint32_t rx_ok = 0U;
-    uint32_t rx_crc_err = 0U;
-    uint32_t rx_seq_err = 0U;
-    int16_t last_h7_v = 0;
-    int16_t last_g4_v = 0;
-    TickType_t last_log = xTaskGetTickCount();
+    static sim_rx_monitor_t s_mon;
+    rover_can_frame_t msg = {0};
+    uint32_t start_ms = sim_now_ms();
+    uint32_t last_log_ms = start_ms;
+    uint32_t last_report_ms = start_ms;
+#ifdef CONFIG_SIM_PROFILE_MONITOR
+    const uint32_t report_period_ms = SIM_MONITOR_REPORT_MS;
+#else
+    const uint32_t report_period_ms = SIM_SCENARIO_PERIOD_MS * SIM_SCENARIO_COUNT;
+#endif
 
     (void)arg;
 
-    rover_seq_rx_init(&seq_cmd_h7);
-    rover_seq_rx_init(&seq_cmd_g4);
-    rover_seq_rx_init(&seq_estop_h7);
-    rover_seq_rx_init(&seq_tof);
-    rover_seq_rx_init(&seq_sonar);
+    sim_rx_init(&s_mon);
 
     while (true) {
         if (xQueueReceive(g_rx_queue, &msg, pdMS_TO_TICKS(SIM_RX_POLL_MS)) == pdTRUE) {
-            rover_seq_rx_t *ctx = NULL;
-
-            switch (msg.id) {
-                case ROVER_CMD_H7_FRAME_ID:
-                    ctx = &seq_cmd_h7;
-                    break;
-                case ROVER_CMD_G4_FRAME_ID:
-                    ctx = &seq_cmd_g4;
-                    break;
-                case ROVER_ESTOP_H7_FRAME_ID:
-                    ctx = &seq_estop_h7;
-                    break;
-                case ROVER_H7_TOF_DIST_FRAME_ID:
-                    ctx = &seq_tof;
-                    break;
-                case ROVER_G4_SONAR_DIST_FRAME_ID:
-                    ctx = &seq_sonar;
-                    break;
-                default:
-                    ctx = NULL;
-                    break;
-            }
-
-            if (ctx != NULL) {
-                rover_msg_status_t st = rover_msg_rx_validate(msg.data, ctx);
-
-                if (st == ROVER_MSG_OK) {
-                    rx_ok++;
-                    if (msg.id == ROVER_CMD_H7_FRAME_ID) {
-                        struct rover_cmd_h7_t cmd;
-
-                        if (rover_cmd_h7_unpack(&cmd, msg.data, ROVER_CAN_DLC) == 0) {
-                            last_h7_v = cmd.v_cmd_mms;
-                        }
-                    } else if (msg.id == ROVER_CMD_G4_FRAME_ID) {
-                        struct rover_cmd_g4_t cmd;
-
-                        if (rover_cmd_g4_unpack(&cmd, msg.data, ROVER_CAN_DLC) == 0) {
-                            last_g4_v = cmd.v_cmd_mms;
-                        }
-                    } else {
-                        /* Altri ID validati senza decodifica aggiuntiva */
-                    }
-                } else if (st == ROVER_MSG_ERR_CRC) {
-                    rx_crc_err++;
-                } else {
-                    rx_seq_err++;
-                }
-            }
+            (void)sim_rx_process_frame(&s_mon, &msg, sim_now_ms());
         }
 
-        if ((xTaskGetTickCount() - last_log) >= pdMS_TO_TICKS(SIM_LOG_PERIOD_MS)) {
-            last_log = xTaskGetTickCount();
+        uint32_t now_ms = sim_now_ms();
+        bool need_recover = false;
+        uint32_t rx_drop = 0U;
+        uint32_t bus_off = 0U;
+        uint32_t err_passive = 0U;
+
+        portENTER_CRITICAL(&g_isr_mux);
+        need_recover = g_bus_off_pending;
+        g_bus_off_pending = false;
+        rx_drop = g_isr_rx_dropped;
+        bus_off = g_isr_bus_off_cnt;
+        err_passive = g_isr_err_passive_cnt;
+        portEXIT_CRITICAL(&g_isr_mux);
+
+        if (need_recover && (SIM_TWAI_LISTEN_ONLY == 0U) && (g_twai_node != NULL)) {
+            ESP_LOGW(TAG, "TWAI bus-off rilevato (cnt=%" PRIu32 "): avvio recovery", bus_off);
+            (void)twai_node_recover(g_twai_node);
+        }
+
+        if ((uint32_t)(now_ms - last_log_ms) >= SIM_LOG_PERIOD_MS) {
+            last_log_ms = now_ms;
+            bool h7_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_H7, now_ms, ROVER_TIMEOUT_ESP32_FAILOVER_MS);
+            bool g4_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_G4, now_ms, ROVER_TIMEOUT_ESP32_STOP_MS);
+            bool esp_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_ESP32, now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
+            bool g0_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_G0, now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
+
             ESP_LOGI(TAG,
-                     "RX stats: ok=%lu, crc_err=%lu, seq_err=%lu | last H7_v=%d mm/s, G4_v=%d mm/s",
-                     (unsigned long)rx_ok,
-                     (unsigned long)rx_crc_err,
-                     (unsigned long)rx_seq_err,
-                     (int)last_h7_v,
-                     (int)last_g4_v);
+                     "RX ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32 " unk=%" PRIu32
+                     " drop=%" PRIu32 " boff=%" PRIu32 " | alive[H7=%u G4=%u ESP=%u G0=%u]"
+                     " | H7_v=%d G4_v=%d dis=%u",
+                     s_mon.total_ok,
+                     s_mon.total_crc_err,
+                     s_mon.total_seq_dup,
+                     s_mon.total_seq_old,
+                     s_mon.total_unknown_id,
+                     rx_drop,
+                     bus_off,
+                     h7_up ? 1U : 0U,
+                     g4_up ? 1U : 0U,
+                     esp_up ? 1U : 0U,
+                     g0_up ? 1U : 0U,
+                     (int)s_mon.last_h7_v_mms,
+                     (int)s_mon.last_g4_v_mms,
+                     s_mon.disagree_active ? 1U : 0U);
+        }
+
+        if ((uint32_t)(now_ms - last_report_ms) >= report_period_ms) {
+            last_report_ms = now_ms;
+            sim_print_channel_report(&s_mon, (uint32_t)(now_ms - start_ms), rx_drop, bus_off, err_passive);
         }
     }
 }
 
+#ifndef CONFIG_SIM_PROFILE_MONITOR
 /**
- * @brief Task periodico TX (20 ms, pacing 4 ms) che cicla sui 5 scenari di test.
+ * @brief Task periodico TX (20 ms, pacing 4 ms) che cicla sui 6 scenari T38.
  * @param arg Parametro FreeRTOS del task (non usato).
  */
 static void sim_tx_task(void *arg)
 {
+    static sim_tx_gen_t s_gen;
     TickType_t last_wake = xTaskGetTickCount();
-    TickType_t scen_start = last_wake;
+    uint32_t scen_start_ms = sim_now_ms();
     uint32_t scen_idx = 0U;
-    uint8_t seq_h7 = 0U;
-    uint8_t seq_g4 = 0U;
-    uint8_t seq_estop = 0U;
-    uint8_t seq_tof = 0U;
-    uint8_t seq_sonar = 0U;
-    uint8_t raw[ROVER_CAN_DLC];
+    uint32_t cycle_idx = 0U;
+    rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
 
     (void)arg;
 
-    ESP_LOGI(TAG, "--- Scenario 0: NOMINALE (H7 + G4 + sensori, pacing 4 ms) ---");
+    sim_tx_init(&s_gen);
+    ESP_LOGI(TAG, "--- Scenario 0: %s ---", sim_scenario_name((sim_scenario_t)scen_idx));
 
     while (true) {
-        if ((xTaskGetTickCount() - scen_start) >= pdMS_TO_TICKS(SIM_SCENARIO_PERIOD_MS)) {
-            scen_start = xTaskGetTickCount();
+        uint32_t now_ms = sim_now_ms();
+        if ((uint32_t)(now_ms - scen_start_ms) >= SIM_SCENARIO_PERIOD_MS) {
+            scen_start_ms = now_ms;
             scen_idx = (scen_idx + 1U) % SIM_SCENARIO_COUNT;
-
-            switch ((sim_scenario_t)scen_idx) {
-                case SIM_SCEN_NOMINAL:
-                    ESP_LOGI(TAG, "--- Scenario 0: NOMINALE (H7 + G4 + sensori) ---");
-                    break;
-                case SIM_SCEN_H7_FAIL:
-                    ESP_LOGI(TAG, "--- Scenario 1: FAILURE H7 (solo G4 degradata 120 mm/s) ---");
-                    break;
-                case SIM_SCEN_G4_FAIL:
-                    ESP_LOGI(TAG, "--- Scenario 2: FAILURE G4 (solo H7 degradata 120 mm/s) ---");
-                    break;
-                case SIM_SCEN_DUAL_FAIL:
-                    ESP_LOGI(TAG, "--- Scenario 3: DOPPIA AVARIA (silenzio bus) ---");
-                    break;
-                case SIM_SCEN_ESTOP_CRC:
-                    ESP_LOGI(TAG, "--- Scenario 4: ESTOP H7 + FAULT INJECTION CRC ---");
-                    break;
-                default:
-                    break;
-            }
+            cycle_idx = 0U;
+            ESP_LOGI(TAG, "--- Scenario %" PRIu32 ": %s ---",
+                     scen_idx,
+                     sim_scenario_name((sim_scenario_t)scen_idx));
         }
 
-        switch ((sim_scenario_t)scen_idx) {
-            case SIM_SCEN_NOMINAL: {
-                struct rover_cmd_h7_t cmd_h7;
-                struct rover_cmd_g4_t cmd_g4;
-                struct rover_h7_tof_dist_t tof;
-                struct rover_g4_sonar_dist_t sonar;
-
-                (void)rover_cmd_h7_init(&cmd_h7);
-                cmd_h7.v_cmd_mms = SIM_NOMINAL_V_MMS;
-                cmd_h7.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
-                cmd_h7.op_mode = (uint8_t)ROVER_MODE_NORMAL;
-                cmd_h7.fsm_state = 1U;
-                (void)rover_cmd_h7_pack(raw, &cmd_h7, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_h7);
-                (void)sim_twai_send(ROVER_CMD_H7_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                (void)rover_cmd_g4_init(&cmd_g4);
-                cmd_g4.v_cmd_mms = SIM_NOMINAL_V_MMS;
-                cmd_g4.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
-                cmd_g4.op_mode = (uint8_t)ROVER_MODE_NORMAL;
-                cmd_g4.fsm_state = 1U;
-                (void)rover_cmd_g4_pack(raw, &cmd_g4, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_g4);
-                (void)sim_twai_send(ROVER_CMD_G4_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                (void)rover_h7_tof_dist_init(&tof);
-                tof.tof_front_mm = SIM_TOF_CLEAR_MM;
-                tof.tof_left_mm = SIM_TOF_CLEAR_MM;
-                tof.tof_right_mm = SIM_TOF_CLEAR_MM;
-                (void)rover_h7_tof_dist_pack(raw, &tof, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_tof);
-                (void)sim_twai_send(ROVER_H7_TOF_DIST_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                (void)rover_g4_sonar_dist_init(&sonar);
-                sonar.sonar_front_mm = SIM_SONAR_CLEAR_MM;
-                sonar.sonar_left_mm = SIM_SONAR_CLEAR_MM;
-                sonar.sonar_right_mm = SIM_SONAR_CLEAR_MM;
-                (void)rover_g4_sonar_dist_pack(raw, &sonar, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_sonar);
-                (void)sim_twai_send(ROVER_G4_SONAR_DIST_FRAME_ID, raw);
-                break;
+        uint8_t count = 0U;
+        if (sim_tx_build_cycle(&s_gen, (sim_scenario_t)scen_idx, cycle_idx, batch, &count)) {
+            for (uint8_t i = 0U; i < count; i++) {
+                (void)sim_twai_send(&batch[i]);
+                if ((uint8_t)(i + 1U) < count) {
+                    vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
+                }
             }
-
-            case SIM_SCEN_H7_FAIL: {
-                struct rover_cmd_g4_t cmd_g4;
-                struct rover_g4_sonar_dist_t sonar;
-
-                (void)rover_cmd_g4_init(&cmd_g4);
-                cmd_g4.v_cmd_mms = SIM_DEGRADED_V_MMS;
-                cmd_g4.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
-                cmd_g4.op_mode = (uint8_t)ROVER_MODE_DEGRADED_L1;
-                cmd_g4.fsm_state = 2U;
-                (void)rover_cmd_g4_pack(raw, &cmd_g4, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_g4);
-                (void)sim_twai_send(ROVER_CMD_G4_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                (void)rover_g4_sonar_dist_init(&sonar);
-                sonar.sonar_front_mm = SIM_SONAR_CLEAR_MM;
-                sonar.sonar_left_mm = SIM_SONAR_CLEAR_MM;
-                sonar.sonar_right_mm = SIM_SONAR_CLEAR_MM;
-                (void)rover_g4_sonar_dist_pack(raw, &sonar, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_sonar);
-                (void)sim_twai_send(ROVER_G4_SONAR_DIST_FRAME_ID, raw);
-                break;
-            }
-
-            case SIM_SCEN_G4_FAIL: {
-                struct rover_cmd_h7_t cmd_h7;
-                struct rover_h7_tof_dist_t tof;
-
-                (void)rover_cmd_h7_init(&cmd_h7);
-                cmd_h7.v_cmd_mms = SIM_DEGRADED_V_MMS;
-                cmd_h7.brake_mode = (uint8_t)ROVER_BRAKE_NONE;
-                cmd_h7.op_mode = (uint8_t)ROVER_MODE_DEGRADED_L1;
-                cmd_h7.fsm_state = 2U;
-                (void)rover_cmd_h7_pack(raw, &cmd_h7, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_h7);
-                (void)sim_twai_send(ROVER_CMD_H7_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                (void)rover_h7_tof_dist_init(&tof);
-                tof.tof_front_mm = SIM_TOF_CLEAR_MM;
-                tof.tof_left_mm = SIM_TOF_CLEAR_MM;
-                tof.tof_right_mm = SIM_TOF_CLEAR_MM;
-                (void)rover_h7_tof_dist_pack(raw, &tof, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_tof);
-                (void)sim_twai_send(ROVER_H7_TOF_DIST_FRAME_ID, raw);
-                break;
-            }
-
-            case SIM_SCEN_DUAL_FAIL:
-                /* Nessun frame trasmesso per simulare morte di entrambe le board */
-                break;
-
-            case SIM_SCEN_ESTOP_CRC: {
-                struct rover_estop_h7_t estop;
-                struct rover_cmd_h7_t bad_cmd;
-                uint8_t bad_seq = seq_h7;
-
-                (void)rover_estop_h7_init(&estop);
-                estop.reason = 1U;
-                estop.source_board = (uint8_t)ROVER_BOARD_H7;
-                (void)rover_estop_h7_pack(raw, &estop, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &seq_estop);
-                (void)sim_twai_send(ROVER_ESTOP_H7_FRAME_ID, raw);
-
-                vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
-
-                /* Inietta 1 bit flip sul CRC-8 senza alterare il contatore seq_h7 */
-                (void)rover_cmd_h7_init(&bad_cmd);
-                bad_cmd.v_cmd_mms = 0;
-                bad_cmd.brake_mode = (uint8_t)ROVER_BRAKE_EMERGENCY;
-                bad_cmd.op_mode = (uint8_t)ROVER_MODE_STOP;
-                (void)rover_cmd_h7_pack(raw, &bad_cmd, ROVER_CAN_DLC);
-                (void)rover_msg_tx_finalize(raw, &bad_seq);
-                raw[ROVER_MSG_CRC_INDEX] ^= SIM_CRC_FLIP_MASK;
-                (void)sim_twai_send(ROVER_CMD_H7_FRAME_ID, raw);
-                break;
-            }
-
-            default:
-                break;
         }
+        cycle_idx++;
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(ROVER_PERIOD_SUPERVISOR_MS));
     }
 }
+#endif
 
 /**
- * @brief Entry point del simulatore CAN ESP32 (T06).
+ * @brief Entry point del simulatore/monitor CAN ESP32 (T06 / T30 / T38).
  */
 void app_main(void)
 {
-    g_rx_queue = xQueueCreate(SIM_RX_QUEUE_LEN, sizeof(rover_can_frame_t));
+    static StaticQueue_t s_rx_queue_buf;
+    static uint8_t s_rx_queue_storage[SIM_RX_QUEUE_LEN * sizeof(rover_can_frame_t)];
+    static StackType_t s_rx_stack[SIM_TASK_STACK_BYTES];
+    static StaticTask_t s_rx_tcb;
+#ifndef CONFIG_SIM_PROFILE_MONITOR
+    static StackType_t s_tx_stack[SIM_TASK_STACK_BYTES];
+    static StaticTask_t s_tx_tcb;
+#endif
+    const char *mode_str = (SIM_TWAI_LOOPBACK != 0U)
+                               ? "LOOPBACK"
+                               : ((SIM_TWAI_LISTEN_ONLY != 0U) ? "LISTEN_ONLY" : "NORMAL");
+#ifdef CONFIG_SIM_PROFILE_MONITOR
+    const char *prof_str = "MONITOR";
+#else
+    const char *prof_str = "SCENARIOS";
+#endif
+
+    g_rx_queue = xQueueCreateStatic(SIM_RX_QUEUE_LEN,
+                                    (UBaseType_t)sizeof(rover_can_frame_t),
+                                    s_rx_queue_storage,
+                                    &s_rx_queue_buf);
     if (g_rx_queue == NULL) {
-        ESP_LOGE(TAG, "Errore creazione coda RX CAN");
+        ESP_LOGE(TAG, "Errore creazione coda statica RX CAN");
     } else {
         esp_err_t err = sim_twai_init();
 
@@ -450,24 +430,30 @@ void app_main(void)
             ESP_LOGE(TAG, "Errore init TWAI: %d", (int)err);
         } else {
             ESP_LOGI(TAG,
-                     "ESP32 CAN Simulator avviato | %u bps | TX=%d RX=%d | mode=%s",
+                     "ESP32 CAN Simulator avviato | %u bps | TX=%d RX=%d | twai=%s | profile=%s | IDs=%u",
                      (unsigned int)ROVER_CAN_BITRATE_BPS,
                      (int)SIM_PIN_CAN_TX,
                      (int)SIM_PIN_CAN_RX,
-                     (SIM_TWAI_LOOPBACK != 0U) ? "LOOPBACK" : "NORMAL");
+                     mode_str,
+                     prof_str,
+                     (unsigned int)SIM_CHAN_COUNT);
 
-            (void)xTaskCreate(sim_rx_task,
-                              "sim_rx",
-                              SIM_TASK_STACK_BYTES,
-                              NULL,
-                              SIM_RX_TASK_PRIO,
-                              NULL);
-            (void)xTaskCreate(sim_tx_task,
-                              "sim_tx",
-                              SIM_TASK_STACK_BYTES,
-                              NULL,
-                              SIM_TX_TASK_PRIO,
-                              NULL);
+            (void)xTaskCreateStatic(sim_rx_task,
+                                    "sim_rx",
+                                    SIM_TASK_STACK_BYTES,
+                                    NULL,
+                                    SIM_RX_TASK_PRIO,
+                                    s_rx_stack,
+                                    &s_rx_tcb);
+#ifndef CONFIG_SIM_PROFILE_MONITOR
+            (void)xTaskCreateStatic(sim_tx_task,
+                                    "sim_tx",
+                                    SIM_TASK_STACK_BYTES,
+                                    NULL,
+                                    SIM_TX_TASK_PRIO,
+                                    s_tx_stack,
+                                    &s_tx_tcb);
+#endif
         }
     }
 }
