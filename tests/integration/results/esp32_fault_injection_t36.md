@@ -73,11 +73,17 @@ I (1699) BRIDGE_TIMING: task_status     |  100 |  100000 |    600 |    13 |    1
 
 - **Branch:** `esp32/uart-live-g0`
 - **Hardware:** `ESP32-S3-N16R8` (`/dev/cu.usbmodem101`, ESP-IDF v6.1.1) collegato via `UART1` reale (`GPIO 6 TX -> J1-4 / PB7`, `GPIO 7 RX <- J1-5 / PB6`, `GND <-> J1-10/11/12`, `460800 baud 8N1`) a `STEVAL-ROBKIT1-2` (`STM32G071CB`, alimentazione `3,3 V` da `STLINK-V3PWR`, motori spenti, log `tDiag` su `USART2` `/dev/cu.usbmodem11402 @ 115200 baud`).
-- **Configurazione:** `CONFIG_BRIDGE_FAULT_INJECTION=y` + `CONFIG_BRIDGE_FAULT_INJ_G0_LIVE_TEST=y` su ESP32-S3 (TWAI loopback + `UART1` reale bidirezionale con telemetria G0 `0x40`/`0x41`/`0x50` a `80 frame/s`).
-- **Verifiche statiche e host:** `esp32_fault_inj` `6/6 PASS` · `esp32_uart` `56/56 PASS` · `esp32_arbiter` `PASS` · `esp32_can` `53/53 PASS` · `esp32` `25/25 PASS` · `cppcheck --addon=misra` = **0 violazioni**.
-- **Nota:** questa prova chiude sul kit reale il punto aperto di `g0_uart_link_esp32.md` sez. 6 (*«Comando ripetuto e cornici corrotte sono provati solo al computer»*).
+- **Firmware caricato sui due nodi:**
+  - `ESP32-S3`: branch `esp32/uart-live-g0` (`CONFIG_BRIDGE_FAULT_INJECTION=y` + `CONFIG_BRIDGE_FAULT_INJ_G0_LIVE_TEST=y`, TWAI loopback + `UART1` reale bidirezionale con telemetria G0 `0x40`/`0x41`/`0x50` a `80 frame/s`).
+  - `STM32G0`: branch `g0/gradini` (PR `#62`), commit **`f664cdf`**, compilato con `-DG0_PROVE_MOTORI=1` (motori disalimentati e sequenza prove inattiva; task `tCommRx`, `tTelemetry` e `tDiag` identici a `main` post-PR `#56`).
+- **Verifiche statiche e host:** `esp32_fault_inj` `6/6 PASS` · `esp32_uart` `56/56 PASS` · `esp32_arbiter` `48/48 PASS` · `esp32_can` `53/53 PASS` · `esp32` `25/25 PASS` · `cppcheck --addon=misra` = **0 violazioni** · `doxygen` strict = **0 warning**.
+- **Ambito di copertura rispetto a `g0_uart_link_esp32.md` sez. 6:** questa prova chiude su hardware reale la sola parte delle **cornici corrotte** (`UART_CRC`, `CAN_CRC`) e dello **scarto di singole sequenze duplicate/vecchie** (`SEQ_DUP`, `SEQ_OLD`). Il caso del **comando congelato** (stessa cornice e stessa sequenza ripetute in modo continuo per `> 250 ms` finché il G0 scade in `st=2` e vi resta fino al primo comando nuovo) **non** è esercitato da questo bench e resta validato solo nei test host (`tests/unit/g0_uart`).
 
-### 4.1 Risultati Incrociati `ESP32-S3` <-> `STM32G0` (2 run consecutivi, `PASS`)
+### 4.1 Risultati Incrociati `ESP32-S3` <-> `STM32G0` (Run 2 e Run 3 `PASS` + nota Run 1)
+
+> **Criterio di verifica:** il verdetto automatico `FI_G0_LIVE=PASS` stampato sul log seriale controlla solo le asserzioni lato `ESP32-S3`; le risposte del `STM32G0` (`CMD st/id/v/fr/stop`, `RX crc/seq/linea`, `M=0`) sono state verificate manualmente sui log sincronizzati di `USART2`.
+>
+> **Nota sulla Run 1:** la Run 1 ha mostrato esattamente lo stesso comportamento hardware delle Run 2 e 3 su entrambe le schede (`rx_ok=101`, `fi_corr=4` -> G0 `RX crc +2 / seq +2`, blackout `1200 ms` `st=2 -> st=1`, `UART_RX` loss `fi_rx_drop=560 B`, `to_ev=1`, `err_ucrc=0`, failover `151 ms` `ign_iso=49`, dual timeout `201 ms`, `estop_tx_1200ms=24`, G0 `st=3`, `rx_ok_tot=671` con `0` errori e `0` deadline miss su entrambi i nodi), ma aveva stampato `FI_G0_LIVE=FAIL` per un bug nell'asserzione iniziale del bench (controllava `BRIDGE_ARB_FAULT_G0_TIMEOUT != 0` *dopo* il recovery anziché durante la perdita, mentre `bridge_arbiter_update_g0_liveness()` azzera correttamente il bit al recovery). Dopo la correzione dell'asserzione e della misura di `lat` da `last_rx_ok_ms`, sono state eseguite le **Run 2 e Run 3** riportate in tabella (entrambe `FI_G0_LIVE=PASS`).
 
 | Fase | Guasto iniettato (`ESP32`) | Misura lato `ESP32-S3` (Run 2 / Run 3) | Risposta osservata su `STM32G0` (`USART2`) | Esito |
 |---|---|---|---|---|
@@ -101,6 +107,7 @@ I (1699) BRIDGE_TIMING: task_status     |  100 |  100000 |    600 |    13 |    1
 | `G0 / tSafety, tMotor, tCommRx, tTelemetry, tImuOdo, tDiag` | `10..100` | — | `tCommRx 369`, `tTelemetry 367`, `tImuOdo 969` | — | **`0` (`M=0`)** |
 
 - **CPU idle `ESP32-S3`:** `IDLE1 = 92%`, `IDLE0 = 95%`. **Stack libero minimo `G0`:** `tSafety S = 376` byte.
+- **Nota sul confronto con `tools/rtsa_schedulability/system_model.json`:** i WCET misurati su `ESP32` in questa prova (`task_estop 680 us`, `task_can_rx_fwd 813 us`, `task_timeout 915 us`) sono superiori ai valori `MEASURED_T32_REAL` in `system_model.json` (`303 / 406 / 533 us`) perché includono l'overhead del banco di test (`CONFIG_BRIDGE_FAULT_INJECTION=y` con i 4 hook runtime protetti da spinlock + re-iniezione in loopback TWAI della telemetria G0 reale a `80 fps` + logging su Core 0). Anche inserendo questi WCET di banco nel modello di schedulabilità il sistema resta interamente schedulabile (`0` deadline miss); il firmware operativo mantiene `CONFIG_BRIDGE_FAULT_INJECTION=n` (`0` overhead dagli hook).
 
 ### 4.3 Estratto Log Sincronizzato (`Run 2`, `ESP32-S3` + `STM32G0`)
 
