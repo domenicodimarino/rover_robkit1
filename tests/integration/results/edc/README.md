@@ -9,10 +9,10 @@
 
 ## 1. Configurazione sperimentale
 
-- **Meccanica:** telaio stampato v2.0 con `STM32G0`, motori, encoder, batteria e `ESP32-S3` + powerbank, ruote a terra su pavimento piano. **Nota massa:** a bordo **mancavano `STM32H7` e `STM32G4`** (circa `900 g` in meno rispetto alla configurazione finale a 4 schede).
+- **Meccanica:** telaio stampato v2.0 con `STM32G0`, motori, encoder, batteria e `ESP32-S3` + powerbank, ruote a terra su pavimento piano. **Nota massa:** **massa in prova circa `900 g`, senza `STM32H7` e `STM32G4`**.
 - **Alimentazione motori (`VBAT` su `J1`):**
   - **Serie `5xAA NiMH` (cariche):** `6,40 V` misurati a vuoto al multimetro (`20261223_1626..1639_*`), calo sotto carico `~0,2 V`.
-  - **Serie `4xAA` alcaline (parzialmente scariche):** `5,55 V` a vuoto (`20261223_g0_motor_4aa_*`, derivate da `D_vel2`, `D_gr2`, `D_zm2`, `D_zm3`), calo sotto carico `~0,9–1,0 V` (resistenza interna elevata delle alcaline).
+  - **Serie `4xAA` alcaline (parzialmente scariche):** `5,62 V` a vuoto misurati esternamente al pacco e `5,55 V` sulla breadboard a fine prove (`20261223_g0_motor_4aa_*`, derivate da `D_vel2`, `D_gr2`, `D_zm2`, `D_zm3`), calo sotto carico `~0,9–1,0 V` (ipotesi: resistenza interna delle alcaline e/o caduta su contatti e cavi, non separatamente misurati).
 - **Alimentazione logica (`3V3` su `J1-2`):** `ESP32-S3` alimentata da powerbank (`V_target` letta dallo ST-LINK `~3,08 V`).
 - **Campionamento:** `Ts = 10 ms` esatti (`1950/1950` campioni per ciascuna corsa, `saturati = 0`). Conteggio `limitati_canale_a`: `0` su gradini/zona morta `5xAA` e `9` su velocità `5xAA`; `45` su gradini `4xAA`, `365` su velocità `4xAA`, `0` su zona morta `4xAA`.
 
@@ -57,7 +57,7 @@
 - **Sinistra (`#17`, `-0,70 -> -0,90` nella corsa velocità):** il fit si ferma al limite superiore della ricerca (`tau_fit = 0,500 s`, `R² = -0,24`). Escludendo questo singolo gradino non riuscito, la media sinistra di `tau_fit` scende da `96,9 ms` a **`73,2 ms`** (in linea con la mediana di `76,6 ms`).
 - **Destra (`#9` e `#10` nei gradini):** al ritorno `-0,80 -> -0,60` la ruota destra scende a **`107 mm/s`** (`-3,30 rad/s`) contro **`158 mm/s`** (`-4,85 rad/s`) della sinistra; quel gradino (`tau_fit = 167,6 ms`) e il successivo (`-0,60 -> -0,40`, `tau_fit = 280,9 ms`) alzano la media di destra a `101,8 ms` rispetto alla mediana di **`87,5 ms`**.
 
-### 3.2 Confronto con serie `4xAA` alcaline (`5,55 V` a vuoto, forte calo sotto carico)
+### 3.2 Confronto con serie `4xAA` alcaline (`5,62 V` pacco esterno / `5,55 V` su breadboard a fine prove)
 
 | Grandezza (`4xAA` alcaline) | Ruota Sinistra (L) | Ruota Destra (R) | Unità | Fonte |
 |---|---:|---:|---|---|
