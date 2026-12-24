@@ -93,9 +93,9 @@ digraph G4_Component_Architecture {
                 <TR><TD>Spor. T&ge;10 ms, D=2 ms</TD></TR>
                 </TABLE>>];
 
-            t_joy [label=<
+            t_temp [label=<
                 <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4" COLOR="#0f766e" BGCOLOR="white" STYLE="ROUNDED">
-                <TR><TD><B>task_joy_temp</B> (prio 35)</TD></TR>
+                <TR><TD><B>task_temp</B> (prio 35)</TD></TR>
                 <TR><TD>T = D = 10 ms</TD></TR>
                 </TABLE>>];
 
@@ -191,11 +191,11 @@ digraph G4_Component_Architecture {
     hw_sonar  -> drv_tim  [label="Echo IC"];
 
     drv_exti -> t_stop [label="NotifyFromISR"];
-    drv_adc  -> t_joy;
+    drv_adc  -> t_temp;
     drv_tim  -> t_snr;
 
     t_stop -> mod_mode [label="ESTOP"];
-    t_joy  -> t_sup    [label="temp/batt"];
+    t_temp -> t_sup    [label="temp/batt"];
     t_snr  -> t_sup    [label="dist F/L/R"];
     t_sup  -> ec_sup   [label="step()"];
     t_sup  -> t_tx     [label="TaskNotify", color="#ca8a04", penwidth=1.4];

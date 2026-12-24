@@ -22,7 +22,7 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    participant SNR as task_sonar / task_joy_temp
+    participant SNR as task_sonar / task_temp
     participant SUP as task_supervision (g4_supervisor)
     participant TX as task_tx (FDCAN1 + USART3)
     participant H7 as STM32H7 (P1)
@@ -41,7 +41,7 @@ sequenceDiagram
         SUP->>TX: xTaskNotifyGive
         TX->>ESP: CAN 0x21 CMD_G4 (ESP32 failover a 150 ms)
     else Disaccordo 3 cicli (60 ms) o Guasto Grave
-        SUP->>ESP: CAN 0x11 ESTOP_G4 immediato (Catena 6: 2.06 ms -> G0)
+        SUP->>ESP: CAN 0x11 ESTOP_G4 immediato (Catena 6: 4.54 ms -> G0)
     end
 ```
 

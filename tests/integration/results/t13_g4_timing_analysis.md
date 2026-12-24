@@ -15,7 +15,7 @@ Il firmware real-time di `STM32G4` utilizza allocazione **interamente statica** 
 | Task | `task_id` | Prio | Tipo | Periodo $T$ [ms] | Deadline $D$ [us] | Modalita attive | Funzione |
 |---|---:|---:|---|---:|---:|---|---|
 | `task_stop` | 0 | 40 | Sporadico | `10` (min) | `2000` | `NORMAL`, `DEGRADED`, `STOP` | Arresto immediato (`EXTI` `PB1/PB2` prio NVIC `5`, fault critici o `3x` deadline miss), emissione `ESTOP_G4 (0x011)` e inibizione TX |
-| `task_joy_temp` | 1 | 35 | Periodico | `10` | `10000` | `NORMAL`, `DEGRADED` | Acquisizione ADC DMA (`TMP36`, batteria, stato analogico) e monitor persistenza `g4_env_monitor` |
+| `task_temp` | 1 | 35 | Periodico | `10` | `10000` | `NORMAL`, `DEGRADED` | Acquisizione ADC DMA (`TMP36`, batteria `VBAT`) e monitor persistenza `g4_env_monitor` |
 | `task_supervision` | 2 | 30 | Periodico | `20` | `20000` | Solo `NORMAL` | Supervisore `g4_supervisor` intero puro (`T32`), controllo direzione encoder (`v_R - v_L`), consenso `H7 <-> G4` |
 | `task_degraded` | 3 | 30 | Periodico | `20` | `20000` | Solo `DEGRADED` | Supervisione autonoma G4 con H7 isolata (`DEGRADED_L1` `120 mm/s` o `DEGRADED_L2` `100 mm/s`, no retro, emergenza `<= 1000 mm`) |
 | `task_tx` | 4 | 25 | Catena | `20` | `20000` | `NORMAL`, `DEGRADED` | Impacchettamento e trasmissione frame CAN (`FDCAN1`) e copia di riserva `USART3` (`HAL_UART_Transmit_IT`), risvegliato da `supervision`/`degraded` |
@@ -43,7 +43,7 @@ $$U_D = \sum_{i=1}^{n} \frac{C_i}{D_i} \le U_{LL}(n) = n\left(2^{1/n} - 1\right)
 | Task | Prio | $T$ [ms] | $D$ [us] | $C_i$ (`WCET`) [us] | $R_i$ misurato (`f_i - r_i`) [us] | $C_i / T_i$ | $C_i / D_i$ | Margine $D_i - R_i$ [us] | Miss |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `task_stop` | 40 | 10 (min) | 2000 | 141 | **150** | 1.41% | 7.05% | 1850 (`92.50%`) | 0 |
-| `task_joy_temp` | 35 | 10 | 10000 | 337 | **337** | 3.37% | 3.37% | 9663 (`96.63%`) | 0 |
+| `task_temp` | 35 | 10 | 10000 | 337 | **337** | 3.37% | 3.37% | 9663 (`96.63%`) | 0 |
 | `task_supervision` *(solo `NORMAL`)* | 30 | 20 | 20000 | 997 | **1030** | 4.98% | 4.98% | 18970 (`94.85%`) | 0 |
 | `task_degraded` *(solo `DEGRADED`)* | 30 | 20 | 20000 | 667 | **999** | 3.33% | 3.33% | 19001 (`95.00%`) | 0 |
 | `task_tx` | 25 | 20 | 20000 | 422 | **449** | 2.11% | 2.11% | 19551 (`97.76%`) | 0 |
@@ -58,9 +58,9 @@ $$U_D = \sum_{i=1}^{n} \frac{C_i}{D_i} \le U_{LL}(n) = n\left(2^{1/n} - 1\right)
 | **`DEGRADED` (`L1/L2`)** | 6 | `11.92%` | **`17.57%`** | `73.48%` | **`55.91%`** | `10.51%` (`IDLE = 89.48%`) | **PASS** |
 
 - Poiche $U_D \ll U_{LL}(6)$ in entrambe le modalita operative (con oltre `54` punti percentuali di margine), la schedulabilita e garantita gia dal test sufficiente del corso senza necessita di costruire l'intera schedulazione esplicita.
-- **Validazione empirica su hardware reale (`NUCLEO-G474RE`):** **`0` deadline miss** su **`1684`** esecuzioni cumulate negli Scenari 1..4 (`2` stop, `716` joy_temp, `154` supervision, `204` degraded, `358` tx, `179` sonar, `71` diag) e **`prec_viol = 0`** (`154 + 204 = 358` attivazioni esatte di `task_tx`).
+- **Validazione empirica su hardware reale (`NUCLEO-G474RE`):** **`0` deadline miss** su **`1684`** esecuzioni cumulate negli Scenari 1..4 (`2` stop, `716` temp, `154` supervision, `204` degraded, `358` tx, `179` sonar, `71` diag) e **`prec_viol = 0`** (`154 + 204 = 358` attivazioni esatte di `task_tx`).
 - **Verifica preemption all'istante critico:** i tempi di risposta misurati $R_i = f_i - r_i$ riflettono direttamente le preemption in catena dai task piu prioritari:
-  - `task_joy_temp` (`337 us`) -> `task_supervision` (`+997 us`, WCRT `1030 us`) -> `task_tx` (`+422 us`, WCRT catena `449 us` dal proprio rilascio) -> `task_sonar` (`+380 us`, WCRT `1860 us`) -> `task_diag` (`+750 us`, WCRT **`2618 us`**, coerente con `1860 + 750 = 2610 us` + overhead context switch).
+  - `task_temp` (`337 us`) -> `task_supervision` (`+997 us`, WCRT `1030 us`) -> `task_tx` (`+422 us`, WCRT catena `449 us` dal proprio rilascio) -> `task_sonar` (`+380 us`, WCRT `1860 us`) -> `task_diag` (`+750 us`, WCRT **`2618 us`**, coerente con `1860 + 750 = 2610 us` + overhead context switch).
   - La somma dei WCET di tutti i task periodici rilasciati simultaneamente a $t = 0$ e `2886 us` (`3027 us` includendo anche `task_stop`), completata interamente entro `~3.0 ms` dentro la finestra minima di `10 ms`.
 
 ---
@@ -73,7 +73,7 @@ $$U_D = \sum_{i=1}^{n} \frac{C_i}{D_i} \le U_{LL}(n) = n\left(2^{1/n} - 1\right)
 t [ms]   0     0.34   1.34  1.76  2.14   2.89                    10.0  10.34                20.0
          |      |      |     |     |      |                       |     |                    |
 P40 stop [..*]  (sporadico: se attivo a t=0, prelaziona subito in ~9 us e termina in 150 us)
-P35 joy  [====]                                                   [====]                     [====]
+P35 tmp  [====]                                                   [====]                     [====]
 P30 sup        [============]                                                                      [====...
 P25 tx                       [=====]  (risvegliato via Task Notification al termine di sup)
 P20 snr                             [====]
@@ -82,7 +82,7 @@ IDLE                                                 [-----------]     [--------
          |<---------- busy window ~2.89 ms --------->|
 ```
 
-- **Iperperiodo dei task periodici G4:** $\text{lcm}(10, 20, 40, 100) = \mathbf{200\text{ ms}}$ (`20` attivazioni di `task_joy_temp`, `10` di `task_supervision`/`task_tx`, `5` di `task_sonar`, `2` di `task_diag`).
+- **Iperperiodo dei task periodici G4:** $\text{lcm}(10, 20, 40, 100) = \mathbf{200\text{ ms}}$ (`20` attivazioni di `task_temp`, `10` di `task_supervision`/`task_tx`, `5` di `task_sonar`, `2` di `task_diag`).
 - Anche nel ciclo peggiore multiplo di `200 ms` (tutti i task rilasciati insieme), la CPU resta occupata per meno di `3.1 ms` su `10 ms` nel primo intervallo e poi per `< 1.8 ms` ogni `20 ms`, lasciando **`87.8%` di tempo `IDLE`**.
 
 ### 3.2 Sequenza Anti-Crosstalk 3 Sonar `F-L-F-R` (`160 ms`) e Canali di Uscita
@@ -112,23 +112,23 @@ Frequenze effettive di aggiornamento:
 | 2 | `DEGRADED_L1` (`H7` isolata, `3 s`) | Transizione cooperativa via `EventGroup` senza `vTaskSuspend` | `task_supervision` fermo, `task_degraded = 150` run, `task_tx` allineato (`prec_viol = 0`), `0` miss |
 | 3 | `STOP` + recovery (`non fermo` / `da fermo`) | Rifiuto recovery in movimento; latch permanente `H7` isolata | `recovery_non_fermo = RIFIUTATO`, `recovery_da_fermo = ACCETTATO -> DEGRADED_L1` |
 | 4 | E-Stop immediato | Preemption immediata di `task_stop` (prio `40`) | `WCET = 141 us`, `WCRT = 150 us` (`~9 us` dispatch, `D = 2000 us`) |
-| 5 | Fault injection `3x` deadline miss | Rilevazione `3` miss consecutivi su `task_joy_temp` (`D = 10 ms`) | `miss = 3/3` (`R = 10487 us`) -> `mode = STOP`, `reason = DEADLINE_MISS_3X`, `tx_inhibited = 1`, `task_stop` `WCRT = 148 us` (`0` miss) |
+| 5 | Fault injection `3x` deadline miss | Rilevazione `3` miss consecutivi su `task_temp` (`D = 10 ms`) | `miss = 3/3` (`R = 10487 us`) -> `mode = STOP`, `reason = DEADLINE_MISS_3X`, `tx_inhibited = 1`, `task_stop` `WCRT = 148 us` (`0` miss) |
 
 ---
 
 ## 5. Contributo della Tratta `STM32G4` (`P2`) alle Catene End-to-End (`<= 250 ms`)
 
-Allineato ai valori di `t13_global_schedulability_preliminary.md` e `t13_esp32_can_timing_analysis.md`:
+Allineato ai valori di `t13_global_schedulability_preliminary.md` (`system_model.json` v1.2, post-misure G0 `t13_g0_timing_analysis.md`):
 
 | Catena critica | Contributo `P2` (`Sonar + G4`) [ms] | Totale end-to-end [ms] | Limite [ms] | Margine [ms] | Esito |
 |---|---:|---:|---:|---:|---|
-| Catena 1 (`NORMAL` via H7): Sonar F -> G4 -> H7 -> ESP32 -> G0 | `80.00 + 18.00 + 20.00 + 3.45 = 121.45` | **174.00** | 250 | 76.00 | PASS |
-| Catena 2 (`NORMAL` via H7, `< 75 cm`): Sonar L/R -> G4 -> H7 -> ESP32 -> G0 | `160.00 + 4.40 + 20.00 + 3.45 = 187.85` | **240.40** | 250 | 9.60 | PASS |
-| Catena 3 (`DEGRADED` solo G4): Sonar F -> G4 -> ESP32 -> G0 | `80.00 + 18.00 + 20.00 + 2.79 = 120.79` | **140.52** | 250 | 109.48 | PASS |
-| Catena 4 (`DEGRADED` solo G4): Sonar L/R -> G4 -> ESP32 -> G0 | `160.00 + 18.00 + 20.00 + 2.79 = 200.79` | **220.52** | 250 | 29.48 | PASS |
-| Catena 6 (`ESTOP_G4` diretto): G4 `task_stop` -> CAN `0x11` -> ESP32 -> G0 | `0.181` (`WCRT_mis = 0.150 ms`) | **2.06** | 250 | 247.94 | PASS |
+| Catena 1 (`NORMAL` via H7): Sonar F -> G4 -> H7 -> ESP32 -> G0 | `80.00 + 18.00 + 20.00 + 3.45 = 121.45` | **172.93** | 250 | 77.07 | PASS |
+| Catena 2 (`NORMAL` via H7, `< 75 cm`): Sonar L/R -> G4 -> H7 -> ESP32 -> G0 | `160.00 + 4.40 + 20.00 + 3.45 = 187.85` | **239.33** | 250 | 10.67 | PASS |
+| Catena 3 (`DEGRADED` solo G4): Sonar F -> G4 -> ESP32 -> G0 | `80.00 + 18.00 + 20.00 + 2.79 = 120.79` | **141.49** | 250 | 108.51 | PASS |
+| Catena 4 (`DEGRADED` solo G4): Sonar L/R -> G4 -> ESP32 -> G0 | `160.00 + 18.00 + 20.00 + 2.79 = 200.79` | **221.49** | 250 | 28.51 | PASS |
+| Catena 6 (`ESTOP_G4` diretto): G4 `task_stop` -> CAN `0x11` -> ESP32 -> G0 | `0.181` (`WCRT_mis = 0.150 ms`) | **4.54** | 250 | 245.46 | PASS |
 
-- **Osservazione chiave sulla Catena 2:** il contributo dominante e la finestra fisica anti-crosstalk dei sonar laterali (`160 ms`), non il calcolo su STM32G4 (che incide per soli **`3.45 ms`** di worst-case tra `task_supervision` e `task_tx`, ovvero l'`1.4%` del budget di `250 ms`). In caso di emergenza critica (`< 75 cm`), `G4` invia comunque direttamente `ESTOP_G4 (0x011)` (`2.06 ms` fino al `G0`).
+- **Osservazione chiave sulla Catena 2:** il contributo dominante e la finestra fisica anti-crosstalk dei sonar laterali (`160 ms`), non il calcolo su STM32G4 (che incide per soli **`3.45 ms`** di worst-case tra `task_supervision` e `task_tx`, ovvero l'`1.4%` del budget di `250 ms`). In caso di emergenza critica (`< 75 cm`), `G4` invia comunque direttamente `ESTOP_G4 (0x011)` (`4.54 ms` fino al `G0`, includendo `tCommRx` e l'eventuale coda UART di `0.304 ms` dietro un comando).
 
 ---
 
@@ -139,7 +139,7 @@ Tutti i moduli operativi G4 sviluppati per l'integrazione finale sono stati comp
 | Modulo operativo P2 | Task FreeRTOS destinatario | Budget stub `T10` [us] | Impronta ARM Cortex-M4F (`-Os`) | Caratteristiche temporali |
 |---|---|---:|---|---|
 | `g4_sonar_sched` (`T33`) | `task_sonar` (`40 ms`) | `380` | `367 B` Flash / `0 B` RAM | Logica `O(1)` intera, lettura capture `TIM1` non bloccante |
-| `g4_env_monitor` (`T33`) | `task_joy_temp` (`10 ms`) | `337` | `464 B` Flash / `0 B` RAM | Contatori interi `O(1)` su campioni ADC DMA |
+| `g4_env_monitor` (`T33`) | `task_temp` (`10 ms`) | `337` | `464 B` Flash / `0 B` RAM | Contatori interi `O(1)` su campioni ADC DMA |
 | `g4_supervisor` (`T32`) | `task_supervision` / `task_degraded` (`20 ms`) | `997` / `667` | `2664 B` Flash / `112 B` RAM | Intero puro (`0 float/double`), nessun ciclo non limitato (esecuzione attesa `< 50 us` @ `170 MHz`) |
 | `g4_uart_link` + `g4_uart_backup` (`T31`) | `task_tx` (`20 ms`) | `422` | `1204 B` Flash / `271 B` RAM | TX asincrona `HAL_UART_Transmit_IT` (`0 ms` di blocco) + ring RX `128 B` limitato a `64 B/call` |
 

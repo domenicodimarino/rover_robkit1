@@ -17,7 +17,7 @@
 
 static const g4_task_spec_t s_task_specs[G4_TASK_COUNT] = {
     { "task_stop",        G4_PERIOD_STOP_MIN_MS,    G4_DEADLINE_STOP_US,        G4_BUDGET_STOP_US,        true  },
-    { "task_joy_temp",    G4_PERIOD_JOY_TEMP_MS,    G4_DEADLINE_JOY_TEMP_US,    G4_BUDGET_JOY_TEMP_US,    true  },
+    { "task_temp",        G4_PERIOD_TEMP_MS,        G4_DEADLINE_TEMP_US,        G4_BUDGET_TEMP_US,        true  },
     { "task_supervision", G4_PERIOD_SUPERVISION_MS, G4_DEADLINE_SUPERVISION_US, G4_BUDGET_SUPERVISION_US, true  },
     { "task_degraded",    G4_PERIOD_DEGRADED_MS,    G4_DEADLINE_DEGRADED_US,    G4_BUDGET_DEGRADED_US,    true  },
     { "task_tx",          G4_PERIOD_TX_MS,          G4_DEADLINE_TX_US,          G4_BUDGET_TX_US,          true  },
