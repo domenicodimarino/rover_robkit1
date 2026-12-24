@@ -42,4 +42,12 @@ bool bridge_arbiter_bench_start(void);
 bool bridge_fault_inj_bench_start(void);
 #endif
 
+#ifdef CONFIG_BRIDGE_FAULT_INJ_G0_LIVE_TEST
+/**
+ * @brief Avvia su Core 0 il task di validazione hardware fault injection live ESP32 <-> STM32G0.
+ * @return true se il task e stato creato correttamente, false altrimenti.
+ */
+bool bridge_fault_inj_g0_live_start(void);
+#endif
+
 #endif /* BRIDGE_SCENARIOS_H */

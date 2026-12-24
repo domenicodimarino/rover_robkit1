@@ -66,3 +66,59 @@ I (1677) BRIDGE_TIMING: task_timeout    |   10 |   10000 |    300 |   107 |     
 I (1688) BRIDGE_TIMING: task_degraded   |   20 |   20000 |    500 |    28 |     21 |     29 |      34 |      39 |    0 |    0
 I (1699) BRIDGE_TIMING: task_status     |  100 |  100000 |    600 |    13 |    132 |    185 |     215 |     215 |    0 |    0
 ```
+
+---
+
+## 4. Estensione Live Bidirezionale `ESP32-S3 <-> STM32G0` (24 dicembre 2026)
+
+- **Branch:** `esp32/uart-live-g0`
+- **Hardware:** `ESP32-S3-N16R8` (`/dev/cu.usbmodem101`, ESP-IDF v6.1.1) collegato via `UART1` reale (`GPIO 6 TX -> J1-4 / PB7`, `GPIO 7 RX <- J1-5 / PB6`, `GND <-> J1-10/11/12`, `460800 baud 8N1`) a `STEVAL-ROBKIT1-2` (`STM32G071CB`, alimentazione `3,3 V` da `STLINK-V3PWR`, motori spenti, log `tDiag` su `USART2` `/dev/cu.usbmodem11402 @ 115200 baud`).
+- **Configurazione:** `CONFIG_BRIDGE_FAULT_INJECTION=y` + `CONFIG_BRIDGE_FAULT_INJ_G0_LIVE_TEST=y` su ESP32-S3 (TWAI loopback + `UART1` reale bidirezionale con telemetria G0 `0x40`/`0x41`/`0x50` a `80 frame/s`).
+- **Verifiche statiche e host:** `esp32_fault_inj` `6/6 PASS` · `esp32_uart` `56/56 PASS` · `esp32_arbiter` `PASS` · `esp32_can` `53/53 PASS` · `esp32` `25/25 PASS` · `cppcheck --addon=misra` = **0 violazioni**.
+- **Nota:** questa prova chiude sul kit reale il punto aperto di `g0_uart_link_esp32.md` sez. 6 (*«Comando ripetuto e cornici corrotte sono provati solo al computer»*).
+
+### 4.1 Risultati Incrociati `ESP32-S3` <-> `STM32G0` (2 run consecutivi, `PASS`)
+
+| Fase | Guasto iniettato (`ESP32`) | Misura lato `ESP32-S3` (Run 2 / Run 3) | Risposta osservata su `STM32G0` (`USART2`) | Esito |
+|---|---|---|---|---|
+| **1/5 Warm-up** | Nessuno (`0x20` + `0x21` @ `50 Hz`, `1200 ms`) | `g0_alive=1`, `rx_ok=101` (`w=63 i=25..26 o=12..13`), `uart_tx=60` | Uscita pulita da `STOP`, `CMD st=1 id=20 v=150 w=0 fr=0`, `0` errori | **PASS** |
+| **2/5 Corruzioni `UART_TX`** | 1× `CORRUPT_UART_CRC`, 1× `CORRUPT_CAN_CRC`, 1× `CORRUPT_SEQ_DUP`, 1× `CORRUPT_SEQ_OLD` su `0x20` | `fi_corr=4`, `g0_alive=1`, `mode=NORMAL` | **Esattamente `RX crc +2`, `RX seq +2`**, `id=0`, `val=0`, `risinc=0`, `linea=0`; stato resta `st=1` | **PASS** |
+| **3/5 Blackout `UART_TX`** | `POINT_UART_TX` + `ACT_DROP` per `1200 ms` (`> 250 ms`), poi ripresa | `fi_drop=58`, `tx_rec=60`, `g0_alive=1`, `mode=NORMAL` | Durante blackout: `CMD st=2 id=20 v=0 w=0 fr=1` (`timeout_rx` incrementato); alla ripresa: ritorno pulito a `st=1 id=20 v=150 fr=0`, `0` errori RX | **PASS** |
+| **4/5 Perdita `UART_RX`** | `inject_g0_uart_loss(500 ms)` (`> 250 ms`), poi ripresa | `lat=253 / 252 ms` (target `250 ms`), `flag=1` -> `0` al recovery, `to_ev=1`, `fi_rx_drop=560 B` (`40` frame), `rec=23 / 20 ms`, `rx_rec=51`, `err_ucrc=0` | G0 continua a trasmettere `80 fps` e ricevere `0x20` (`st=1`), `0` errori | **PASS** |
+| **5/5 Failover + Dual Stop** | `inject_h7_timeout(220 ms)` -> `inject_dual_timeout()` | `h7_lat=157 / 158 ms`, `ign_iso=49`, `dual_lat=209 / 202 ms`, `estop_tx_1200ms=24` (`20 Hz`), **`FI_G0_LIVE=PASS`** | Handover senza scadenza `id=20 v=150` -> `id=21 v=110` (`st=1`); poi `CMD st=3 v=0 w=0 fr=2` con `20 stop/s` e `tSafety` attivo (`E=9..14 us`) | **PASS** |
+
+- **Totale telemetria reale `G0 -> ESP32` per run:** `rx_ok = 670..672` frame (`0x40`: `419..420`, `0x41`: `167..168`, `0x50`: `84`), **`err_ucrc=0`, `err_mcrc=0`, `dup=0`, `old=0`, `resync=0`, `qdrop=0`**.
+
+### 4.2 Metriche Temporali Sotto Traffico Bidirezionale Reale (`80 fps` G0)
+
+| Nodo / Task | Periodo [ms] | Deadline [us] | WCET max [us] | WCRT max [us] | Deadline Miss |
+|---|---:|---:|---:|---:|---:|
+| `ESP32 / task_estop` | sporadico (`50 ms` repeat) | `2000` | `680` | **`735`** | `0` |
+| `ESP32 / task_can_rx_fwd` | `4` | `4000` | `813` | **`813`** | `0` |
+| `ESP32 / task_timeout` | `10` | `10000` | `915` | **`1165`** | `0` |
+| `ESP32 / task_degraded` | `20` | `20000` | `104` | **`204`** | `0` |
+| `ESP32 / task_status` | `100` | `100000` | `325` | **`803`** | `0` |
+| `G0 / tSafety, tMotor, tCommRx, tTelemetry, tImuOdo, tDiag` | `10..100` | — | `tCommRx 369`, `tTelemetry 367`, `tImuOdo 969` | — | **`0` (`M=0`)** |
+
+- **CPU idle `ESP32-S3`:** `IDLE1 = 92%`, `IDLE0 = 95%`. **Stack libero minimo `G0`:** `tSafety S = 376` byte.
+
+### 4.3 Estratto Log Sincronizzato (`Run 2`, `ESP32-S3` + `STM32G0`)
+
+```text
+[ 1.167s] [G0   ] CMD st=1 id=20 v=150 w=0 fr=0 n=31475 stop=2869 tx=62714 salt=0
+[ 1.171s] [G0   ] RX crc=2 id=0 seq=2 val=0 risinc=0 linea=0
+[ 1.381s] [ESP32] I (1544) FI_G0_LIVE: [1/5] WARMUP LIVE: g0_alive=1 rx_ok=101 (w=63 i=25 o=13) uart_tx=60
+[ 2.167s] [G0   ] CMD st=1 id=20 v=150 w=0 fr=0 n=31519 stop=2869 tx=62794 salt=0
+[ 2.171s] [G0   ] RX crc=4 id=0 seq=4 val=0 risinc=0 linea=0
+[ 2.729s] [ESP32] I (2892) FI_G0_LIVE: [2/5] UART_TX CORRUPT -> G0: fi_corr=4 uart_tx=125 g0_alive=1 (atteso su G0: crc+2 seq+2)
+[ 3.167s] [G0   ] CMD st=2 id=20 v=0 w=0 fr=1 n=31546 stop=2869 tx=62874 salt=0
+[ 4.167s] [G0   ] CMD st=1 id=20 v=150 w=0 fr=0 n=31557 stop=2869 tx=62954 salt=0
+[ 5.229s] [ESP32] I (5392) FI_G0_LIVE: [3/5] UART_TX BLACKOUT (1200 ms): fi_drop=58 tx_blk=2 tx_rec=60 g0_alive=1
+[ 6.361s] [ESP32] I (6524) FI_G0_LIVE: [4/5] UART_RX G0 LOSS (500 ms): lat=253 ms rec=23 ms flag=1 to_ev=1 fi_rx_drop=560 rx_rec=51 err_ucrc=0
+[ 7.167s] [G0   ] CMD st=1 id=21 v=110 w=0 fr=0 n=31695 stop=2869 tx=63194 salt=0
+[ 8.167s] [G0   ] CMD st=3 id=21 v=0 w=0 fr=2 n=31716 stop=2877 tx=63274 salt=0
+[ 8.999s] [ESP32] I (9162) FI_G0_LIVE: [5/5] FAILOVER+ESTOP LIVE: h7_lat=157 ms ign_iso=49 dual_lat=209 ms estop_tx_1200ms=24 | FI_G0_LIVE=PASS
+[ 9.009s] [ESP32] I (9162) FI_G0_LIVE: UART SUMMARY: tx=319 rx_ok=670 (w=419 i=167 o=84) err_ucrc=0 err_mcrc=0 dup=0 old=0 resync=0 qdrop=0
+```
+
+A fine sessione è stato riflashato su `ESP32-S3` il firmware operativo pulito di `main` (`CONFIG_BRIDGE_FAULT_INJECTION=n`).
