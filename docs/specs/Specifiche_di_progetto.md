@@ -282,7 +282,7 @@ La rotazione della regola 1 si interrompe se l'operatore rilascia la levetta o c
 
 | | H7 | G4 |
 |---|---|---|
-| Processore | Cortex-M7 550 MHz | Cortex-M4 170 MHz |
+| Processore | Cortex-M7 520 MHz | Cortex-M4 170 MHz |
 | Supervisione | completa: ToF, sonar (distanze ricevute da G4), bussola | reattiva a soglie: sonar più i dati di ToF, scalino e inclinazione ricevuti da H7 |
 | Controllo di direzione | Heading PID con bussola e giroscopio (MotionFX) | anello sulla differenza degli encoder, senza bussola (sez. 4.2) |
 | Notazione del modello | Stateflow **a grafico**: stati annidati, eventi, `after`/`duration` | Stateflow **a grafico flat**: un solo livello, nessun `after`/`duration`, contatori espliciti |
