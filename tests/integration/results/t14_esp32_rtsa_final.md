@@ -25,7 +25,7 @@ $$U_D = \sum_{i=1}^{n} \frac{C_i}{D_i} \le U_{LL}(n) = n\left(2^{1/n} - 1\right)
 | Budget stub `T14` (`350 / 400 / 300 / 500 / 600 us`) | `20.82%` / **`34.82%`** | `23.39%` / **`37.39%`** | `75.68%` / `74.35%` | PASS |
 | Codice operativo reale `T32-esp` (`303 / 406 / 533 / 31 / 209 us`) | `18.72%` / **`30.84%`** | `18.87%` / **`30.99%`** | `75.68%` / `74.35%` | PASS |
 
-Latenza end-to-end sensore → motore verificata sotto il limite di **`250 ms`** su tutte le 6 catene critiche (`t13_global_schedulability_preliminary.md`, `test_schedulability.py 7/7 PASS`): Catena 1 `174.00 ms`, Catena 2 `240.40 ms` (margine `9.60 ms`), Catena 3 `140.52 ms`, Catena 4 `220.52 ms`, Catena 5 `117.20 ms`, Catena 6 `ESTOP_G4` `2.06 ms` (tratta P4 massima `11.11 ms`).
+Latenza end-to-end sensore → motore verificata sotto il limite di **`250 ms`** su tutte le 6 catene critiche (allineata a `system_model.json` v1.2, `t13_global_schedulability_preliminary.md`, `test_schedulability.py 12/12 PASS`): Catena 1 `172.93 ms`, Catena 2 `239.33 ms` (margine `10.67 ms`), Catena 3 `141.49 ms`, Catena 4 `221.49 ms`, Catena 5 `119.27 ms`, Catena 6 `ESTOP_G4` `4.54 ms` (tratta P4 massima `11.11 ms`; `1.92 ms` in Catena 6 incl. blocking UART `+0.304 ms`).
 
 ---
 

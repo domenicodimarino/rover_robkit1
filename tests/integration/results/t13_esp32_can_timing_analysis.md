@@ -1,10 +1,10 @@
 # Analisi Temporale ESP32-S3, Bus CAN e Latenza End-to-End – T13 (P4)
 
-**Data:** 15 dicembre 2026  
+**Data:** 24 dicembre 2026 *(aggiornamento allineamento `system_model.json` v1.2, post-PR `#67` e `#65`)*  
 **Autore:** Domenico Di Marino (P4 – ESP32-S3 e Bus CAN)  
-**Branch:** `esp32/rtsa-timing-analysis`  
+**Branch:** `esp32/t13-align-v12` *(originariamente `esp32/rtsa-timing-analysis`)*  
 **Hardware di riferimento:** ESP32-S3-N16R8 (CPU 160 MHz, FreeRTOS `1000 Hz`, ESP-IDF v6.1.1), Bus CAN `500 kbit/s`, Link UART `460800 baud` 8N1  
-**Fonti sperimentali:** `esp32_arbiter_t32.md`, `t10_esp32_freertos_rtsa.md`, `esp32_can_twai_loopback.md`, `esp32_uart_g0_loopback.md`
+**Fonti sperimentali:** `esp32_arbiter_t32.md`, `t10_esp32_freertos_rtsa.md`, `esp32_can_twai_loopback.md`, `esp32_uart_g0_loopback.md`, `esp32_fault_injection_t36.md`, `t13_global_schedulability_preliminary.md`
 
 ---
 
@@ -15,7 +15,7 @@ Il firmware di `ESP32-S3` separa nettamente i carichi asincroni/BLE dai task har
 - **Core 1 (`APP_CPU` – Hard Real-Time):** ospita esclusivamente i 5 task operativi schedulati con politica **priorita fisse preemptive (Deadline / Rate Monotonic)**:
   1. `task_estop` (prio `20`, sporadico $T_{\min}=10\text{ ms}$, $D=2000\text{ us}$): ricezione `0x10/0x11`, doppia avaria `200 ms` o 3 deadline miss; trasmissione immediata `ESTOP_ESP32 (0x12)` verso CAN e UART.
   2. `task_can_rx_fwd` (prio `18`, $T=D=4000\text{ us}$): drenaggio continuo RX CAN/UART, esecuzione dell'arbitro `bridge_arbiter` (`0x20/0x21`, `0x18/0x19`) e pacing TX CAN ogni `4 ms`.
-  3. `task_timeout` (prio `15`, $T=D=10000\text{ us}$): watchdog `150 ms` su `H7`, `200 ms` doppia board e `100 ms` su `G0`, con ripetizione periodica `0x12` in `STOP`.
+  3. `task_timeout` (prio `15`, $T=D=10000\text{ us}$): watchdog `150 ms` su `H7`, `200 ms` doppia board e `250 ms` su `G0` (`ROVER_TIMEOUT_G0_ALIVE_MS`), con ripetizione periodica `0x12` in `STOP`.
   4. `task_degraded` (prio `12`, $T=D=20000\text{ us}$): bloccato a `0%` CPU in `NORMAL`; risvegliato via *Task Notification* da `task_timeout`/`task_can_rx_fwd` al passaggio in `DEGRADED`.
   5. `task_status` (prio `8`, $T=D=100000\text{ us}$): emissione `ESP32_STATUS (0x58)` con diagnostica bitmask e contatori di sequenza/errori.
 - **Core 0 (`PRO_CPU` – Non-RT / BLE / Bench):** ospita lo stack BLE Bluepad32 + BTstack (o il task di bench/monitor), mantenendo `IDLE0 = 91–96%` senza interferire con le preemption di Core 1.
@@ -83,12 +83,11 @@ Ogni scheda distribuisce le proprie trasmissioni periodiche nei `5` slot da `4 m
 ```text
 Slot ciclo 20 ms:   [0..4 ms]     [4..8 ms]     [8..12 ms]    [12..16 ms]   [16..20 ms]
 H7  (5/5 slot):     0x020 CMD_H7  0x030 TOF     0x031 ATTIT   0x032 HEAD    0x033 HEALTH
-G4  (oggi 5/5):     0x021 CMD_G4  0x038 SONAR   0x039 TEMP    0x03A JOY*    0x03B HEALTH
-ESP32 (oggi 4/5):   0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x058 STAT*   (libero)
-ESP32 (post-#13):   0x03A JOY     0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x058 STAT*   (5/5 picco 100 ms)
+G4  (4/5 slot):     0x039 TEMP    0x021 CMD_G4  0x038 SONAR   0x03B HEALTH  (libero)
+ESP32 (5/5 picco):  0x03A JOY     0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x058 STAT*
 ```
 
-*(Legenda: `0x041` ogni `50 ms`; `0x050` e `0x058` ogni `100 ms`; `*` `0x03A` passa da `G4` ad `ESP32` al merge della PR `#13`, saturando esattamente i `5/5` slot da `4 ms` di ESP32 nel ciclo peggiore multiplo di `100 ms` e motivando i buffer 1-slot introdotti in `T32-esp`.)*
+*(Legenda: gli slot sono relativi al ciclo locale di ciascuna scheda, non sincronizzati fra loro — su `H7` con FreeRTOS partono a `7, 11, 15, 19 e 23 ms` dall'inizio del ciclo; su `G4` l'ordine e quello di `g4_app_bridge.c:38-41`; su `ESP32` l'ordine varia in base agli arrivi BLE/UART, con `0x041` ogni `50 ms`, `0x050` e `0x058` ogni `100 ms` e `0x03A ESP32_JOYSTICK` trasmesso nativamente via Bluepad32 BLE, saturando al picco multiplo di `100 ms` i `5/5` slot da `4 ms` e motivando i buffer 1-slot introdotti in `T32-esp`.)*
 
 ---
 
@@ -108,28 +107,28 @@ ESP32 (post-#13):   0x03A JOY     0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x05
 |---|---|---|---|
 | **CAN TWAI `500 kbit/s` (`ESP32-S3`)** | `0.270 ms/frame` (solo filo, 135 bit) | RTT applicativo `376–489 us` (media `409 us`, max `628 us` su `0x10`), `2000/2000` frame @ `200 frame/s`, `0` drop | `esp32_can_twai_loopback.md` |
 | **Bus fisico CAN 2 nodi** | `500 kbit/s` (`0x00/0x98/0x01` su `MCP2515` 8 MHz) | `NUCLEO-G474RE <-> ESP32-S3` (`1000+` frame) e `HW-184 <-> ESP32-S3`, `0` errori | PR `#20` (`can/stm32-drivers`) |
-| **UART `ESP32 <-> G0` (`460800 baud`)** | `14 B * 10 bit / 460800 = 0.304 ms/frame` | Stress test `1300/1300` frame (`0x20/0x40/0x41/0x50`) con `0` errori/corruzioni | `esp32_uart_g0_loopback.md` |
+| **UART `ESP32 <-> G0` (`460800 baud`)** | `14 B * 10 bit / 460800 = 0.304 ms/frame` | Stress test `1300/1300` frame (`0` errori) + bench live `ESP32 <-> G0` (`T36`, telemetria reale `80 fps` e fault injection, `0` errori/miss su entrambe le board) | `esp32_uart_g0_loopback.md`, `esp32_fault_injection_t36.md` |
 
 ### 4.3 Scenario Fallback Sensori `20 ms -> 40 ms` (Spec. Sez. 4.7)
 
-Se durante lo stress test con logging SD su `H7` (`SPI5` condivisa) emergessero perdite di pacchetti su `MCP2515`, la specifica prevede il passaggio dei frame sensore (`0x30..0x33`, `0x38`, `0x39`, `0x3B`) da `20 ms` a `40 ms` (mantenendo a `20 ms` comandi `0x20/0x21`, joystick `0x3A` e stato ruote `0x40`):
+Se durante lo stress test sul bus CAN a 3 nodi emergessero perdite di pacchetti su `MCP2515` (nota: per Specifiche sez. 4.7 la SD non puo condividere `SPI5` con il CAN), la specifica prevede il passaggio dei frame sensore (`0x30..0x33`, `0x38`, `0x39`, `0x3B`) da `20 ms` a `40 ms` (mantenendo a `20 ms` comandi `0x20/0x21`, joystick `0x3A` e stato ruote `0x40`):
 
 - **Utilizzazione periodica CAN:** scende da **`15.93%`** a **`11.21%`** (`-29.6%` di traffico periodico; worst-case da `20.52%` a **`15.79%`**).
-- **Vincolo sulla Catena 2 (`<= 250 ms`):** poiche il margine attuale della Catena 2 in `NORMAL` e `9.60 ms` (`240.40 ms`), l'invio a `40 ms` di `0x38 G4_SONAR_DIST` non deve introdurre una fase asincrona aggiuntiva di `20 ms`, ma essere sincronizzato immediatamente alla chiusura dello slot sonar (`40 ms`). Per ostacoli critici `< 75 cm`, `G4` invia comunque direttamente `ESTOP_G4 (0x011)` (`2.06 ms` fino al `G0`).
+- **Vincolo sulla Catena 2 (`<= 250 ms`):** poiche il margine attuale della Catena 2 in `NORMAL` e `10.67 ms` (`239.33 ms`), l'invio a `40 ms` di `0x38 G4_SONAR_DIST` non deve introdurre una fase asincrona aggiuntiva di `20 ms`, ma essere sincronizzato immediatamente alla chiusura dello slot sonar (`40 ms`). Con `H7` viva vale quindi la Catena 2 senza vie piu veloci: per Specifiche sez. 4.5/4.7, infatti, `ESTOP_G4 (0x011)` (`Catena 6: 4.54 ms` fino al `G0`) e riservato ai guasti gravi della board che comanda e non agli ostacoli.
 
 ---
 
 ## 5. Budget Latenza End-to-End Sensore -> Motore (`<= 250 ms`)
 
-Con i tempi reali misurati su `ESP32-S3` in `T32-esp` (e i valori correnti di `system_model.json` per le altre board, verifica incrociata in `t13_global_schedulability_preliminary.md` e `test_schedulability.py` `6/6 PASS`):
+Con i tempi reali misurati su `ESP32-S3` in `T32-esp` e i valori aggiornati di `system_model.json` v1.2 (inclusi i tempi misurati su `STM32G0` della PR `#67`; verifica incrociata in `t13_global_schedulability_preliminary.md` e `test_schedulability.py` `12/12 PASS`):
 
 | Catena critica | Tratta P4 (`CAN + ESP32 + UART`) [ms] | Totale end-to-end [ms] | Limite [ms] | Margine [ms] | Esito |
 |---|---:|---:|---:|---:|---|
-| Catena 1 (`NORMAL` via H7): Sonar F → G4 → H7 → ESP32 → G0 | `3.710 + 2.090 + 5.009 + 0.304 = 11.11` | **174.00** | 250 | 76.00 | PASS |
-| Catena 2 (`NORMAL` via H7, `< 75 cm`): Sonar L/R → G4 → H7 → ESP32 → G0 | `3.710 + 2.090 + 5.009 + 0.304 = 11.11` | **240.40** | 250 | 9.60 | PASS |
-| Catena 3 (`DEGRADED` solo G4): Sonar F → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **140.52** | 250 | 109.48 | PASS |
-| Catena 4 (`DEGRADED` solo G4): Sonar L/R → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **220.52** | 250 | 29.48 | PASS |
-| Catena 5 (`NORMAL` via H7): ToF 8x8 / Cliff → H7 → ESP32 → G0 | `2.090 + 5.009 + 0.304 = 7.40` | **117.20** | 250 | 132.80 | PASS |
-| Catena 6 (`ESTOP_G4` diretto): G4 `stop` → CAN `0x11` → ESP32 `estop` → UART → G0 | `0.910 + 0.403 + 0.304 = 1.62` | **2.06** | 250 | 247.94 | PASS |
+| Catena 1 (`NORMAL` via H7): Sonar F → G4 → H7 → ESP32 → G0 | `3.710 + 2.090 + 5.009 + 0.304 = 11.11` | **172.93** | 250 | 77.07 | PASS |
+| Catena 2 (`NORMAL` via H7, `< 75 cm`): Sonar L/R → G4 → H7 → ESP32 → G0 | `3.710 + 2.090 + 5.009 + 0.304 = 11.11` | **239.33** | 250 | 10.67 | PASS |
+| Catena 3 (`DEGRADED` solo G4): Sonar F → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **141.49** | 250 | 108.51 | PASS |
+| Catena 4 (`DEGRADED` solo G4): Sonar L/R → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **221.49** | 250 | 28.51 | PASS |
+| Catena 5 (`NORMAL` via H7): ToF 8x8 / Cliff → H7 → ESP32 → G0 | `2.090 + 5.009 + 0.304 = 7.40` | **119.27** | 250 | 130.73 | PASS |
+| Catena 6 (`ESTOP_G4` diretto): G4 `stop` → CAN `0x11` → ESP32 `estop` → UART → G0 | `0.910 + 0.403 + 0.304 + 0.304 = 1.92` | **4.54** | 250 | 245.46 | PASS |
 
-L'intera catena di trasporto e arbitraggio di competenza **P4** incide nel caso peggiore (`Catena 1/2`) per **`11.11 ms`**, pari al **`4.4%`** del budget massimo ammissibile di `250 ms` (di cui `5.009 ms` su ESP32 con ciclo `4 ms`, `5.800 ms` sui due salti CAN `0x38` + `0x20` e `0.304 ms` su UART `460800 baud`).
+L'intera catena di trasporto e arbitraggio di competenza **P4** incide nel caso peggiore (`Catena 1/2`) per **`11.11 ms`**, pari al **`4.4%`** del budget massimo ammissibile di `250 ms` (di cui `5.009 ms` su ESP32 con ciclo `4 ms`, `5.800 ms` sui due salti CAN `0x38` + `0x20` e `0.304 ms` su UART `460800 baud`). Nella `Catena 6` (`4.54 ms`), la tratta P4 (`1.92 ms`) include anche il caso peggiore di blocking UART non-preemptive dietro un frame di comando gia in trasmissione (`+0.304 ms`), seguito da ricezione e arresto misurati su `G0` (`tCommRx 2.356 ms + tSafety 0.081 ms`).
