@@ -195,6 +195,11 @@ typedef struct {
 #define G0_SEQ_IN_CORSA       (1U)
 #define G0_SEQ_COMPLETA       (2U)
 #define G0_SEQ_INTERROTTA     (3U)
+#if (G0_MISURA_TEMPI != 0)
+/* Prova delle manovre e pausa tra due corse ripetute, in periodi di tMotor (3 s) */
+#define G0_SEQ_PROVA_MANOVRE  (5U)
+#define G0_SEQ_PAUSA          (300U)
+#endif
 #endif
 /* Collegamento con l'ESP32 su USART1 (460800 baud: una cornice da 14 byte in 0,3 ms).
    Ricezione in DMA circolare: 128 byte sono 2,8 ms di traffico continuo */
@@ -282,6 +287,10 @@ static uint32_t g0_imu_err_i2c;
    la prova; una sola corsa per accensione, le misure restano in g0_seq_log fino allo
    scarico via SWD */
 static volatile uint8_t g0_seq_avvia;
+#if (G0_MISURA_TEMPI != 0)
+/* Corse da ripetere senza reset, scritte dal debugger; marcia e manovre si alternano */
+static volatile uint8_t g0_seq_ripeti;
+#endif
 static volatile g0_seq_log_t g0_seq_log;
 #endif
 /* Collegamento con l'ESP32: tCommRx riceve e passa a tMotor l'ultimo comando e lo stop */
@@ -386,6 +395,10 @@ static uint32_t g0_tempi_risposta(TickType_t rilascio);
 static void g0_tempi_fine_tick(uint32_t voce, uint16_t t0, TickType_t rilascio);
 static void g0_tempi_fine_evento(g0_task_id_t id, uint16_t t0);
 static void g0_tempi_servizio(void);
+static void g0_tempi_motor(TickType_t rilascio);
+#if (G0_PROVE_MOTORI != 0)
+static void g0_seq_ripetizione(void);
+#endif
 #endif
 static bool g0_is_late(TickType_t release, uint32_t period_ms);
 static void g0_deadline_job(g0_task_id_t id, bool late);
@@ -486,7 +499,7 @@ void MX_FREERTOS_Init(void) {
   }
   (void)HAL_TIM_Base_Start(&htim14);
 #if (G0_MISURA_TEMPI != 0)
-  g0_tempi_azzera(&g0_tempi);
+  g0_tempi_azzera(&g0_tempi, HAL_GetTick());
 #endif
   g0_imu_initialize();
 #if (G0_PROVE_MOTORI != 0)
@@ -617,6 +630,9 @@ void MotorTask(void *argument)
   TickType_t last = xTaskGetTickCount();
   for (;;)
   {
+#if (G0_MISURA_TEMPI != 0)
+    g0_tempi_motor(last);
+#endif
     uint16_t t0 = g0_task_begin(G0_T_MOTOR, true);
     g0_motor_step();
     g0_busy_wait_us(t0, G0_LOAD_MOTOR_US);
@@ -1324,11 +1340,20 @@ static bool g0_seq_step(void)
   {
     uint32_t attesi = (uint32_t)g0_seq_log.livelli * g0_seq_log.per_livello;
     g0_seq_log.stato = (s->fine && (g0_seq_log.n == attesi)) ? G0_SEQ_COMPLETA : G0_SEQ_INTERROTTA;
+#if (G0_MISURA_TEMPI != 0)
+    if (g0_seq_log.stato == G0_SEQ_COMPLETA)
+    {
+      g0_tempi.corse++;
+    }
+#endif
   }
   else
   {
     /* nessun cambio */
   }
+#if (G0_MISURA_TEMPI != 0)
+  g0_seq_ripetizione();
+#endif
 
   if (g0_seq_log.stato == G0_SEQ_VUOTA)
   {
@@ -1340,6 +1365,57 @@ static bool g0_seq_step(void)
   }
   return s->registra;
 }
+
+#if (G0_MISURA_TEMPI != 0)
+/* Dopo una corsa completa e una pausa svuota le misure e ne fa partire un'altra. Una corsa
+   interrotta o un motivo di fermo annullano le ripetizioni */
+static void g0_seq_ripetizione(void)
+{
+  static uint16_t pausa;
+  static bool in_partenza;
+
+  if (g0_seq_log.stato != G0_SEQ_VUOTA)
+  {
+    in_partenza = false;
+  }
+  if (in_partenza && g0_ident_seq_U.ferma)
+  {
+    /* Fermo prima della partenza: senza questo la corsa partirebbe quando il motivo rientra */
+    in_partenza = false;
+    g0_seq_avvia = 0U;
+    g0_seq_log.stato = G0_SEQ_INTERROTTA;
+    g0_tempi.annullate++;
+  }
+  if ((g0_seq_log.stato == G0_SEQ_INTERROTTA) || g0_ident_seq_U.ferma)
+  {
+    if (g0_seq_ripeti != 0U)
+    {
+      g0_tempi.annullate++;
+    }
+    g0_seq_ripeti = 0U;
+    pausa = 0U;
+  }
+  else if ((g0_seq_log.stato != G0_SEQ_COMPLETA) || (g0_seq_ripeti == 0U))
+  {
+    pausa = 0U;
+  }
+  else if (pausa < G0_SEQ_PAUSA)
+  {
+    pausa++;
+  }
+  else
+  {
+    pausa = 0U;
+    g0_seq_ripeti--;
+    g0_seq_avvia = (g0_seq_log.prova == G0_SEQ_PROVA_CTRL) ? G0_SEQ_PROVA_MANOVRE : G0_SEQ_PROVA_CTRL;
+    g0_seq_log.n = 0U;
+    g0_seq_log.saturati = 0U;
+    g0_seq_log.limitati = 0U;
+    g0_seq_log.stato = G0_SEQ_VUOTA;
+    in_partenza = true;
+  }
+}
+#endif
 
 /* Accende i primi n LED (1..3); con un numero non valido li spegne tutti */
 static void g0_seq_led(uint8_t n)
@@ -1761,12 +1837,29 @@ static uint32_t g0_tempi_risposta(TickType_t rilascio)
   return g0_tempi_da_tick(tick, val, in_attesa);
 }
 
+/* Chiamata a interrupt mascherati, dal tick o alla ripresa dello scheduler */
+void g0_tempi_al_tick(void)
+{
+  g0_tempi_tick(&g0_tempi, SysTick->VAL);
+}
+
+/* Ritardo di partenza di tMotor, separato se dalla partenza precedente ha girato tSafety */
+static void g0_tempi_motor(TickType_t rilascio)
+{
+  static uint32_t prec;
+  uint32_t ritardo = g0_tempi_risposta(rilascio);
+  uint32_t giri = g0_time[G0_T_SAFETY].runs;
+
+  g0_tempi_partenza(&g0_tempi, ritardo, giri != prec);
+  prec = giri;
+}
+
 static void g0_tempi_fine_tick(uint32_t voce, uint16_t t0, TickType_t rilascio)
 {
   uint32_t resp = g0_tempi_risposta(rilascio);
   uint16_t exec = (uint16_t)((uint16_t)__HAL_TIM_GET_COUNTER(&htim14) - t0);
 
-  g0_tempi_job(&g0_tempi.voce[voce], (uint32_t)exec, resp);
+  g0_tempi_job(&g0_tempi.voce[voce], (uint32_t)exec, resp, HAL_GetTick());
 }
 
 static void g0_tempi_fine_evento(g0_task_id_t id, uint16_t t0)
@@ -1776,7 +1869,8 @@ static void g0_tempi_fine_evento(g0_task_id_t id, uint16_t t0)
 
   if (e->valido)
   {
-    g0_tempi_job(&g0_tempi.voce[id], (uint32_t)(uint16_t)(ora - t0), (uint32_t)(uint16_t)(ora - e->rilascio));
+    g0_tempi_job(&g0_tempi.voce[id], (uint32_t)(uint16_t)(ora - t0), (uint32_t)(uint16_t)(ora - e->rilascio),
+                 HAL_GetTick());
   }
   else
   {
@@ -1795,7 +1889,7 @@ static void g0_tempi_servizio(void)
     for (uint32_t i = 0U; i < G0_TEMPI_PROVE; i++)
     {
       uint32_t inizio = SysTick->VAL;
-      g0_tempi_job(&prova, 0U, g0_tempi_risposta(0U));
+      g0_tempi_job(&prova, 0U, g0_tempi_risposta(0U), HAL_GetTick());
       uint32_t cicli = g0_tempi_cicli(inizio, SysTick->VAL);
       if (cicli < minimo)
       {
@@ -1806,8 +1900,9 @@ static void g0_tempi_servizio(void)
   }
   if (g0_tempi.azzera != 0U)
   {
-    g0_tempi_azzera(&g0_tempi);
+    g0_tempi_azzera(&g0_tempi, HAL_GetTick());
   }
+  g0_tempi.adesso = HAL_GetTick();
 }
 #endif
 

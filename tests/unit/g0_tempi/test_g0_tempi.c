@@ -51,15 +51,18 @@ static void prova_registro(void)
     t.magic = G0_TEMPI_MAGIC;
     t.costo = 9U;
     t.azzera = 1U;
-    g0_tempi_azzera(&t);
+    g0_tempi_azzera(&t, 1000U);
     uguale("azzera", t.azzera, 0U);
     uguale("magic", t.magic, G0_TEMPI_MAGIC);
     uguale("costo", t.costo, 9U);
     uguale("rx_min vuoto", t.rx_min, UINT32_MAX);
 
-    g0_tempi_job(&t.voce[1], 400U, 900U);
-    g0_tempi_job(&t.voce[1], 500U, 700U);
-    uguale("n", t.voce[1].n, 2U);
+    g0_tempi_job(&t.voce[1], 400U, 900U, 1100U);
+    g0_tempi_job(&t.voce[1], 500U, 700U, 1200U);
+    uguale("massimo nuovo", t.voce[1].ultimo, 1200U);
+    g0_tempi_job(&t.voce[1], 500U, 900U, 1300U);
+    uguale("massimo uguale", t.voce[1].ultimo, 1200U);
+    uguale("n", t.voce[1].n, 3U);
     uguale("exec", t.voce[1].exec_max, 500U);
     uguale("resp", t.voce[1].resp_max, 900U);
     uguale("altra voce", t.voce[0].n + t.voce[2].n, 0U);
@@ -84,7 +87,36 @@ static void prova_registro(void)
     uguale("rx sotto 1 ms", t.rx_sotto_1ms, 1U);
     uguale("rx sotto 5 ms", t.rx_sotto_5ms, 2U);
 
-    g0_tempi_azzera(&t);
+    g0_tempi_tick(&t, 0U);
+    uguale("tick a zero", t.tick_max, 0U);
+    g0_tempi_tick(&t, G0_TEMPI_CICLI_TICK - 1U - G0_TEMPI_TICK_CICLI);
+    uguale("tick alla soglia", t.tick_oltre, 0U);
+    g0_tempi_tick(&t, G0_TEMPI_CICLI_TICK - 2U - G0_TEMPI_TICK_CICLI);
+    uguale("tick oltre la soglia", t.tick_oltre, 1U);
+    uguale("tick massimo", t.tick_max, G0_TEMPI_TICK_CICLI + 1U);
+    uguale("tick minimo", t.tick_min, 0U);
+    uguale("tick", t.tick_n, 3U);
+
+    g0_tempi_pari(&t, G0_TEMPI_USART1, 700U);
+    g0_tempi_pari(&t, G0_TEMPI_USART1, 600U);
+    g0_tempi_pari(&t, G0_TEMPI_EXTI, 90U);
+    uguale("pari", t.pari_max[G0_TEMPI_USART1], 700U);
+    uguale("pari_n", t.pari_n[G0_TEMPI_USART1], 2U);
+    uguale("pari di un altro", t.pari_max[G0_TEMPI_EXTI], 90U);
+
+    g0_tempi_partenza(&t, 19U, false);
+    g0_tempi_partenza(&t, 45U, true);
+    uguale("partenza", t.part_max, 19U);
+    uguale("partenza con tSafety", t.part_saf_max, 45U);
+    uguale("part_n", t.part_n, 1U);
+
+    t.corse = 3U;
+    g0_tempi_azzera(&t, 2000U);
+    uguale("inizio", t.inizio, 2000U);
+    uguale("ultimo azzerato", t.voce[1].ultimo, 2000U);
+    uguale("tick_min vuoto", t.tick_min, UINT32_MAX);
+    uguale("azzera tick e partenze", t.corse + t.tick_n + t.tick_max + t.tick_oltre + t.pari_n[G0_TEMPI_USART1] + t.pari_max[G0_TEMPI_USART1] +
+                                     t.part_n + t.part_max + t.part_saf_max, 0U);
     uguale("azzera voci", t.voce[1].n + t.voce[1].exec_max + t.voce[1].resp_max, 0U);
     uguale("azzera il resto", t.isr_n + t.isr_max + t.isr_ritardo + t.sez_n + t.sez_max + t.rx_n, 0U);
 }

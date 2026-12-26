@@ -42,8 +42,8 @@ Codice scritto a mano, solo regole advisory:
 | Regola | Dove | Motivo |
 |---|---|---|
 | 11.4 | porte `*_GPIO_Port`, `TIM1`, `TIM17`, `RCC`, `SysTick`, `SCB` | il CMSIS definisce le periferiche come indirizzi convertiti in puntatore: con la libreria ST non c'è un altro modo di accedere ai registri. |
-| 8.9 | `g0_duty_r`, `g0_duty_l`, `g0_duty_seq`, `g0_ctrl_us`, `g0_seq_avvia`, `g0_misura_max`, `g0_misura_tot` | le legge o le scrive il debugger, che le cerca per nome nel file `.elf`: restano a livello di file. |
-| 8.7 | `g0_assert_failed`, funzioni chiamate dall'HAL e da FreeRTOS | sono usate da altri file, cppcheck ne analizza uno alla volta. |
+| 8.9 | `g0_duty_r`, `g0_duty_l`, `g0_duty_seq`, `g0_ctrl_us`, `g0_seq_avvia`, `g0_seq_ripeti`, `g0_misura_max`, `g0_misura_tot` | le legge o le scrive il debugger, che le cerca per nome nel file `.elf`: restano a livello di file. |
+| 8.7 | `g0_assert_failed`, `g0_tempi_al_tick`, funzioni chiamate dall'HAL e da FreeRTOS | sono usate da altri file, cppcheck ne analizza uno alla volta. |
 
 Macro delle librerie ST e FreeRTOS e codice generato da CubeMX, esclusi dalla regola del progetto:
 

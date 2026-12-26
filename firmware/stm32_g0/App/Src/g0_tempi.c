@@ -14,7 +14,7 @@
 #define RX_1MS    (1000U)
 #define RX_5MS    (5000U)
 
-void g0_tempi_azzera(volatile g0_tempi_t *t)
+void g0_tempi_azzera(volatile g0_tempi_t *t, uint32_t ora)
 {
     t->magic = G0_TEMPI_MAGIC;
     t->isr_n = 0U;
@@ -27,10 +27,26 @@ void g0_tempi_azzera(volatile g0_tempi_t *t)
     t->rx_sotto_1ms = 0U;
     t->rx_sotto_5ms = 0U;
     t->senza_avviso = 0U;
+    t->inizio = ora;
+    t->adesso = ora;
+    t->corse = 0U;
+    t->tick_n = 0U;
+    t->tick_min = UINT32_MAX;
+    t->tick_max = 0U;
+    t->tick_oltre = 0U;
+    t->annullate = 0U;
+    for (uint32_t i = 0U; i < (uint32_t)G0_TEMPI_PARI; i++) {
+        t->pari_n[i] = 0U;
+        t->pari_max[i] = 0U;
+    }
+    t->part_n = 0U;
+    t->part_max = 0U;
+    t->part_saf_max = 0U;
     for (uint32_t i = 0U; i < G0_TEMPI_VOCI; i++) {
         t->voce[i].n = 0U;
         t->voce[i].exec_max = 0U;
         t->voce[i].resp_max = 0U;
+        t->voce[i].ultimo = ora;
     }
     t->azzera = 0U;
 }
@@ -54,14 +70,16 @@ uint32_t g0_tempi_cicli(uint32_t inizio, uint32_t fine)
     return (inizio >= fine) ? (inizio - fine) : ((inizio + G0_TEMPI_CICLI_TICK) - fine);
 }
 
-void g0_tempi_job(volatile g0_tempi_voce_t *v, uint32_t exec, uint32_t resp)
+void g0_tempi_job(volatile g0_tempi_voce_t *v, uint32_t exec, uint32_t resp, uint32_t ora)
 {
     v->n++;
     if (exec > v->exec_max) {
         v->exec_max = exec;
+        v->ultimo = ora;
     }
     if (resp > v->resp_max) {
         v->resp_max = resp;
+        v->ultimo = ora;
     }
 }
 
@@ -81,6 +99,44 @@ void g0_tempi_isr(volatile g0_tempi_t *t, uint32_t cicli, uint32_t ritardo)
     }
     if (ritardo > t->isr_ritardo) {
         t->isr_ritardo = ritardo;
+    }
+}
+
+void g0_tempi_tick(volatile g0_tempi_t *t, uint32_t val)
+{
+    uint32_t cicli = (val == 0U) ? 0U : ((G0_TEMPI_CICLI_TICK - 1U) - val);
+
+    t->tick_n++;
+    if (cicli < t->tick_min) {
+        t->tick_min = cicli;
+    }
+    if (cicli > t->tick_max) {
+        t->tick_max = cicli;
+    }
+    if (cicli > G0_TEMPI_TICK_CICLI) {
+        t->tick_oltre++;
+    }
+}
+
+void g0_tempi_pari(volatile g0_tempi_t *t, g0_tempi_pari_t chi, uint32_t cicli)
+{
+    t->pari_n[chi]++;
+    if (cicli > t->pari_max[chi]) {
+        t->pari_max[chi] = cicli;
+    }
+}
+
+void g0_tempi_partenza(volatile g0_tempi_t *t, uint32_t ritardo, bool safety)
+{
+    if (safety) {
+        if (ritardo > t->part_saf_max) {
+            t->part_saf_max = ritardo;
+        }
+    } else {
+        t->part_n++;
+        if (ritardo > t->part_max) {
+            t->part_max = ritardo;
+        }
     }
 }
 

@@ -36,14 +36,14 @@ TASK = r"t(Safety|Motor|CommRx|Telemetry|ImuOdo|Diag)"
 
 # Regola -> testo ammesso nel punto segnalato
 AMMESSE = {
-    "2.5": r"#define (G0_SEQ_(MAX_LIVELLI|CAMPIONI|MAGIC|PROVA_CTRL|VUOTA|IN_CORSA|COMPLETA|INTERROTTA|GUASTI|TOLL_DUTY)"
+    "2.5": r"#define (G0_SEQ_(MAX_LIVELLI|CAMPIONI|MAGIC|PROVA_CTRL|VUOTA|IN_CORSA|COMPLETA|INTERROTTA|GUASTI|TOLL_DUTY|PROVA_MANOVRE|PAUSA)"
            r"|G0_SIM_(LINEA|ENC_R|ENC_L|TENSIONE|IMU)|G0_PH_PERIODO|G0_TEMPI_(CATENA|PROVE|RX_MAX_MS)|G0_MISURA_PASSI)\b",
     "7.2": r"portYIELD_FROM_ISR\(sveglia\);$",
     "7.3": r"Pull = GPIO_NOPULL;$",
     "8.4": TASK + r"(Handle|_attributes)\b",
     "8.7": TASK + r"_attributes\b|(vApplicationStackOverflowHook|vApplicationMallocFailedHook|MX_FREERTOS_Init"
-           r"|g0_assert_failed|HAL_UARTEx_RxEventCallback|HAL_UART_ErrorCallback)\(",
-    "8.9": r"g0_(duty_r|duty_l|duty_seq|ctrl_us|seq_avvia|misura_max|misura_tot);",
+           r"|g0_assert_failed|g0_tempi_al_tick|HAL_UARTEx_RxEventCallback|HAL_UART_ErrorCallback)\(",
+    "8.9": r"g0_(duty_r|duty_l|duty_seq|ctrl_us|seq_avvia|seq_ripeti|misura_max|misura_tot);",
     "11.4": r"\w+_GPIO_Port\b|(TIM1|TIM17|SysTick|SCB|RCC)->|__HAL_RCC_(CLEAR_RESET_FLAGS|DBGMCU_CLK_ENABLE)\(\);$"
             r"|__HAL_DBGMCU_FREEZE_(IWDG|TIM1|TIM16)\(\);$",
     "13.4": r"__HAL_TIM_SET_COMPARE\(",

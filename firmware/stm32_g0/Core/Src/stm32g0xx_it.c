@@ -114,10 +114,16 @@ void HardFault_Handler(void)
 void EXTI0_1_IRQHandler(void)
 {
   /* USER CODE BEGIN EXTI0_1_IRQn 0 */
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t inizio = SysTick->VAL;
+#endif
 
   /* USER CODE END EXTI0_1_IRQn 0 */
   HAL_GPIO_EXTI_IRQHandler(IMU_INT1_Pin);
   /* USER CODE BEGIN EXTI0_1_IRQn 1 */
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_pari(&g0_tempi, G0_TEMPI_EXTI, g0_tempi_cicli(inizio, SysTick->VAL));
+#endif
 
   /* USER CODE END EXTI0_1_IRQn 1 */
 }
@@ -128,10 +134,16 @@ void EXTI0_1_IRQHandler(void)
 void DMA1_Channel1_IRQHandler(void)
 {
   /* USER CODE BEGIN DMA1_Channel1_IRQn 0 */
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t inizio = SysTick->VAL;
+#endif
 
   /* USER CODE END DMA1_Channel1_IRQn 0 */
   HAL_DMA_IRQHandler(&hdma_usart1_rx);
   /* USER CODE BEGIN DMA1_Channel1_IRQn 1 */
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_pari(&g0_tempi, G0_TEMPI_DMA_RX, g0_tempi_cicli(inizio, SysTick->VAL));
+#endif
 
   /* USER CODE END DMA1_Channel1_IRQn 1 */
 }
@@ -142,10 +154,16 @@ void DMA1_Channel1_IRQHandler(void)
 void DMA1_Channel2_3_IRQHandler(void)
 {
   /* USER CODE BEGIN DMA1_Channel2_3_IRQn 0 */
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t inizio = SysTick->VAL;
+#endif
 
   /* USER CODE END DMA1_Channel2_3_IRQn 0 */
   HAL_DMA_IRQHandler(&hdma_usart1_tx);
   /* USER CODE BEGIN DMA1_Channel2_3_IRQn 1 */
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_pari(&g0_tempi, G0_TEMPI_DMA_TX, g0_tempi_cicli(inizio, SysTick->VAL));
+#endif
 
   /* USER CODE END DMA1_Channel2_3_IRQn 1 */
 }
@@ -206,10 +224,16 @@ void TIM17_IRQHandler(void)
 void USART1_IRQHandler(void)
 {
   /* USER CODE BEGIN USART1_IRQn 0 */
+#if (G0_MISURA_TEMPI != 0)
+  uint32_t inizio = SysTick->VAL;
+#endif
 
   /* USER CODE END USART1_IRQn 0 */
   HAL_UART_IRQHandler(&huart1);
   /* USER CODE BEGIN USART1_IRQn 1 */
+#if (G0_MISURA_TEMPI != 0)
+  g0_tempi_pari(&g0_tempi, G0_TEMPI_USART1, g0_tempi_cicli(inizio, SysTick->VAL));
+#endif
 
   /* USER CODE END USART1_IRQn 1 */
 }
