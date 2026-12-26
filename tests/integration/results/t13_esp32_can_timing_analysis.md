@@ -15,7 +15,7 @@ Il firmware di `ESP32-S3` separa nettamente i carichi asincroni/BLE dai task har
 - **Core 1 (`APP_CPU` – Hard Real-Time):** ospita esclusivamente i 5 task operativi schedulati con politica **priorita fisse preemptive (Deadline / Rate Monotonic)**:
   1. `task_estop` (prio `20`, sporadico $T_{\min}=10\text{ ms}$, $D=2000\text{ us}$): ricezione `0x10/0x11`, doppia avaria `200 ms` o 3 deadline miss; trasmissione immediata `ESTOP_ESP32 (0x12)` verso CAN e UART.
   2. `task_can_rx_fwd` (prio `18`, $T=D=4000\text{ us}$): drenaggio continuo RX CAN/UART, esecuzione dell'arbitro `bridge_arbiter` (`0x20/0x21`, `0x18/0x19`) e pacing TX CAN ogni `4 ms`.
-  3. `task_timeout` (prio `15`, $T=D=10000\text{ us}$): watchdog `150 ms` su `H7`, `200 ms` doppia board e `100 ms` su `G0`, con ripetizione periodica `0x12` in `STOP`.
+  3. `task_timeout` (prio `15`, $T=D=10000\text{ us}$): watchdog `150 ms` su `H7`, `200 ms` doppia board e `250 ms` su `G0` (`ROVER_TIMEOUT_G0_ALIVE_MS`), con ripetizione periodica `0x12` in `STOP`.
   4. `task_degraded` (prio `12`, $T=D=20000\text{ us}$): bloccato a `0%` CPU in `NORMAL`; risvegliato via *Task Notification* da `task_timeout`/`task_can_rx_fwd` al passaggio in `DEGRADED`.
   5. `task_status` (prio `8`, $T=D=100000\text{ us}$): emissione `ESP32_STATUS (0x58)` con diagnostica bitmask e contatori di sequenza/errori.
 - **Core 0 (`PRO_CPU` – Non-RT / BLE / Bench):** ospita lo stack BLE Bluepad32 + BTstack (o il task di bench/monitor), mantenendo `IDLE0 = 91–96%` senza interferire con le preemption di Core 1.
@@ -83,11 +83,11 @@ Ogni scheda distribuisce le proprie trasmissioni periodiche nei `5` slot da `4 m
 ```text
 Slot ciclo 20 ms:   [0..4 ms]     [4..8 ms]     [8..12 ms]    [12..16 ms]   [16..20 ms]
 H7  (5/5 slot):     0x020 CMD_H7  0x030 TOF     0x031 ATTIT   0x032 HEAD    0x033 HEALTH
-G4  (4/5 slot):     0x021 CMD_G4  0x038 SONAR   0x039 TEMP    0x03B HEALTH  (libero)
+G4  (4/5 slot):     0x039 TEMP    0x021 CMD_G4  0x038 SONAR   0x03B HEALTH  (libero)
 ESP32 (5/5 picco):  0x03A JOY     0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x058 STAT*
 ```
 
-*(Legenda: `0x041` ogni `50 ms`; `0x050` e `0x058` ogni `100 ms`; `0x03A ESP32_JOYSTICK` e trasmesso nativamente da `ESP32` via Bluepad32 BLE, saturando esattamente i `5/5` slot da `4 ms` nel ciclo peggiore multiplo di `100 ms` e motivando i buffer 1-slot introdotti in `T32-esp`.)*
+*(Legenda: gli slot sono relativi al ciclo locale di ciascuna scheda, non sincronizzati fra loro — su `H7` con FreeRTOS partono a `7, 11, 15, 19 e 23 ms` dall'inizio del ciclo; su `G4` l'ordine e quello di `g4_app_bridge.c:38-41`; su `ESP32` l'ordine varia in base agli arrivi BLE/UART, con `0x041` ogni `50 ms`, `0x050` e `0x058` ogni `100 ms` e `0x03A ESP32_JOYSTICK` trasmesso nativamente via Bluepad32 BLE, saturando al picco multiplo di `100 ms` i `5/5` slot da `4 ms` e motivando i buffer 1-slot introdotti in `T32-esp`.)*
 
 ---
 
@@ -111,10 +111,10 @@ ESP32 (5/5 picco):  0x03A JOY     0x040 WHEEL   0x041 IMU*    0x050 ODOM*   0x05
 
 ### 4.3 Scenario Fallback Sensori `20 ms -> 40 ms` (Spec. Sez. 4.7)
 
-Se durante lo stress test con logging SD su `H7` (`SPI5` condivisa) emergessero perdite di pacchetti su `MCP2515`, la specifica prevede il passaggio dei frame sensore (`0x30..0x33`, `0x38`, `0x39`, `0x3B`) da `20 ms` a `40 ms` (mantenendo a `20 ms` comandi `0x20/0x21`, joystick `0x3A` e stato ruote `0x40`):
+Se durante lo stress test sul bus CAN a 3 nodi emergessero perdite di pacchetti su `MCP2515` (nota: per Specifiche sez. 4.7 la SD non puo condividere `SPI5` con il CAN), la specifica prevede il passaggio dei frame sensore (`0x30..0x33`, `0x38`, `0x39`, `0x3B`) da `20 ms` a `40 ms` (mantenendo a `20 ms` comandi `0x20/0x21`, joystick `0x3A` e stato ruote `0x40`):
 
 - **Utilizzazione periodica CAN:** scende da **`15.93%`** a **`11.21%`** (`-29.6%` di traffico periodico; worst-case da `20.52%` a **`15.79%`**).
-- **Vincolo sulla Catena 2 (`<= 250 ms`):** poiche il margine attuale della Catena 2 in `NORMAL` e `10.67 ms` (`239.33 ms`), l'invio a `40 ms` di `0x38 G4_SONAR_DIST` non deve introdurre una fase asincrona aggiuntiva di `20 ms`, ma essere sincronizzato immediatamente alla chiusura dello slot sonar (`40 ms`). Per ostacoli critici `< 75 cm`, `G4` invia comunque direttamente `ESTOP_G4 (0x011)` (`4.54 ms` fino al `G0`).
+- **Vincolo sulla Catena 2 (`<= 250 ms`):** poiche il margine attuale della Catena 2 in `NORMAL` e `10.67 ms` (`239.33 ms`), l'invio a `40 ms` di `0x38 G4_SONAR_DIST` non deve introdurre una fase asincrona aggiuntiva di `20 ms`, ma essere sincronizzato immediatamente alla chiusura dello slot sonar (`40 ms`). Con `H7` viva vale quindi la Catena 2 senza vie piu veloci: per Specifiche sez. 4.5/4.7, infatti, `ESTOP_G4 (0x011)` (`Catena 6: 4.54 ms` fino al `G0`) e riservato ai guasti gravi della board che comanda e non agli ostacoli.
 
 ---
 
