@@ -270,18 +270,18 @@ static void test_g4_timing_deadlines_precedence_and_csv(void)
     ASSERT_TRUE(g4_timing_get_spec(G4_TASK_COUNT) == NULL);
 
     /* 2 miss consecutivi seguiti da 1 job in tempo azzerano il contatore */
-    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 100U, 1000U, 1010U, 11500U, &sample));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_TEMP, 100U, 1000U, 1010U, 11500U, &sample));
     ASSERT_EQ_INT(1, sample.missed);
-    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 110U, 11000U, 11010U, 21500U, &sample));
-    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 120U, 21000U, 21010U, 21400U, &sample));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_TEMP, 110U, 11000U, 11010U, 21500U, &sample));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_TEMP, 120U, 21000U, 21010U, 21400U, &sample));
     ASSERT_EQ_INT(0, sample.missed);
-    ASSERT_EQ_INT(0, ctx.stats[G4_TASK_JOY_TEMP].consecutive_misses);
+    ASSERT_EQ_INT(0, ctx.stats[G4_TASK_TEMP].consecutive_misses);
 
     /* 3 miss consecutivi su task critico attivano il fault */
-    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 130U, 31000U, 31010U, 42000U, NULL));
-    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 140U, 41000U, 41010U, 52000U, NULL));
-    ASSERT_TRUE(g4_timing_record_job(&ctx, G4_TASK_JOY_TEMP, 150U, 51000U, 51010U, 62000U, &sample));
-    ASSERT_EQ_INT(3, ctx.stats[G4_TASK_JOY_TEMP].consecutive_misses);
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_TEMP, 130U, 31000U, 31010U, 42000U, NULL));
+    ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_TEMP, 140U, 41000U, 41010U, 52000U, NULL));
+    ASSERT_TRUE(g4_timing_record_job(&ctx, G4_TASK_TEMP, 150U, 51000U, 51010U, 62000U, &sample));
+    ASSERT_EQ_INT(3, ctx.stats[G4_TASK_TEMP].consecutive_misses);
 
     /* Task non critico (DIAG) non attiva fault nemmeno con 3 miss */
     ASSERT_TRUE(!g4_timing_record_job(&ctx, G4_TASK_DIAG, 200U, 0U, 10U, 110000U, NULL));

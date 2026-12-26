@@ -30,8 +30,8 @@ extern "C" {
 
 /** @brief Periodo minimo inter-arrival task Stop [ms]. */
 #define G4_PERIOD_STOP_MIN_MS           (10U)
-/** @brief Periodo task Joystick/Temperatura [ms] (ROVER_PERIOD_FAST_MS). */
-#define G4_PERIOD_JOY_TEMP_MS           ROVER_PERIOD_FAST_MS
+/** @brief Periodo task Temperatura/Batteria [ms] (ROVER_PERIOD_FAST_MS). */
+#define G4_PERIOD_TEMP_MS               ROVER_PERIOD_FAST_MS
 /** @brief Periodo task Supervisione normale [ms] (ROVER_PERIOD_SUPERVISOR_MS). */
 #define G4_PERIOD_SUPERVISION_MS        ROVER_PERIOD_SUPERVISOR_MS
 /** @brief Periodo task Modalita Degradata [ms] (ROVER_PERIOD_SUPERVISOR_MS). */
@@ -45,8 +45,8 @@ extern "C" {
 
 /** @brief Deadline relativa task Stop [us] (2 ms). */
 #define G4_DEADLINE_STOP_US             (2000U)
-/** @brief Deadline relativa task Joystick/Temperatura [us] (10 ms). */
-#define G4_DEADLINE_JOY_TEMP_US         (G4_PERIOD_JOY_TEMP_MS * G4_US_PER_MS)
+/** @brief Deadline relativa task Temperatura/Batteria [us] (10 ms). */
+#define G4_DEADLINE_TEMP_US             (G4_PERIOD_TEMP_MS * G4_US_PER_MS)
 /** @brief Deadline relativa task Supervisione [us] (20 ms). */
 #define G4_DEADLINE_SUPERVISION_US      (G4_PERIOD_SUPERVISION_MS * G4_US_PER_MS)
 /** @brief Deadline relativa task Degradata [us] (20 ms). */
@@ -60,8 +60,8 @@ extern "C" {
 
 /** @brief Budget WCET stub nominale task Stop [us]. */
 #define G4_BUDGET_STOP_US               (150U)
-/** @brief Budget WCET stub nominale task Joystick/Temperatura [us]. */
-#define G4_BUDGET_JOY_TEMP_US           (400U)
+/** @brief Budget WCET stub nominale task Temperatura/Batteria [us]. */
+#define G4_BUDGET_TEMP_US               (400U)
 /** @brief Budget WCET stub nominale task Supervisione [us]. */
 #define G4_BUDGET_SUPERVISION_US        (1200U)
 /** @brief Budget WCET stub nominale task Degradata [us]. */
@@ -76,7 +76,7 @@ extern "C" {
 /** @brief Identificativi dei 7 task real-time della board STM32G4 (ordine RM). */
 typedef enum {
     G4_TASK_STOP        = 0, /**< Stop di emergenza (a evento, priorita massima). */
-    G4_TASK_JOY_TEMP    = 1, /**< Acquisizione joystick, temperatura TMP36 e batteria (10 ms). */
+    G4_TASK_TEMP        = 1, /**< Acquisizione temperatura TMP36 e batteria VBAT (10 ms). */
     G4_TASK_SUPERVISION = 2, /**< Supervisione normale e controllo direzione (20 ms). */
     G4_TASK_DEGRADED    = 3, /**< Supervisione in modalita degradata L1/L2 (20 ms). */
     G4_TASK_TX          = 4, /**< Trasmissione CAN/UART post-supervisione (precedenza 20 ms). */

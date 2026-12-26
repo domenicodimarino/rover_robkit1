@@ -39,8 +39,8 @@ extern "C" {
 
 /** @brief Priorita FreeRTOS task_stop (massima assoluta, sporadico). */
 #define G4_PRIO_STOP                (40U)
-/** @brief Priorita FreeRTOS task_joy_temp (Rate Monotonic: T = 10 ms). */
-#define G4_PRIO_JOY_TEMP            (35U)
+/** @brief Priorita FreeRTOS task_temp (Rate Monotonic: T = 10 ms). */
+#define G4_PRIO_TEMP                (35U)
 /** @brief Priorita FreeRTOS task_supervision (Rate Monotonic: T = 20 ms). */
 #define G4_PRIO_SUPERVISION         (30U)
 /** @brief Priorita FreeRTOS task_degraded (Rate Monotonic: T = 20 ms, esclusivo con supervision). */

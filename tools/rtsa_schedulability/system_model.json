@@ -130,7 +130,7 @@
         },
         {
           "task_id": 1,
-          "name": "task_joy_temp",
+          "name": "task_temp",
           "priority": 35,
           "period_us": 10000.0,
           "deadline_us": 10000.0,
