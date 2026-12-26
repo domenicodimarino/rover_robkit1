@@ -10,7 +10,7 @@
     {
       "id": 1,
       "name": "STM32H7",
-      "mcu": "STM32H725 (Cortex-M7 @ 550 MHz)",
+      "mcu": "STM32H725 (Cortex-M7 @ 520 MHz)",
       "wcet_status": "ESTIMATED",
       "blocking_us": 20.0,
       "release_jitter_us": 20.0,

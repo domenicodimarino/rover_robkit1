@@ -11,8 +11,8 @@
 
 | Board | MCU | Origine WCET | Modalita | $U_T = \sum C_i/T_i$ | $U_D = \sum C_i/D_i$ | Bound $U_{LL}$ | Test $U_D$ | RTA | Esito |
 |---|---|---|---|---:|---:|---:|---|---|---|
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `NORMAL` | 27.20% | 106.45% | 72.41% | CHECK | PASS | PASS |
-| `STM32H7` | STM32H725 (Cortex-M7 @ 550 MHz) | `ESTIMATED` | `DEGRADED` | 32.20% | 120.74% | 72.05% | CHECK | PASS | PASS |
+| `STM32H7` | STM32H725 (Cortex-M7 @ 520 MHz) | `ESTIMATED` | `NORMAL` | 27.20% | 106.45% | 72.41% | CHECK | PASS | PASS |
+| `STM32H7` | STM32H725 (Cortex-M7 @ 520 MHz) | `ESTIMATED` | `DEGRADED` | 32.20% | 120.74% | 72.05% | CHECK | PASS | PASS |
 | `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `NORMAL` | 13.58% | 19.21% | 73.48% | PASS | PASS | PASS |
 | `STM32G4` | STM32G474RE (Cortex-M4F @ 170 MHz) | `MEASURED_T10_STUB` | `DEGRADED` | 11.92% | 17.57% | 73.48% | PASS | PASS | PASS |
 | `ESP32` | ESP32-S3 Core 1 (Xtensa LX7 @ 160 MHz) | `MEASURED_T32_REAL` | `NORMAL` | 18.72% | 30.84% | 75.68% | PASS | PASS | PASS |
