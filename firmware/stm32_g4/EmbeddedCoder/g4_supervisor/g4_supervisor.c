@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 21:12:31 2026
+ * C/C++ source code generated on : Sat Dec 26 11:19:08 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -1265,8 +1265,9 @@ void g4_supervisor_step(void)
                        1000)));
             r_mov = !tof_ok;
             is_rotating_meas = !l_mov;
-            if ((((is_stopped && (g4_supervisor_DW.avoid_dir == ((int8_t)0))) &&
-                  r_mov) && is_rotating_meas) && ((((((((uint32_t)
+            if (((((v_sum_cur <= ((int32_t)((int8_t)30))) &&
+                   (g4_supervisor_DW.avoid_dir == ((int8_t)0))) && r_mov) &&
+                 is_rotating_meas) && ((((((((uint32_t)
                        g4_supervisor_DW.sudden_src_mask) & ((uint32_t)1U)) ==
                      ((uint32_t)0U)) || (!front_ok)) ||
                    (g4_supervisor_U.sonar_front_mm >= ((uint16_t)700))) &&
