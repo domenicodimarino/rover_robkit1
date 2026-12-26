@@ -176,9 +176,39 @@ static uint8_t sim_kconfig_exclude_mask(void)
     return mask;
 }
 
+#ifdef CONFIG_SIM_SCEN_SELECT_NOMINAL
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_NOMINAL)
+#elif defined(CONFIG_SIM_SCEN_SELECT_H7_FAIL)
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_H7_FAIL)
+#elif defined(CONFIG_SIM_SCEN_SELECT_G4_FAIL)
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_G4_FAIL)
+#elif defined(CONFIG_SIM_SCEN_SELECT_DISAGREE)
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_DISAGREE)
+#elif defined(CONFIG_SIM_SCEN_SELECT_DUAL_FAIL)
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_DUAL_FAIL)
+#elif defined(CONFIG_SIM_SCEN_SELECT_FAULT_INJ)
+/** @brief Indice dello scenario fisso selezionato via Kconfig. */
+#define SIM_FIXED_SCENARIO_IDX  ((uint32_t)SIM_SCEN_FAULT_INJ)
+#endif
+
+/**
+ * @brief Verifica se il controller TWAI non ha trasmissioni pendenti in coda.
+ * @return true se nessuna cornice e in volo, false altrimenti.
+ */
+static bool sim_twai_tx_idle(void)
+{
+    return (g_twai_node != NULL) && (twai_node_transmit_wait_all_done(g_twai_node, 0) == ESP_OK);
+}
+
 /**
  * @brief Trasmette un frame CAN da 8 byte in modo sincrono sul controller TWAI.
- * @note  Buffer e descrittore sono statici per restare validi anche con fail_retry_cnt = -1.
+ * @note  Buffer e descrittore sono statici e vengono riscritti solo a coda TX vuota
+ *        (sim_twai_tx_idle) per evitare copie o corruzioni con fail_retry_cnt = -1.
  * @param frame Frame CAN sorgente (DLC = 8, payload gia finalizzato).
  * @return ESP_OK se trasmesso correttamente, codice di errore ESP-IDF altrimenti.
  */
@@ -188,7 +218,7 @@ static esp_err_t sim_twai_send(const rover_can_frame_t *frame)
     static twai_frame_t s_twai_f;
     esp_err_t err = ESP_ERR_INVALID_STATE;
 
-    if ((g_twai_node != NULL) && (frame != NULL) && (frame->dlc == ROVER_CAN_DLC)) {
+    if (sim_twai_tx_idle() && (frame != NULL) && (frame->dlc == ROVER_CAN_DLC)) {
         for (uint8_t i = 0U; i < ROVER_CAN_DLC; i++) {
             s_tx_buf[i] = frame->data[i];
         }
@@ -390,8 +420,12 @@ static void sim_tx_task(void *arg)
 {
     static sim_tx_gen_t s_gen;
     TickType_t last_wake = xTaskGetTickCount();
+#ifdef SIM_FIXED_SCENARIO_IDX
+    const uint32_t scen_idx = SIM_FIXED_SCENARIO_IDX;
+#else
     uint32_t scen_start_ms = sim_now_ms();
     uint32_t scen_idx = 0U;
+#endif
     uint32_t cycle_idx = 0U;
     rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
 
@@ -399,11 +433,13 @@ static void sim_tx_task(void *arg)
 
     sim_tx_init(&s_gen);
     sim_tx_set_exclude_mask(&s_gen, sim_kconfig_exclude_mask());
-    ESP_LOGI(TAG, "--- Scenario 0: %s (excl=0x%02X) ---",
+    ESP_LOGI(TAG, "--- Scenario %" PRIu32 ": %s (excl=0x%02X) ---",
+             scen_idx,
              sim_scenario_name((sim_scenario_t)scen_idx),
              (unsigned int)s_gen.exclude_boards_mask);
 
     while (true) {
+#ifndef SIM_FIXED_SCENARIO_IDX
         uint32_t now_ms = sim_now_ms();
         if ((uint32_t)(now_ms - scen_start_ms) >= SIM_SCENARIO_PERIOD_MS) {
             scen_start_ms = now_ms;
@@ -413,17 +449,21 @@ static void sim_tx_task(void *arg)
                      scen_idx,
                      sim_scenario_name((sim_scenario_t)scen_idx));
         }
+#endif
 
         uint8_t count = 0U;
-        if (sim_tx_build_cycle(&s_gen, (sim_scenario_t)scen_idx, cycle_idx, batch, &count)) {
+        if (sim_twai_tx_idle() &&
+            sim_tx_build_cycle(&s_gen, (sim_scenario_t)scen_idx, cycle_idx, batch, &count)) {
             for (uint8_t i = 0U; i < count; i++) {
-                (void)sim_twai_send(&batch[i]);
+                if (sim_twai_send(&batch[i]) != ESP_OK) {
+                    break;
+                }
                 if ((uint8_t)(i + 1U) < count) {
                     vTaskDelay(pdMS_TO_TICKS(ROVER_CAN_PACING_MS));
                 }
             }
+            cycle_idx++;
         }
-        cycle_idx++;
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(ROVER_PERIOD_SUPERVISOR_MS));
     }

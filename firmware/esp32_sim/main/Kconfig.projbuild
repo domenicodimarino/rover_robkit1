@@ -83,8 +83,39 @@ menu "Mini Rover ESP32 CAN Simulator (T06 / T30 / T38)"
                 0x50) quando la catena reale G0 -> ESP32 e attiva sul bus CAN.
     endmenu
 
+    choice SIM_SCENARIO_SELECT
+        prompt "Selezione scenario T38"
+        depends on SIM_PROFILE_SCENARIOS
+        default SIM_SCEN_SELECT_CYCLE
+        help
+            Consente di ciclare automaticamente tutti i 6 scenari oppure di
+            bloccare il simulatore su un singolo scenario fisso per prove al banco.
+
+        config SIM_SCEN_SELECT_CYCLE
+            bool "Ciclico automatico (tutti e 6 gli scenari)"
+
+        config SIM_SCEN_SELECT_NOMINAL
+            bool "Fisso: NOMINAL"
+
+        config SIM_SCEN_SELECT_H7_FAIL
+            bool "Fisso: H7_FAIL"
+
+        config SIM_SCEN_SELECT_G4_FAIL
+            bool "Fisso: G4_FAIL"
+
+        config SIM_SCEN_SELECT_DISAGREE
+            bool "Fisso: DISAGREE"
+
+        config SIM_SCEN_SELECT_DUAL_FAIL
+            bool "Fisso: DUAL_FAIL"
+
+        config SIM_SCEN_SELECT_FAULT_INJ
+            bool "Fisso: FAULT_INJ"
+    endchoice
+
     config SIM_SCENARIO_PERIOD_MS
         int "Durata di ciascuno scenario ciclico [ms]"
+        depends on SIM_SCEN_SELECT_CYCLE
         range 1000 30000
         default 3000
         help

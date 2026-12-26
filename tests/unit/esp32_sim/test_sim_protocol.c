@@ -192,8 +192,20 @@ static void test_all_six_scenarios_and_19_ids(void)
     check(mon.last_h7_v_mms == SIM_DEGRADED_V_MMS, "g4_fail H7 velocity 120 mm/s");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
 
-    /* 4. DISAGREE: |180 - 100| = 80 > 30 mm/s */
+    /* 4. DISAGREE: |180 - 100| = 80 > 30 mm/s + 0x40 e 0x3A attivi */
+    bool disagree_has_40 = false;
+    bool disagree_has_3a = false;
     check(sim_tx_build_cycle(&gen, SIM_SCEN_DISAGREE, 0U, batch, &count), "disagree build");
+    for (uint8_t i = 0U; i < count; i++) {
+        if (batch[i].id == (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID) {
+            disagree_has_40 = true;
+        } else if (batch[i].id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) {
+            disagree_has_3a = true;
+        } else {
+            /* altri ID */
+        }
+    }
+    check(disagree_has_40 && disagree_has_3a, "disagree keeps 0x40 (G0) and 0x3A (ESP32) alive");
     feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
     check(mon.disagree_active, "disagree detected (|180 - 100| > 30 mm/s)");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
@@ -288,6 +300,82 @@ static void test_fast_reboot_seq_resync(void)
     check(mon.total_seq_gaps == 0U, "resync does not count as seq gap");
 }
 
+static bool id_belongs_to_mask(uint16_t id, uint8_t mask)
+{
+    bool match = false;
+
+    if ((mask & SIM_EXCLUDE_H7_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ISOLATE_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_CMD_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_HEALTH_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_G4_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ISOLATE_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_CMD_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_HEALTH_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_ESP32_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ESP32_STATUS_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_G0_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G0_IMU_DIAG_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G0_ODOMETRY_FRAME_ID)) {
+            match = true;
+        }
+    }
+
+    return match;
+}
+
+static void verify_board_exclusion(uint8_t mask, const char *label)
+{
+    sim_tx_gen_t gen;
+    rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
+    uint8_t count = 0U;
+    bool leaked = false;
+    bool other_emitted = false;
+    const sim_scenario_t scens[5] = {
+        SIM_SCEN_NOMINAL,
+        SIM_SCEN_H7_FAIL,
+        SIM_SCEN_G4_FAIL,
+        SIM_SCEN_DISAGREE,
+        SIM_SCEN_FAULT_INJ
+    };
+
+    sim_tx_init(&gen);
+    sim_tx_set_exclude_mask(&gen, mask);
+    for (uint8_t s = 0U; s < 5U; s++) {
+        uint32_t n_cycles = (scens[s] == SIM_SCEN_NOMINAL) ? 12U : 4U;
+        for (uint32_t c = 0U; c < n_cycles; c++) {
+            (void)sim_tx_build_cycle(&gen, scens[s], c, batch, &count);
+            for (uint8_t i = 0U; i < count; i++) {
+                if (id_belongs_to_mask(batch[i].id, mask)) {
+                    leaked = true;
+                } else {
+                    other_emitted = true;
+                }
+            }
+        }
+    }
+    check(!leaked && other_emitted, label);
+}
+
 static void test_exclude_real_board_and_seq_gaps(void)
 {
     sim_rx_monitor_t mon;
@@ -295,39 +383,11 @@ static void test_exclude_real_board_and_seq_gaps(void)
     rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
     uint8_t count = 0U;
 
-    /* 1. Esclusione H7 reale: nessuno degli ID H7 deve uscire nei 12 cicli NOMINAL o FAULT_INJ */
-    sim_rx_init(&mon);
-    sim_tx_init(&gen);
-    sim_tx_set_exclude_mask(&gen, SIM_EXCLUDE_H7_BIT);
-    bool h7_emitted = false;
-    bool g4_sonar_emitted = false;
-    for (uint32_t c = 0U; c < 12U; c++) {
-        (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count);
-        for (uint8_t i = 0U; i < count; i++) {
-            uint16_t id = batch[i].id;
-            if ((id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID) ||
-                (id == (uint16_t)ROVER_ISOLATE_H7_FRAME_ID) ||
-                (id == (uint16_t)ROVER_CMD_H7_FRAME_ID) ||
-                (id == (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID) ||
-                (id == (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID) ||
-                (id == (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID) ||
-                (id == (uint16_t)ROVER_H7_HEALTH_FRAME_ID)) {
-                h7_emitted = true;
-            }
-            if (id == (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID) {
-                g4_sonar_emitted = true;
-            }
-        }
-    }
-    (void)sim_tx_build_cycle(&gen, SIM_SCEN_FAULT_INJ, 1U, batch, &count);
-    for (uint8_t i = 0U; i < count; i++) {
-        if ((batch[i].id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID) ||
-            (batch[i].id == (uint16_t)ROVER_CMD_H7_FRAME_ID)) {
-            h7_emitted = true;
-        }
-    }
-    check(!h7_emitted, "SIM_EXCLUDE_H7_BIT suppresses all H7 IDs (incl. FAULT_INJ)");
-    check(g4_sonar_emitted, "SIM_EXCLUDE_H7_BIT still emits G4/ESP32/G0 IDs");
+    /* 1. Esclusione selettiva di ciascuna delle 4 board su tutti gli scenari */
+    verify_board_exclusion(SIM_EXCLUDE_H7_BIT, "SIM_EXCLUDE_H7_BIT suppresses all H7 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_G4_BIT, "SIM_EXCLUDE_G4_BIT suppresses all G4 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_ESP32_BIT, "SIM_EXCLUDE_ESP32_BIT suppresses all ESP32 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_G0_BIT, "SIM_EXCLUDE_G0_BIT suppresses all G0 IDs across all scenarios");
 
     /* 2. Rilevamento salti di sequenza (T30): droppa 1 frame su 2 -> seq_gaps == 3 */
     sim_rx_init(&mon);
