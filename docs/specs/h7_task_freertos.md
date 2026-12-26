@@ -244,7 +244,7 @@ Il modello dei tempi del gruppo aveva una H7 stimata più semplice. Le differenz
 1. **Fatto:** accordo del gruppo sulla tabella (#45), parte H7 di `system_model.json` e analisi globale rigenerata (#55, 21/12/2026). Parte G0 con i tempi misurati (#67, 24/12/2026).
    **Stato delle altre voci:**
    - **G0:** **fatto** con la PR #67. Il modello ha i sei task del firmware (`tSafety`, `tMotor`, `tCommRx`, `tTelemetry`, `tImuOdo`, `tDiag`) più l'interrupt di TIM17, con i tempi misurati sulla scheda. Il firmware misurato contiene PID e gestione dei guasti, non ancora su `main`: se cambia, si rimisura;
-   - **G4:** il cambio di nome da `task_joy_temp` a `task_temp`, nel codice (`g4_rtsa_tasks.c`) e nel modello, è nella PR #68 (Giovanni), ancora da unire;
+   - **G4:** **fatto** con la PR #68 (Giovanni, 26/12/2026): il cambio di nome da `task_joy_temp` a `task_temp`, nel codice (`g4_rtsa_tasks.c`) e nel modello, è su `main`;
    - **H7:** aperto. `U_D` sopra il limite (sezione 6) da giustificare nella relazione RTSA; WCET da misurare con la versione a stub (punto 2).
 2. **Versione a stub** (consegna RTSA, spec 3.2): stessi task con carichi finti calibrati in cicli, misure con DWT, scenari NORMAL / DEGRADED / STOP / 3 deadline mancate, come `g4_rtsa_tasks.c`.
 3. Hardware:
