@@ -153,27 +153,53 @@ static bool IRAM_ATTR sim_twai_state_cb(twai_node_handle_t handle,
 
 #ifndef CONFIG_SIM_PROFILE_MONITOR
 /**
+ * @brief Costruisce la bitmask Kconfig delle board reali escluse dalla TX scenari.
+ * @return Combinazione di bit SIM_EXCLUDE_*_BIT.
+ */
+static uint8_t sim_kconfig_exclude_mask(void)
+{
+    uint8_t mask = SIM_EXCLUDE_NONE_MASK;
+
+#ifdef CONFIG_SIM_EXCLUDE_REAL_H7
+    mask |= SIM_EXCLUDE_H7_BIT;
+#endif
+#ifdef CONFIG_SIM_EXCLUDE_REAL_G4
+    mask |= SIM_EXCLUDE_G4_BIT;
+#endif
+#ifdef CONFIG_SIM_EXCLUDE_REAL_ESP32
+    mask |= SIM_EXCLUDE_ESP32_BIT;
+#endif
+#ifdef CONFIG_SIM_EXCLUDE_REAL_G0
+    mask |= SIM_EXCLUDE_G0_BIT;
+#endif
+
+    return mask;
+}
+
+/**
  * @brief Trasmette un frame CAN da 8 byte in modo sincrono sul controller TWAI.
+ * @note  Buffer e descrittore sono statici per restare validi anche con fail_retry_cnt = -1.
  * @param frame Frame CAN sorgente (DLC = 8, payload gia finalizzato).
  * @return ESP_OK se trasmesso correttamente, codice di errore ESP-IDF altrimenti.
  */
 static esp_err_t sim_twai_send(const rover_can_frame_t *frame)
 {
-    uint8_t tx_buf[ROVER_CAN_DLC] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
-    twai_frame_t twai_f = {0};
+    static uint8_t s_tx_buf[ROVER_CAN_DLC];
+    static twai_frame_t s_twai_f;
     esp_err_t err = ESP_ERR_INVALID_STATE;
 
     if ((g_twai_node != NULL) && (frame != NULL) && (frame->dlc == ROVER_CAN_DLC)) {
         for (uint8_t i = 0U; i < ROVER_CAN_DLC; i++) {
-            tx_buf[i] = frame->data[i];
+            s_tx_buf[i] = frame->data[i];
         }
 
-        twai_f.header.id = frame->id;
-        twai_f.header.dlc = ROVER_CAN_DLC;
-        twai_f.buffer = tx_buf;
-        twai_f.buffer_len = ROVER_CAN_DLC;
+        s_twai_f = (twai_frame_t){0};
+        s_twai_f.header.id = frame->id;
+        s_twai_f.header.dlc = ROVER_CAN_DLC;
+        s_twai_f.buffer = s_tx_buf;
+        s_twai_f.buffer_len = ROVER_CAN_DLC;
 
-        err = twai_node_transmit(g_twai_node, &twai_f, SIM_TX_TIMEOUT_MS);
+        err = twai_node_transmit(g_twai_node, &s_twai_f, SIM_TX_TIMEOUT_MS);
         if (err == ESP_OK) {
             err = twai_node_transmit_wait_all_done(g_twai_node, SIM_TX_TIMEOUT_MS);
         }
@@ -200,6 +226,7 @@ static esp_err_t sim_twai_init(void)
     cfg.io_cfg.bus_off_indicator = GPIO_NUM_NC;
     cfg.bit_timing.bitrate = ROVER_CAN_BITRATE_BPS;
     cfg.tx_queue_depth = SIM_TX_QUEUE_DEPTH;
+    cfg.fail_retry_cnt = (SIM_TWAI_LOOPBACK != 0U) ? 0 : -1;
     cfg.flags.enable_self_test = (SIM_TWAI_LOOPBACK != 0U) ? 1U : 0U;
     cfg.flags.enable_loopback = (SIM_TWAI_LOOPBACK != 0U) ? 1U : 0U;
     cfg.flags.enable_listen_only = (SIM_TWAI_LISTEN_ONLY != 0U) ? 1U : 0U;
@@ -242,18 +269,19 @@ static void sim_print_channel_report(const sim_rx_monitor_t *mon,
                 active_ids++;
             }
             ESP_LOGI(TAG,
-                     "  0x%02X %-14s | ok=%5" PRIu32 " crc=%3" PRIu32 " dup=%3" PRIu32 " old=%3" PRIu32,
+                     "  0x%02X %-14s | ok=%5" PRIu32 " crc=%3" PRIu32 " dup=%3" PRIu32 " old=%3" PRIu32 " gap=%3" PRIu32,
                      (unsigned int)sim_rx_channel_id(i),
                      sim_rx_channel_name(i),
                      ch->rx_ok,
                      ch->crc_err,
                      ch->seq_dup,
-                     ch->seq_old);
+                     ch->seq_old,
+                     ch->seq_gaps);
         }
     }
     ESP_LOGI(TAG,
              "TOTALS: ids=%u/%u ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32
-             " resync=%" PRIu32 " unk=%" PRIu32 " dlc=%" PRIu32 " drop=%" PRIu32 " boff=%" PRIu32
+             " gap=%" PRIu32 " resync=%" PRIu32 " unk=%" PRIu32 " dlc=%" PRIu32 " drop=%" PRIu32 " boff=%" PRIu32
              " epas=%" PRIu32 " | batt H7=%" PRIu16 "mV G4=%" PRIu16 "mV",
              (unsigned int)active_ids,
              (unsigned int)SIM_CHAN_COUNT,
@@ -261,6 +289,7 @@ static void sim_print_channel_report(const sim_rx_monitor_t *mon,
              mon->total_crc_err,
              mon->total_seq_dup,
              mon->total_seq_old,
+             mon->total_seq_gaps,
              mon->total_seq_resyncs,
              mon->total_unknown_id,
              mon->total_dlc_err,
@@ -325,13 +354,14 @@ static void sim_rx_task(void *arg)
             bool g0_up = sim_rx_is_board_alive(&s_mon, ROVER_BOARD_G0, now_ms, ROVER_TIMEOUT_G0_ALIVE_MS);
 
             ESP_LOGI(TAG,
-                     "RX ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32 " unk=%" PRIu32
+                     "RX ok=%" PRIu32 " crc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32 " gap=%" PRIu32 " unk=%" PRIu32
                      " drop=%" PRIu32 " boff=%" PRIu32 " | alive[H7=%u G4=%u ESP=%u G0=%u]"
                      " | H7_v=%d G4_v=%d dis=%u",
                      s_mon.total_ok,
                      s_mon.total_crc_err,
                      s_mon.total_seq_dup,
                      s_mon.total_seq_old,
+                     s_mon.total_seq_gaps,
                      s_mon.total_unknown_id,
                      rx_drop,
                      bus_off,
@@ -368,7 +398,10 @@ static void sim_tx_task(void *arg)
     (void)arg;
 
     sim_tx_init(&s_gen);
-    ESP_LOGI(TAG, "--- Scenario 0: %s ---", sim_scenario_name((sim_scenario_t)scen_idx));
+    sim_tx_set_exclude_mask(&s_gen, sim_kconfig_exclude_mask());
+    ESP_LOGI(TAG, "--- Scenario 0: %s (excl=0x%02X) ---",
+             sim_scenario_name((sim_scenario_t)scen_idx),
+             (unsigned int)s_gen.exclude_boards_mask);
 
     while (true) {
         uint32_t now_ms = sim_now_ms();

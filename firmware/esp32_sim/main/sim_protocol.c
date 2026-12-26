@@ -119,6 +119,39 @@ static void sim_rx_decode_snapshot(sim_rx_monitor_t *mon,
 }
 
 /**
+ * @brief Verifica se gli ID di una board sono esclusi dalla TX (board reale presente sul bus).
+ * @param gen   Puntatore al generatore TX.
+ * @param board Identificativo board sorgente del messaggio.
+ * @return true se la board e esclusa dalla trasmissione, false altrimenti.
+ */
+static bool sim_tx_is_board_excluded(const sim_tx_gen_t *gen, rover_board_id_t board)
+{
+    bool excluded = false;
+
+    if (gen != NULL) {
+        switch (board) {
+            case ROVER_BOARD_H7:
+                excluded = ((gen->exclude_boards_mask & SIM_EXCLUDE_H7_BIT) != 0U);
+                break;
+            case ROVER_BOARD_G4:
+                excluded = ((gen->exclude_boards_mask & SIM_EXCLUDE_G4_BIT) != 0U);
+                break;
+            case ROVER_BOARD_ESP32:
+                excluded = ((gen->exclude_boards_mask & SIM_EXCLUDE_ESP32_BIT) != 0U);
+                break;
+            case ROVER_BOARD_G0:
+                excluded = ((gen->exclude_boards_mask & SIM_EXCLUDE_G0_BIT) != 0U);
+                break;
+            default:
+                excluded = false;
+                break;
+        }
+    }
+
+    return excluded;
+}
+
+/**
  * @brief Finalizza un frame con ID, DLC=8, seq e CRC-8 e lo accoda a out_frames.
  * @param gen        Puntatore al generatore TX.
  * @param id         Identificativo CAN a 11 bit.
@@ -134,7 +167,9 @@ static void sim_tx_append(sim_tx_gen_t *gen,
 {
     uint8_t ch_idx = 0U;
 
-    if ((*out_count < SIM_MAX_CYCLE_FRAMES) && sim_rx_id_to_index(id, &ch_idx)) {
+    if ((*out_count < SIM_MAX_CYCLE_FRAMES) &&
+        sim_rx_id_to_index(id, &ch_idx) &&
+        (!sim_tx_is_board_excluded(gen, s_chan_table[ch_idx].board))) {
         rover_can_frame_t *dst = &out_frames[*out_count];
 
         dst->id = id;
@@ -355,35 +390,35 @@ static void sim_tx_add_nominal_aux(sim_tx_gen_t *gen,
 }
 
 /**
- * @brief Genera un frame CMD_H7 corrotto (CRC flip, SEQ_DUP o SEQ_OLD) senza avanzare seq_h7.
+ * @brief Genera un frame corrotto (CRC flip, SEQ_DUP o SEQ_OLD) su un ID senza avanzare la sua seq.
  * @param gen        Puntatore al generatore TX (in sola lettura).
+ * @param id         ID CAN del canale su cui iniettare il guasto.
+ * @param packed     Payload da 8 byte pre-impacchettato.
  * @param fault_kind Indice guasto (modulo 3: 0=CRC, 1=SEQ_DUP, 2=SEQ_OLD).
  * @param out_frames Buffer di destinazione dei frame del ciclo.
  * @param out_count  Contatore di frame nel ciclo.
  */
-static void sim_tx_add_fault_cmd_h7(const sim_tx_gen_t *gen,
-                                    uint32_t fault_kind,
-                                    rover_can_frame_t out_frames[SIM_MAX_CYCLE_FRAMES],
-                                    uint8_t *out_count)
+static void sim_tx_add_fault_raw(const sim_tx_gen_t *gen,
+                                 uint16_t id,
+                                 const uint8_t packed[ROVER_CAN_DLC],
+                                 uint32_t fault_kind,
+                                 rover_can_frame_t out_frames[SIM_MAX_CYCLE_FRAMES],
+                                 uint8_t *out_count)
 {
     uint8_t ch_idx = 0U;
 
     if ((*out_count < SIM_MAX_CYCLE_FRAMES) &&
-        sim_rx_id_to_index((uint16_t)ROVER_CMD_H7_FRAME_ID, &ch_idx)) {
-        struct rover_cmd_h7_t m;
+        sim_rx_id_to_index(id, &ch_idx) &&
+        (!sim_tx_is_board_excluded(gen, s_chan_table[ch_idx].board))) {
         rover_can_frame_t *dst = &out_frames[*out_count];
         uint8_t cur_seq = gen->seq[ch_idx];
         uint8_t mode = (uint8_t)(fault_kind % 3U);
 
-        (void)rover_cmd_h7_init(&m);
-        m.v_cmd_mms = (int16_t)0;
-        m.brake_mode = (uint8_t)ROVER_BRAKE_EMERGENCY;
-        m.op_mode = (uint8_t)ROVER_MODE_STOP;
-        m.fsm_state = 4U;
-
-        dst->id = (uint16_t)ROVER_CMD_H7_FRAME_ID;
+        dst->id = id;
         dst->dlc = ROVER_CAN_DLC;
-        (void)rover_cmd_h7_pack(dst->data, &m, ROVER_CAN_DLC);
+        for (uint8_t i = 0U; i < ROVER_CAN_DLC; i++) {
+            dst->data[i] = packed[i];
+        }
 
         if (mode == 0U) {
             uint8_t tmp_seq = cur_seq;
@@ -398,6 +433,53 @@ static void sim_tx_add_fault_cmd_h7(const sim_tx_gen_t *gen,
         }
         (*out_count)++;
     }
+}
+
+/**
+ * @brief Genera un frame CMD_H7 (0x20) corrotto per testare il filtro RX di G4 ed ESP32.
+ * @param gen        Puntatore al generatore TX (in sola lettura).
+ * @param fault_kind Indice guasto (modulo 3: 0=CRC, 1=SEQ_DUP, 2=SEQ_OLD).
+ * @param out_frames Buffer di destinazione dei frame del ciclo.
+ * @param out_count  Contatore di frame nel ciclo.
+ */
+static void sim_tx_add_fault_cmd_h7(const sim_tx_gen_t *gen,
+                                    uint32_t fault_kind,
+                                    rover_can_frame_t out_frames[SIM_MAX_CYCLE_FRAMES],
+                                    uint8_t *out_count)
+{
+    struct rover_cmd_h7_t m;
+    uint8_t raw[ROVER_CAN_DLC] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+
+    (void)rover_cmd_h7_init(&m);
+    m.v_cmd_mms = (int16_t)0;
+    m.brake_mode = (uint8_t)ROVER_BRAKE_EMERGENCY;
+    m.op_mode = (uint8_t)ROVER_MODE_STOP;
+    m.fsm_state = 4U;
+    (void)rover_cmd_h7_pack(raw, &m, ROVER_CAN_DLC);
+    sim_tx_add_fault_raw(gen, (uint16_t)ROVER_CMD_H7_FRAME_ID, raw, fault_kind, out_frames, out_count);
+}
+
+/**
+ * @brief Genera un frame G4_SONAR_DIST (0x38) corrotto per testare il filtro RX di H7.
+ * @param gen        Puntatore al generatore TX (in sola lettura).
+ * @param fault_kind Indice guasto (modulo 3: 0=CRC, 1=SEQ_DUP, 2=SEQ_OLD).
+ * @param out_frames Buffer di destinazione dei frame del ciclo.
+ * @param out_count  Contatore di frame nel ciclo.
+ */
+static void sim_tx_add_fault_g4_sonar(const sim_tx_gen_t *gen,
+                                      uint32_t fault_kind,
+                                      rover_can_frame_t out_frames[SIM_MAX_CYCLE_FRAMES],
+                                      uint8_t *out_count)
+{
+    struct rover_g4_sonar_dist_t m;
+    uint8_t raw[ROVER_CAN_DLC] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+
+    (void)rover_g4_sonar_dist_init(&m);
+    m.sonar_front_mm = SIM_SONAR_CLEAR_MM;
+    m.sonar_left_mm = SIM_SONAR_CLEAR_MM;
+    m.sonar_right_mm = SIM_SONAR_CLEAR_MM;
+    (void)rover_g4_sonar_dist_pack(raw, &m, ROVER_CAN_DLC);
+    sim_tx_add_fault_raw(gen, (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID, raw, fault_kind, out_frames, out_count);
 }
 
 bool sim_rx_id_to_index(uint16_t id, uint8_t *out_idx)
@@ -480,6 +562,7 @@ void sim_rx_init(sim_rx_monitor_t *mon)
             mon->channels[i].crc_err = 0U;
             mon->channels[i].seq_dup = 0U;
             mon->channels[i].seq_old = 0U;
+            mon->channels[i].seq_gaps = 0U;
             mon->channels[i].last_rx_ms = 0U;
             mon->channels[i].seen = false;
         }
@@ -487,6 +570,7 @@ void sim_rx_init(sim_rx_monitor_t *mon)
         mon->total_crc_err = 0U;
         mon->total_seq_dup = 0U;
         mon->total_seq_old = 0U;
+        mon->total_seq_gaps = 0U;
         mon->total_seq_resyncs = 0U;
         mon->total_unknown_id = 0U;
         mon->total_dlc_err = 0U;
@@ -522,6 +606,9 @@ sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
                 res = SIM_RX_ERR_UNKNOWN_ID;
             } else {
                 sim_channel_stat_t *ch = &mon->channels[ch_idx];
+                bool had_seq = ch->seq_ctx.initialized;
+                uint8_t prev_seq = ch->seq_ctx.last_seq;
+                bool was_resync = false;
                 rover_msg_status_t st = rover_msg_rx_validate(frame->data, &ch->seq_ctx);
 
                 if (st == ROVER_MSG_ERR_SEQ_OLD) {
@@ -533,10 +620,20 @@ sim_rx_status_t sim_rx_process_frame(sim_rx_monitor_t *mon,
                         st = rover_msg_rx_validate(frame->data, &ch->seq_ctx);
                         ch->seq_old_consec = 0U;
                         mon->total_seq_resyncs++;
+                        was_resync = true;
                     }
                 }
 
                 if (st == ROVER_MSG_OK) {
+                    if (had_seq && (!was_resync)) {
+                        uint8_t rx_seq = frame->data[ROVER_MSG_SEQ_INDEX];
+                        uint8_t delta = (uint8_t)(rx_seq - prev_seq);
+                        if (delta > 1U) {
+                            uint32_t missed = (uint32_t)delta - 1U;
+                            ch->seq_gaps += missed;
+                            mon->total_seq_gaps += missed;
+                        }
+                    }
                     ch->seq_old_consec = 0U;
                     ch->rx_ok++;
                     ch->last_rx_ms = now_ms;
@@ -605,6 +702,14 @@ void sim_tx_init(sim_tx_gen_t *gen)
         for (uint8_t i = 0U; i < SIM_CHAN_COUNT; i++) {
             gen->seq[i] = 0U;
         }
+        gen->exclude_boards_mask = SIM_EXCLUDE_NONE_MASK;
+    }
+}
+
+void sim_tx_set_exclude_mask(sim_tx_gen_t *gen, uint8_t mask)
+{
+    if (gen != NULL) {
+        gen->exclude_boards_mask = mask;
     }
 }
 
@@ -621,8 +726,10 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
 
         switch (scen) {
             case SIM_SCEN_NOMINAL: {
-                static const uint32_t s_slow_aux[8] = {
-                    4U, 5U, 1U, 3U, 6U, 9U, 10U, 11U
+                /* Rotazione 12 cicli (240 ms): 0x39 (3U) e 0x38 (1U) ogni 80 ms (< 100 ms H7),
+                 * tutti gli altri 6 ID (0x32, 0x33, 0x3B, 0x41, 0x50, 0x58) ogni 240 ms. */
+                static const uint32_t s_slow_aux[12] = {
+                    3U, 1U, 4U, 5U, 3U, 1U, 6U, 9U, 3U, 1U, 10U, 11U
                 };
                 /* Slot 0 & 1 (20 ms): CMD_H7 (0x20) + G0_WHEEL_STATE (0x40, G4 timeout 25 ms) */
                 sim_tx_add_cmd_h7(gen, (int16_t)SIM_NOMINAL_V_MMS,
@@ -639,8 +746,8 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
                     sim_tx_add_nominal_aux(gen, 7U, out_frames, out_count);
                     sim_tx_add_nominal_aux(gen, 2U, out_frames, out_count);
                 }
-                /* Slot 4 (rotazione 8 cicli = 160 ms): altri 8 ID (0x32,0x33,0x38,0x39,0x3B,0x41,0x50,0x58) */
-                sim_tx_add_nominal_aux(gen, s_slow_aux[cycle_idx % 8U], out_frames, out_count);
+                /* Slot 4: rotazione 12 cicli con 0x38/0x39 a 80 ms per liveness H7 */
+                sim_tx_add_nominal_aux(gen, s_slow_aux[cycle_idx % 12U], out_frames, out_count);
                 ok = true;
                 break;
             }
@@ -658,8 +765,15 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
                 }
                 sim_tx_add_cmd_g4(gen, (int16_t)SIM_DEGRADED_V_MMS,
                                   (uint8_t)ROVER_MODE_DEGRADED_L1, 2U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 1U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 6U, out_frames, out_count);
+                /* Mantieni vivi G0 (0x40 ogni 20 ms) ed ESP32 (0x3A ogni 40 ms) */
+                sim_tx_add_nominal_aux(gen, 8U, out_frames, out_count);
+                if ((cycle_idx % 2U) == 0U) {
+                    sim_tx_add_nominal_aux(gen, 7U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 1U, out_frames, out_count);
+                } else {
+                    sim_tx_add_nominal_aux(gen, 3U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 6U, out_frames, out_count);
+                }
                 ok = true;
                 break;
             }
@@ -677,8 +791,15 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
                 }
                 sim_tx_add_cmd_h7(gen, (int16_t)SIM_DEGRADED_V_MMS,
                                   (uint8_t)ROVER_MODE_DEGRADED_L1, 2U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 0U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 5U, out_frames, out_count);
+                /* Mantieni vivi G0 (0x40 ogni 20 ms) ed ESP32 (0x3A ogni 40 ms) -> H7 resta DEGRADED */
+                sim_tx_add_nominal_aux(gen, 8U, out_frames, out_count);
+                if ((cycle_idx % 2U) == 0U) {
+                    sim_tx_add_nominal_aux(gen, 7U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 0U, out_frames, out_count);
+                } else {
+                    sim_tx_add_nominal_aux(gen, 2U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 5U, out_frames, out_count);
+                }
                 ok = true;
                 break;
             }
@@ -688,8 +809,14 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
                                   (uint8_t)ROVER_MODE_NORMAL, 1U, out_frames, out_count);
                 sim_tx_add_cmd_g4(gen, (int16_t)SIM_DISAGREE_G4_V_MMS,
                                   (uint8_t)ROVER_MODE_NORMAL, 1U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 0U, out_frames, out_count);
-                sim_tx_add_nominal_aux(gen, 1U, out_frames, out_count);
+                sim_tx_add_nominal_aux(gen, 8U, out_frames, out_count);
+                if ((cycle_idx % 2U) == 0U) {
+                    sim_tx_add_nominal_aux(gen, 7U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 1U, out_frames, out_count);
+                } else {
+                    sim_tx_add_nominal_aux(gen, 3U, out_frames, out_count);
+                    sim_tx_add_nominal_aux(gen, 0U, out_frames, out_count);
+                }
                 ok = true;
                 break;
 
@@ -733,6 +860,7 @@ bool sim_tx_build_cycle(sim_tx_gen_t *gen,
                     sim_tx_append(gen, (uint16_t)ROVER_ESTOP_H7_FRAME_ID, raw, out_frames, out_count);
 
                     sim_tx_add_fault_cmd_h7(gen, cycle_idx - 1U, out_frames, out_count);
+                    sim_tx_add_fault_g4_sonar(gen, cycle_idx - 1U, out_frames, out_count);
                 }
                 ok = true;
                 break;
