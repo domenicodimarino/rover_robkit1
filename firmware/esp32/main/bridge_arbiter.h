@@ -80,6 +80,7 @@ typedef struct {
     uint32_t fwd_g4_cmds;            /**< Comandi 0x21 CMD_G4 autorizzati all'inoltro UART. */
     uint32_t rx_standby_g4_cmds;     /**< Comandi 0x21 ricevuti in NORMAL (non inoltrati). */
     uint32_t rx_ignored_isolated;    /**< Frame ricevuti da board gia isolate (ignorati). */
+    uint32_t rx_ignored_non_master;  /**< ESTOP/ISOLATE da G4 ignorati finche H7 e viva (Spec. 4.5). */
     uint32_t rx_dropped_stop;        /**< Comandi scartati perche arbitro in STOP o INIT. */
     uint32_t failover_h7_to_g4_count;/**< Numero di transizioni verso master G4. */
     uint32_t g4_isolated_count;      /**< Numero di isolamenti di G4 con master H7. */
