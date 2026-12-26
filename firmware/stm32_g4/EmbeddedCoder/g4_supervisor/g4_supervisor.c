@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 16:36:15 2026
+ * C/C++ source code generated on : Sat Dec 26 11:19:08 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -861,9 +861,11 @@ void g4_supervisor_step(void)
       {
         g4_supervisor_DW.turn_180_cnt = 0U;
         g4_supervisor_DW.mov_steer_cnt = 0U;
-        if ((((g4_supervisor_Y.fsm_state == ((uint8_t)1)) &&
-              (g4_supervisor_DW.drv_mode == ((uint8_t)0))) && (v_sum_cur <=
-              ((int32_t)((int8_t)30)))) && (abs_vr < ((int32_t)((int8_t)0)))) {
+        if (((g4_supervisor_Y.fsm_state == ((uint8_t)1)) &&
+             (g4_supervisor_DW.drv_mode == ((uint8_t)0))) && (((abs_vr <
+               ((int32_t)((int8_t)0))) && (v_sum_cur <= ((int32_t)((int8_t)30))))
+             || (((abs_vr == ((int32_t)((int8_t)0))) && (w_ref != ((int32_t)
+                 ((int8_t)0)))) && (v_sum_cur <= ((int32_t)((int8_t)60)))))) {
           g4_supervisor_DW.static_avoid_dir = 0;
           g4_supervisor_DW.static_avoid_min_cnt = 0U;
           guard4 = true;
@@ -1261,10 +1263,11 @@ void g4_supervisor_step(void)
                         1000)));
             l_mov = (right_ok && (g4_supervisor_U.sonar_right_mm > ((uint16_t)
                        1000)));
-            r_mov = !l_mov;
-            is_rotating_meas = (((g4_supervisor_DW.avoid_dir == ((int8_t)0)) &&
-                                 (!tof_ok)) && r_mov);
-            if (is_rotating_meas && ((((((((uint32_t)
+            r_mov = !tof_ok;
+            is_rotating_meas = !l_mov;
+            if (((((v_sum_cur <= ((int32_t)((int8_t)30))) &&
+                   (g4_supervisor_DW.avoid_dir == ((int8_t)0))) && r_mov) &&
+                 is_rotating_meas) && ((((((((uint32_t)
                        g4_supervisor_DW.sudden_src_mask) & ((uint32_t)1U)) ==
                      ((uint32_t)0U)) || (!front_ok)) ||
                    (g4_supervisor_U.sonar_front_mm >= ((uint16_t)700))) &&
@@ -1276,7 +1279,8 @@ void g4_supervisor_step(void)
                   (g4_supervisor_U.sonar_right_mm >= ((uint16_t)700))))) {
               g4_supervisor_DW.sudden_pending = 0U;
               g4_supervisor_DW.sudden_src_mask = 0U;
-            } else if ((is_rotating_meas && (g4_supervisor_DW.drv_mode ==
+            } else if (((((g4_supervisor_DW.avoid_dir == ((int8_t)0)) && r_mov) &&
+                         is_rotating_meas) && (g4_supervisor_DW.drv_mode ==
                          ((uint8_t)0))) && (((abs_vr < ((int32_t)((int8_t)0))) &&
               (v_sum_cur <= ((int32_t)((int8_t)30)))) || (((abs_vr == ((int32_t)
                 ((int8_t)0))) && (w_ref != ((int32_t)((int8_t)0)))) &&
@@ -1290,8 +1294,9 @@ void g4_supervisor_step(void)
               run_normal_path = false;
             } else {
               if (g4_supervisor_DW.avoid_dir == ((int8_t)0)) {
-                if (tof_ok && (r_mov || (g4_supervisor_U.sonar_left_mm >
-                      g4_supervisor_U.sonar_right_mm))) {
+                if (tof_ok && (is_rotating_meas ||
+                               (g4_supervisor_U.sonar_left_mm >
+                                g4_supervisor_U.sonar_right_mm))) {
                   g4_supervisor_DW.avoid_dir = 1;
                   g4_supervisor_DW.avoid_min_cnt = 33U;
                 } else if (l_mov) {

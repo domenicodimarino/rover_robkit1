@@ -228,7 +228,26 @@ function results = run_g4_supervisor_simulations()
         'S3d: rimosso ostacolo davanti con pareti fisse 650 mm avanza in AUTONOMOUS');
     assert(out3d.v_cmd_mms(65) == 0 && out3d.brake_mode(65) == 2, ...
         'S3d: improvviso laterale DX durante leggera curva in marcia attiva frenata emergenza');
-    fprintf('[PASS] Scenario 3: Ostacolo improvviso 3 sonar + pareti vicine (retro/rotazione/sblocco) + curva leggera\n');
+
+    % S3e: Perdita eco sonar (4000 mm) durante frenata di emergenza senza lati liberi (Nota 1 review #61)
+    %      -> resta in frenata di emergenza finche non si ferma (is_stopped), poi riparte se davvero libero!
+    N3e = 30;
+    in3e = make_default_inputs(N3e, ts);
+    in3e.joy_buttons(3:4)      = uint8(8); % AUTONOMOUS
+    in3e.sonar_left_mm(:)      = uint16(800);
+    in3e.sonar_right_mm(:)     = uint16(800);
+    in3e.v_left_mms(5:16)      = int16(180);
+    in3e.v_right_mms(5:16)     = int16(180);
+    in3e.sonar_front_mm(8:10)  = uint16(600);  % improvviso senza lati liberi -> frena emergenza
+    in3e.sonar_front_mm(11:13) = uint16(4000); % eco perso mentre sta ancora frenando (v=180)!
+    in3e.sonar_front_mm(14:18) = uint16(600);  % ostacolo ancora li
+    in3e.sonar_front_mm(19:30) = uint16(2500); % tolto dopo essersi fermato (v=0 da k=17)
+    out3e = run_one_sim(model_name, in3e, ts);
+    assert(all(out3e.v_cmd_mms(8:16) == 0) && all(out3e.brake_mode(8:16) == 2), ...
+        'S3e: eco perso (4000 mm) durante frenata senza lati liberi non deve riaccelerare finche non si ferma');
+    assert(out3e.v_cmd_mms(22) == 180 && out3e.brake_mode(22) == 0, ...
+        'S3e: da fermo con ostacolo davvero rimosso riparte in AUTONOMOUS');
+    fprintf('[PASS] Scenario 3: Ostacolo improvviso 3 sonar + pareti vicine + eco perso in frenata + curva leggera\n');
 
     % -------------------------------------------------------------------------
     % SCENARIO 4: Ostacolo in movimento (1500..3000 mm, L -> F in 15 cicli)
@@ -356,16 +375,28 @@ function results = run_g4_supervisor_simulations()
     assert(out6.brake_mode(122) == 2 && out6.v_cmd_mms(122) == 0, 'S6: Cliff -> EMERGENCY');
     assert(out6.brake_mode(148) == 2 && out6.v_cmd_mms(148) == 0, 'S6: Pitch > 20 deg -> EMERGENCY');
 
-    % S6b: ToF <= 150 mm in OPERATIONAL MANUAL -> consente retromarcia continua (-100) anche con ruote a -100 mm/s
-    N6b = 20;
+    % S6b: ToF <= 150 mm in OPERATIONAL MANUAL:
+    %   - se avanza (+200) con stick indietro -> frena prima in emergenza (brake=2)
+    %   - poi non avanzando consente retromarcia continua (-100) e rotazione sul posto (+1000) senza scatti
+    N6b = 30;
     in6b = make_default_inputs(N6b, ts);
-    in6b.tof_min_mm(5:15)  = uint16(120);
-    in6b.joy_y(5:15)       = int16(-1000);
-    in6b.v_left_mms(6:15)  = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
-    in6b.v_right_mms(6:15) = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
+    in6b.tof_min_mm(5:25)  = uint16(120);
+    in6b.joy_y(5:18)       = int16(-1000);
+    in6b.v_left_mms(5:7)   = int16(200);  % sta ancora avanzando -> DEVE frenare!
+    in6b.v_right_mms(5:7)  = int16(200);
+    in6b.v_left_mms(9:18)  = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
+    in6b.v_right_mms(9:18) = int16([-20 -40 -60 -80 -100 -100 -100 -100 -100 -100]);
+    in6b.joy_y(19:25)      = int16(0);
+    in6b.joy_x(19:25)      = int16(-500); % rotazione sul posto (+1000) -> consentita Regola 4!
+    in6b.v_left_mms(20:25) = int16([-30 -50 -67 -67 -67 -50]);
+    in6b.v_right_mms(20:25)= int16([ 30  50  67  67  67  90]);
     out6b = run_one_sim(model_name, in6b, ts);
-    assert(all(out6b.v_cmd_mms(5:15) == -100) && all(out6b.brake_mode(5:15) == 0), ...
+    assert(all(out6b.v_cmd_mms(5:7) == 0) && all(out6b.brake_mode(5:7) == 2), ...
+        'S6b: ToF <= 150 mm mentre avanza con stick indietro frena prima in emergenza');
+    assert(all(out6b.v_cmd_mms(8:18) == -100) && all(out6b.brake_mode(8:18) == 0), ...
         'S6b: ToF <= 150 mm in OPERATIONAL MANUAL consente retromarcia continua con ruote in moto (0 scatti)');
+    assert(all(out6b.v_cmd_mms(19:25) == 0) && all(out6b.w_cmd_mrads(19:25) == 1000) && all(out6b.brake_mode(19:25) == 0), ...
+        'S6b: ToF <= 150 mm in OPERATIONAL MANUAL consente rotazione sul posto continua (Regola 4)');
     fprintf('[PASS] Scenario 6: Boot senza joypad (MANUAL) + MANUAL<->AUTONOMOUS + perdita joypad + ToF/Cliff/Pitch\n');
 
     % -------------------------------------------------------------------------
