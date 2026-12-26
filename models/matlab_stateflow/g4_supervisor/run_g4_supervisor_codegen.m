@@ -450,8 +450,8 @@ function [inp, out] = build_sil_episode_13(model_name, ts)
 end
 
 function [inp, out] = build_sil_episode_14(model_name, ts)
-    % Review PR #61: pareti 800/650 mm (retro, rotazione, sblocco AUTO/MAN), ToF retro, DEGRADED ToF 45 deg
-    N = 120;
+    % Review PR #61: pareti 800/650 mm (retro, rotazione, sblocco, eco perso in frenata), ToF retro/rot, DEGRADED ToF 45 deg
+    N = 145;
     inp = base_inp(N, ts);
     inp.sonar_left_mm(1:25)    = uint16(800);
     inp.sonar_right_mm(1:25)   = uint16(800);
@@ -469,13 +469,29 @@ function [inp, out] = build_sil_episode_14(model_name, ts)
     inp.sonar_front_mm(30:35)  = uint16(600);
     inp.sonar_front_mm(36:50)  = uint16(2500);
     inp.joy_y(36:42)           = int16(800);
-    inp.tof_min_mm(52:58)      = uint16(120);
-    inp.joy_y(52:58)           = int16(-1000);
-    inp.v_left_mms(53:58)      = int16([-20 -40 -60 -80 -100 -100]);
-    inp.v_right_mms(53:58)     = int16([-20 -40 -60 -80 -100 -100]);
-    inp.joy_buttons(62:63)     = uint8(8); % AUTONOMOUS
-    inp.sensor_fault_mask(64:120) = uint16(16); % IMU fault -> DEGRADED_L1
-    inp.tof_min_mm(68:69)      = uint16(120); % 2 cicli ToF basso -> completa 33 cicli (~45 deg)
+    % k=52..65: ToF <= 150 mm in manuale: avanza (52..53 -> frena), poi retro continua (54..59) e rotazione (60..65)
+    inp.tof_min_mm(52:65)      = uint16(120);
+    inp.joy_y(52:59)           = int16(-1000);
+    inp.v_left_mms(52:53)      = int16(200);
+    inp.v_right_mms(52:53)     = int16(200);
+    inp.v_left_mms(55:59)      = int16([-20 -40 -60 -80 -100]);
+    inp.v_right_mms(55:59)     = int16([-20 -40 -60 -80 -100]);
+    inp.joy_x(60:65)           = int16(-500);
+    inp.v_left_mms(61:65)      = int16([-30 -50 -67 -67 -50]);
+    inp.v_right_mms(61:65)     = int16([ 30  50  67  67  90]);
+    % k=68..85: AUTONOMOUS, pareti 800 mm, improvviso 600 mm + eco perso 4000 mm in frenata (74..76) -> resta in emergenza!
+    inp.joy_buttons(68:69)     = uint8(8); % AUTONOMOUS
+    inp.sonar_left_mm(70:85)   = uint16(800);
+    inp.sonar_right_mm(70:85)  = uint16(800);
+    inp.v_left_mms(70:78)      = int16(180);
+    inp.v_right_mms(70:78)     = int16(180);
+    inp.sonar_front_mm(72:73)  = uint16(600);
+    inp.sonar_front_mm(74:76)  = uint16(4000);
+    inp.sonar_front_mm(77:79)  = uint16(600);
+    inp.sonar_front_mm(80:85)  = uint16(2500);
+    % k=88..145: DEGRADED AUTONOMOUS + 2 cicli ToF basso -> completa 33 cicli (~45 deg)
+    inp.sensor_fault_mask(88:145) = uint16(16);
+    inp.tof_min_mm(92:93)      = uint16(120);
     out = sim_episode(model_name, inp);
 end
 

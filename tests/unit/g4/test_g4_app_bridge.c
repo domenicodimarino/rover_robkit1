@@ -720,6 +720,182 @@ static void test_closed_loop_manual_escape_no_chatter(void)
     }
     EXPECT_EQ_INT((long)brake_glitches, 0L, "fuga retro ToF 6b ad anello chiuso: 0 scatti");
     EXPECT_EQ_INT(vl, -100, "fuga retro ToF 6b ad anello chiuso raggiunge -100 mm/s");
+
+    /* 4. Avanzamento (+200 mm/s) + ostacolo improvviso LATERALE (SX 800->500, DX 800, F 2500 libero) + stick indietro
+     *    (front libero: solo la guardia v_sum_cur <= 30 in 8c impone EMERGENCY, non 8d!) */
+    reset_supervisor();
+    g4_supervisor_U.selftest_ok = 1U;
+    g4_supervisor_U.esp32_alive = 1U;
+    g4_supervisor_U.h7_alive = 1U;
+    g4_supervisor_U.g0_alive = 1U;
+    g4_supervisor_U.joy_health = 1U;
+    g4_supervisor_U.sonar_valid_mask = 7U;
+    g4_supervisor_U.sonar_left_mm = 800U;
+    g4_supervisor_U.sonar_right_mm = 800U;
+    g4_supervisor_U.sonar_front_mm = 2500U;
+    g4_supervisor_U.tof_min_mm = 1200U;
+    g4_supervisor_U.tof_flags = 1U;
+    g4_supervisor_U.batt_pct = 85U;
+    g4_supervisor_U.temp_deci_c = 280;
+    for (k = 0U; k < 3U; k++) {
+        g4_supervisor_step();
+    }
+    g4_supervisor_U.sonar_left_mm = 500U;
+    g4_supervisor_U.joy_y = -1000;
+    g4_supervisor_U.joy_x = 0;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c improvviso laterale in avanzamento +200 con stick indietro frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c improvviso laterale in avanzamento +200 con stick indietro -> EMERGENCY");
+
+    /* 5. Stesso ostacolo improvviso LATERALE (F 2500 libero) + rotazione sul posto in avanzamento +200
+     *    (copre direttamente v_sum_cur <= 60 in 8c!) */
+    g4_supervisor_U.joy_y = 0;
+    g4_supervisor_U.joy_x = -500;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c improvviso laterale in avanzamento +200 con rotazione frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c improvviso laterale in avanzamento +200 con rotazione -> EMERGENCY");
+
+    /* 6. Eco perso (SX torna 800 >= 700 senza liberare lato > 1 m) mentre sta ancora frenando (+180 mm/s)
+     *    -> guardia v_sum_cur <= 30 in 8c mantiene EMERGENCY finche non smette di avanzare */
+    g4_supervisor_U.sonar_left_mm = 800U;
+    g4_supervisor_U.sonar_front_mm = 4000U;
+    g4_supervisor_U.joy_y = 800;
+    g4_supervisor_U.joy_x = 0;
+    g4_supervisor_U.v_left_mms = 180;
+    g4_supervisor_U.v_right_mms = 180;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "8c eco perso in frenata non riaccelera");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "8c eco perso in frenata resta EMERGENCY");
+
+    /* 7. Avanzamento (+200 mm/s) + ToF <= 150 mm + stick indietro (copre v_sum_cur <= 30 in 6b)
+     *    e + rotazione sul posto (copre v_sum_cur <= 60 in 6b) */
+    reset_supervisor();
+    g4_supervisor_U.selftest_ok = 1U;
+    g4_supervisor_U.esp32_alive = 1U;
+    g4_supervisor_U.h7_alive = 1U;
+    g4_supervisor_U.g0_alive = 1U;
+    g4_supervisor_U.joy_health = 1U;
+    g4_supervisor_U.sonar_valid_mask = 7U;
+    g4_supervisor_U.sonar_left_mm = 2500U;
+    g4_supervisor_U.sonar_right_mm = 2500U;
+    g4_supervisor_U.sonar_front_mm = 2500U;
+    g4_supervisor_U.tof_min_mm = 1200U;
+    g4_supervisor_U.tof_flags = 1U;
+    g4_supervisor_U.batt_pct = 85U;
+    g4_supervisor_U.temp_deci_c = 280;
+    for (k = 0U; k < 3U; k++) {
+        g4_supervisor_step();
+    }
+    g4_supervisor_U.tof_min_mm = 120U;
+    g4_supervisor_U.joy_y = -1000;
+    g4_supervisor_U.joy_x = 0;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "6b ToF<=150 in avanzamento +200 con stick indietro frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "6b ToF<=150 in avanzamento +200 con stick indietro -> EMERGENCY");
+
+    g4_supervisor_U.joy_y = 0;
+    g4_supervisor_U.joy_x = -500;
+    g4_supervisor_U.v_left_mms = 200;
+    g4_supervisor_U.v_right_mms = 200;
+    g4_supervisor_step();
+    EXPECT_EQ_INT(g4_supervisor_Y.v_cmd_mms, 0, "6b ToF<=150 in avanzamento +200 con rotazione frena");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.brake_mode, 2, "6b ToF<=150 in avanzamento +200 con rotazione -> EMERGENCY");
+
+    /* 8. Fuga manuale in retromarcia da 8c -> ostacolo sparisce mentre arretra -> poi si libera DX > 1 m
+     *    (verifica che v_sum_cur <= 30 azzeri sudden_pending durante la retro evitando frenata/rotazione spuria) */
+    reset_supervisor();
+    vl = 0;
+    vr = 0;
+    brake_glitches = 0U;
+    for (k = 0U; k < 155U; k++) {
+        int16_t tgt_l;
+        int16_t tgt_r;
+        g4_supervisor_U.selftest_ok = 1U;
+        g4_supervisor_U.esp32_alive = 1U;
+        g4_supervisor_U.h7_alive = 1U;
+        g4_supervisor_U.g0_alive = 1U;
+        g4_supervisor_U.joy_health = 1U;
+        g4_supervisor_U.sonar_valid_mask = 7U;
+        g4_supervisor_U.sonar_left_mm = 800U;
+        g4_supervisor_U.sonar_right_mm = (k < 105U) ? 800U : 2000U;
+        g4_supervisor_U.sonar_front_mm = ((k >= 3U) && (k < 55U)) ? 600U : 2500U;
+        g4_supervisor_U.tof_min_mm = 1200U;
+        g4_supervisor_U.tof_flags = 1U;
+        g4_supervisor_U.batt_pct = 85U;
+        g4_supervisor_U.temp_deci_c = 280;
+        g4_supervisor_U.joy_y = (k < 5U) ? 0 : -1000;
+        g4_supervisor_U.joy_x = 0;
+        g4_supervisor_U.v_left_mms = vl;
+        g4_supervisor_U.v_right_mms = vr;
+        g4_supervisor_step();
+
+        if (k >= 5U) {
+            if ((g4_supervisor_Y.v_cmd_mms != -100) ||
+                (g4_supervisor_Y.w_cmd_mrads != 0) ||
+                (g4_supervisor_Y.brake_mode != 0U)) {
+                brake_glitches++;
+            }
+        }
+        tgt_l = (int16_t)(g4_supervisor_Y.v_cmd_mms - ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        tgt_r = (int16_t)(g4_supervisor_Y.v_cmd_mms + ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        vl = ramp_wheel_step(vl, tgt_l, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+        vr = ramp_wheel_step(vr, tgt_r, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+    }
+    EXPECT_EQ_INT((long)brake_glitches, 0L, "8c sblocco durante retro: 0 frenate/rotazioni autonome quando si apre lato");
+
+    /* 9. Fuga manuale in rotazione sul posto da 8c -> ostacolo sparisce -> si libera DX > 1 m e stick torna al centro
+     *    -> nessuna rotazione autonoma nel verso opposto */
+    reset_supervisor();
+    vl = 0;
+    vr = 0;
+    brake_glitches = 0U;
+    for (k = 0U; k < 155U; k++) {
+        int16_t tgt_l;
+        int16_t tgt_r;
+        g4_supervisor_U.selftest_ok = 1U;
+        g4_supervisor_U.esp32_alive = 1U;
+        g4_supervisor_U.h7_alive = 1U;
+        g4_supervisor_U.g0_alive = 1U;
+        g4_supervisor_U.joy_health = 1U;
+        g4_supervisor_U.sonar_valid_mask = 7U;
+        g4_supervisor_U.sonar_left_mm = 800U;
+        g4_supervisor_U.sonar_right_mm = (k < 105U) ? 800U : 2000U;
+        g4_supervisor_U.sonar_front_mm = ((k >= 3U) && (k < 55U)) ? 600U : 2500U;
+        g4_supervisor_U.tof_min_mm = 1200U;
+        g4_supervisor_U.tof_flags = 1U;
+        g4_supervisor_U.batt_pct = 85U;
+        g4_supervisor_U.temp_deci_c = 280;
+        g4_supervisor_U.joy_y = 0;
+        g4_supervisor_U.joy_x = ((k >= 5U) && (k < 105U)) ? -500 : 0;
+        g4_supervisor_U.v_left_mms = vl;
+        g4_supervisor_U.v_right_mms = vr;
+        g4_supervisor_step();
+
+        if ((k >= 5U) && (k < 105U)) {
+            if ((g4_supervisor_Y.v_cmd_mms != 0) ||
+                (g4_supervisor_Y.w_cmd_mrads <= 0) ||
+                (g4_supervisor_Y.brake_mode != 0U)) {
+                brake_glitches++;
+            }
+        } else if (k >= 105U) {
+            if ((g4_supervisor_Y.v_cmd_mms != 0) ||
+                (g4_supervisor_Y.w_cmd_mrads != 0) ||
+                (g4_supervisor_Y.brake_mode == 2U)) {
+                brake_glitches++;
+            }
+        }
+        tgt_l = (int16_t)(g4_supervisor_Y.v_cmd_mms - ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        tgt_r = (int16_t)(g4_supervisor_Y.v_cmd_mms + ((g4_supervisor_Y.w_cmd_mrads * 135) / 2000));
+        vl = ramp_wheel_step(vl, tgt_l, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+        vr = ramp_wheel_step(vr, tgt_r, (g4_supervisor_Y.brake_mode == 2U) ? 20 : 10);
+    }
+    EXPECT_EQ_INT((long)brake_glitches, 0L, "8c sblocco durante rotazione: 0 rotazioni autonome opposte a stick centrato");
 }
 
 int main(void)
