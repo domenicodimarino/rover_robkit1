@@ -7,6 +7,7 @@ function run_g0_codegen()
 %     g0_deadline_check -> sil_g0_deadline/
 %     g0_motor_driver   -> sil_g0_motor_driver/
 %     g0_imu            -> sil_g0_imu/
+%     g0_ident_seq      -> sil_g0_ident_seq/
 %     g0_comandi        -> sil_g0_comandi/
 %   I modelli non vengono modificati.
 %
@@ -21,6 +22,7 @@ silDir = fullfile(repo, 'tests', 'unit', 'sil_g0_filtro');
 dlDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_deadline');
 mdDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_motor_driver');
 imDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_imu');
+isDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_ident_seq');
 cmDir  = fullfile(repo, 'tests', 'unit', 'sil_g0_comandi');
 
 if ~exist(fullfile(mdlDir, 'g0_filtro_test.slx'), 'file')
@@ -34,6 +36,9 @@ if ~exist(fullfile(mdlDir, 'g0_motor_driver.slx'), 'file')
 end
 if ~exist(fullfile(mdlDir, 'g0_imu.slx'), 'file')
     build_g0_imu();
+end
+if ~exist(fullfile(mdlDir, 'g0_ident_seq.slx'), 'file')
+    build_g0_ident_seq();
 end
 if ~exist(fullfile(mdlDir, 'g0_comandi.slx'), 'file')
     build_g0_comandi();
@@ -49,6 +54,9 @@ if ~exist(mdDir, 'dir')
 end
 if ~exist(imDir, 'dir')
     mkdir(imDir);
+end
+if ~exist(isDir, 'dir')
+    mkdir(isDir);
 end
 if ~exist(cmDir, 'dir')
     mkdir(cmDir);
@@ -81,11 +89,16 @@ scrivi_vettori_motor_driver(fullfile(mdDir, 'sil_vectors.h'), um, ym);
 genera_modello(mdlDir, work, ecRoot, 'g0_imu');
 scrivi_vettori_imu(fullfile(imDir, 'sil_vectors.h'), ui, yi);
 
+[us, ys] = simula_ident_seq(mdlDir);
+genera_modello(mdlDir, work, ecRoot, 'g0_ident_seq');
+scrivi_vettori_ident_seq(fullfile(isDir, 'sil_vectors.h'), us, ys);
+
 [uc, yc] = simula_comandi(mdlDir);
 genera_modello(mdlDir, work, ecRoot, 'g0_comandi');
 scrivi_vettori_comandi(fullfile(cmDir, 'sil_vectors.h'), uc, yc);
 
-fprintf('Codice in %s, vettori SIL in %s, %s, %s, %s e %s\n', ecRoot, silDir, dlDir, mdDir, imDir, cmDir);
+fprintf('Codice in %s, vettori SIL in %s, %s, %s, %s, %s e %s\n', ...
+        ecRoot, silDir, dlDir, mdDir, imDir, isDir, cmDir);
 end
 
 function [t, u, y] = simula_filtro_test(mdlDir)
@@ -470,6 +483,80 @@ for k = 1:n
     fprintf(fid, '    { %s, %d, %d, %uU, %s, %uU, %d, %d, %uU },\n', ...
             bool_c(u.cmd_nuovo(k)), u.v_cmd(k), u.omega_cmd(k), u.freno_cmd(k), ...
             bool_c(u.estop_nuovo(k)), y.stato(k), y.v_rif(k), y.omega_rif(k), y.freno_rif(k));
+end
+fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
+fclose(fid);
+end
+
+function [u, y] = simula_ident_seq(mdlDir)
+% Prove in ordine: SW2 premuto già all'accensione (ignorato), una pressione con
+% rimbalzi -> prova 1, due pressioni -> prova 2 (con pressioni ignorate durante la
+% corsa), prova 3 dal debugger, prova 2 interrotta da ferma, quattro pressioni
+% (annullate) e una quinta prima dei 2 s (ignorata), ferma insieme alla richiesta, numero di prova non valido.
+mdl = 'g0_ident_seq';
+load_system(fullfile(mdlDir, [mdl '.slx']));
+Ts = str2double(get_param(mdl, 'FixedStep'));
+n  = 8000;
+t  = (0:n - 1)' * Ts;
+k  = (0:n - 1)';
+
+tra = @(a, b) k >= a & k < b;
+u.sw2 = tra(0, 20) | tra(50, 52) | tra(54, 57) | tra(60, 80) | ...
+        tra(2400, 2420) | tra(2450, 2470) | tra(3000, 3030) | ...
+        tra(7000, 7010) | tra(7030, 7040) | tra(7060, 7070) | tra(7090, 7100) | tra(7250, 7260);
+u.abilita   = ~tra(2700, 4700);
+u.prova_dbg = uint8(3 * tra(4800, 4810) + 2 * tra(6800, 6810) + tra(7400, 7410) + 9 * tra(7500, 7510));
+u.ferma     = tra(6900, 6950) | tra(7395, 7420);
+
+ds = Simulink.SimulationData.Dataset;
+ingressi = {'sw2', 'abilita', 'prova_dbg', 'ferma'};
+for i = 1:numel(ingressi)
+    ds = ds.addElement(timeseries(u.(ingressi{i}), t), ingressi{i});
+end
+in  = Simulink.SimulationInput(mdl);
+in  = in.setExternalInput(ds);
+in  = in.setModelParameter('StopTime', num2str(t(end)), ...
+                           'SaveOutput', 'on', 'SaveFormat', 'Dataset');
+out = sim(in);
+uscite = {'duty_r', 'duty_l', 'registra', 'livello', 'fine', 'prova', 'livelli', 'periodi', 'pressioni'};
+for i = 1:numel(uscite)
+    y.(uscite{i}) = squeeze(out.yout.getElement(i).Values.Data);
+end
+close_system(mdl, 0);
+end
+
+function scrivi_vettori_ident_seq(file, u, y)
+% Una riga per ogni gruppo di periodi consecutivi con ingressi e uscite uguali
+n = numel(u.sw2);
+tutto = [double(u.sw2), double(u.abilita), double(u.prova_dbg), double(u.ferma), ...
+         double(y.duty_r), double(y.duty_l), double(y.registra), double(y.livello), ...
+         double(y.fine), double(y.prova), double(y.livelli), double(y.periodi), double(y.pressioni)];
+inizi = find([true; any(diff(tutto, 1, 1) ~= 0, 2)]);
+volte = diff([inizi; n + 1]);
+fid = fopen(file, 'w');
+fprintf(fid, '/**\n');
+fprintf(fid, ' * @file sil_vectors.h\n');
+fprintf(fid, ' * @brief Vettori di riferimento Simulink per la verifica SIL di g0_ident_seq.\n');
+fprintf(fid, ' *        Ogni riga vale per "volte" periodi consecutivi.\n');
+fprintf(fid, ' *\n');
+fprintf(fid, ' * Generato da: models/matlab_stateflow/g0/run_g0_codegen.m\n');
+fprintf(fid, ' * SPDX-License-Identifier: GPL-3.0-or-later\n');
+fprintf(fid, ' */\n\n');
+fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
+fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
+fprintf(fid, '#define SIL_SEQ_RIGHE   (%dU)\n#define SIL_SEQ_PERIODI (%dU)\n\n', numel(inizi), n);
+fprintf(fid, ['typedef struct {\n    uint16_t volte;\n    bool sw2;\n    bool abilita;\n    uint8_t prova_dbg;\n' ...
+              '    bool ferma;\n    float duty_r;\n    float duty_l;\n    bool registra;\n    uint8_t livello;\n' ...
+              '    bool fine;\n    uint8_t prova;\n    uint8_t livelli;\n    uint16_t periodi;\n' ...
+              '    uint8_t pressioni;\n} sil_seq_sample_t;\n\n']);
+fprintf(fid, 'static const sil_seq_sample_t SIL_SEQ_VECTORS[SIL_SEQ_RIGHE] = {\n');
+for i = 1:numel(inizi)
+    k = inizi(i);
+    fprintf(fid, '    { %dU, %s, %s, %uU, %s, %s, %s, %s, %uU, %s, %uU, %uU, %uU, %uU },\n', volte(i), ...
+            bool_c(u.sw2(k)), bool_c(u.abilita(k)), u.prova_dbg(k), bool_c(u.ferma(k)), ...
+            letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
+            bool_c(y.registra(k)), y.livello(k), bool_c(y.fine(k)), ...
+            y.prova(k), y.livelli(k), y.periodi(k), y.pressioni(k));
 end
 fprintf(fid, '};\n\n#endif /* SIL_VECTORS_H */\n');
 fclose(fid);

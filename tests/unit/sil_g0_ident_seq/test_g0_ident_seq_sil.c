@@ -1,0 +1,160 @@
+/**
+ * @file test_g0_ident_seq_sil.c
+ * @brief Verifica SIL del codice C generato da Embedded Coder per g0_ident_seq
+ *        contro i vettori di riferimento Simulink.
+ *
+ * Mini Rover STEVAL-ROBKIT1
+ * Copyright (C) 2026 Mini Rover Team
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "g0_ident_seq.h"
+#include "sil_vectors.h"
+
+/** @brief Tolleranza ammessa fra Simulink e codice C generato (float32). */
+#define SIL_ABS_TOL_F       (1.0e-6F)
+
+/** @brief Prove del modello (build_g0_ident_seq.m) e dimensione massima di una prova. */
+#define SEQ_PROVE           (3U)
+#define SEQ_MAX_LIVELLI     (30U)
+#define SEQ_CAMPIONI        (1950U)
+/** @brief Corse avviate nei vettori: 1, 2 e 3 complete, poi la 2 interrotta. */
+#define SEQ_CORSE           (4U)
+
+/** @brief Tabella attesa di una prova. */
+typedef struct {
+    uint8_t livelli;
+    uint16_t periodi;
+    float duty[SEQ_MAX_LIVELLI];
+} prova_t;
+
+/**
+ * @brief Controlla tempi e livelli delle corse nei vettori: ogni livello dura i periodi
+ *        della sua prova con il duty della tabella; le prime tre corse sono complete.
+ * @return numero di errori trovati.
+ */
+static uint32_t controlla_sequenze(void)
+{
+    static const prova_t PROVE[SEQ_PROVE] = {
+        { 13U, 150U, { 0.0F, 0.4F, 0.6F, 0.8F, 0.6F, 0.4F, 0.0F,
+                       -0.4F, -0.6F, -0.8F, -0.6F, -0.4F, 0.0F,
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F } },
+        { 30U, 65U, { 0.0F, 0.15F, 0.2F, 0.25F, 0.3F, 0.35F, 0.4F, 0.45F, 0.5F,
+                      0.4F, 0.3F, 0.25F, 0.2F, 0.15F, 0.1F,
+                      0.0F, -0.15F, -0.2F, -0.25F, -0.3F, -0.35F, -0.4F, -0.45F, -0.5F,
+                      -0.4F, -0.3F, -0.25F, -0.2F, -0.15F, -0.1F } },
+        { 13U, 150U, { 0.0F, 0.4F, 0.7F, 0.9F, 0.9F, 0.6F, 0.0F,
+                       -0.4F, -0.7F, -0.9F, -0.9F, -0.6F, 0.0F,
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                       0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F } }
+    };
+    static const uint8_t ATTESE[SEQ_CORSE] = { 1U, 2U, 3U, 2U };
+    uint32_t errori = 0U;
+    uint32_t corse = 0U;
+    uint32_t campioni = 0U;
+
+    for (uint32_t i = 0U; i < SIL_SEQ_RIGHE; i++) {
+        const sil_seq_sample_t *v = &SIL_SEQ_VECTORS[i];
+
+        if (v->registra) {
+            if (campioni == 0U) {
+                corse++;
+            }
+            if ((corse > SEQ_CORSE) || (v->prova != ATTESE[(corse - 1U) % SEQ_CORSE])) {
+                errori++;
+                (void)printf("[FAIL] riga %u: prova %u non attesa\n", (unsigned int)i,
+                             (unsigned int)v->prova);
+            } else {
+                const prova_t *p = &PROVE[v->prova - 1U];
+                uint32_t primo = campioni / p->periodi;
+                uint32_t ultimo = ((campioni + v->volte) - 1U) / p->periodi;
+
+                if ((primo != ultimo) || (primo >= p->livelli) ||
+                    (v->livello != (uint8_t)(primo + 1U)) || (v->livelli != p->livelli) ||
+                    (v->periodi != p->periodi) ||
+                    (fabsf(v->duty_r - p->duty[primo % SEQ_MAX_LIVELLI]) > SIL_ABS_TOL_F) ||
+                    (fabsf(v->duty_l - v->duty_r) > SIL_ABS_TOL_F)) {
+                    errori++;
+                    (void)printf("[FAIL] riga %u: livello, durata o duty diversi dalla tabella\n",
+                                 (unsigned int)i);
+                }
+            }
+            campioni += v->volte;
+        } else if (campioni != 0U) {
+            if ((corse < SEQ_CORSE) && (campioni != SEQ_CAMPIONI)) {
+                errori++;
+                (void)printf("[FAIL] corsa %u: %u campioni invece di %u\n", (unsigned int)corse,
+                             (unsigned int)campioni, (unsigned int)SEQ_CAMPIONI);
+            }
+            campioni = 0U;
+        } else {
+            /* fuori dalle corse */
+        }
+    }
+    if (corse != SEQ_CORSE) {
+        errori++;
+        (void)printf("[FAIL] %u corse invece di %u\n", (unsigned int)corse,
+                     (unsigned int)SEQ_CORSE);
+    }
+    (void)printf("[SIL] g0_ident_seq tempi e livelli : %s\n", (errori == 0U) ? "PASS" : "FAIL");
+    return errori;
+}
+
+/**
+ * @brief Controlla le corse attese, poi esegue il modello generato su tutti i periodi
+ *        e confronta le uscite con Simulink.
+ * @return 0 se tutto coincide, 1 altrimenti.
+ */
+int main(void)
+{
+    uint32_t failures = 0U;
+    uint32_t periodi = 0U;
+    uint32_t errori_seq = controlla_sequenze();
+
+    g0_ident_seq_initialize();
+
+    for (uint32_t i = 0U; i < SIL_SEQ_RIGHE; i++) {
+        const sil_seq_sample_t *v = &SIL_SEQ_VECTORS[i];
+
+        for (uint32_t k = 0U; k < v->volte; k++) {
+            bool ok;
+
+            g0_ident_seq_U.sw2 = v->sw2;
+            g0_ident_seq_U.abilita = v->abilita;
+            g0_ident_seq_U.prova_dbg = v->prova_dbg;
+            g0_ident_seq_U.ferma = v->ferma;
+            g0_ident_seq_step();
+
+            ok = (fabsf(g0_ident_seq_Y.duty_r - v->duty_r) <= SIL_ABS_TOL_F) &&
+                 (fabsf(g0_ident_seq_Y.duty_l - v->duty_l) <= SIL_ABS_TOL_F) &&
+                 (g0_ident_seq_Y.registra == v->registra) &&
+                 (g0_ident_seq_Y.livello == v->livello) &&
+                 (g0_ident_seq_Y.fine == v->fine) &&
+                 (g0_ident_seq_Y.prova == v->prova) &&
+                 (g0_ident_seq_Y.livelli == v->livelli) &&
+                 (g0_ident_seq_Y.periodi == v->periodi) &&
+                 (g0_ident_seq_Y.pressioni == v->pressioni);
+            if (!ok) {
+                failures++;
+                (void)printf("[FAIL] periodo %u (riga %u): uscite diverse da Simulink\n",
+                             (unsigned int)periodi, (unsigned int)i);
+            }
+            periodi++;
+        }
+    }
+    if (periodi != SIL_SEQ_PERIODI) {
+        failures++;
+    }
+
+    (void)printf("[SIL] g0_ident_seq : %u/%u PASS\n",
+                 (unsigned int)(periodi - failures), (unsigned int)periodi);
+
+    return ((failures == 0U) && (errori_seq == 0U)) ? 0 : 1;
+}

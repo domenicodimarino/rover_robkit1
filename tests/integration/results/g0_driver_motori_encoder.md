@@ -17,7 +17,7 @@
   - comandi scaduti (contatore dei comandi fermo per 1 s; 250 ms dal 17/12, sez. 8): duty a zero; prima del primo comando i motori restano fermi;
   - encoder: conteggi del periodo con avanti positivo e velocità in conteggi/s su una finestra variabile di 1–10 periodi (almeno 20 conteggi).
 - Ruota sinistra (motore B, canale B): PWM su TIM16 a 1,28 kHz, PHASE_B basso = avanti.
-- Ruota destra (motore A, canale A): sulla nostra scheda motori il canale A non avvia la ruota con PWM sotto il 100% (prove dell'11/12: il difetto segue il canale, non il motore; sulla scheda di un altro gruppo il canale A funziona). Si usa il PHASE modulato: PWM_A fisso a 49957 su 49960 e PHASE_A commutato a 10 kHz dall'interrupt di TIM17, con duty di PHASE = (1 + d)/2 tra 5% e 95%. Tensione media sul motore = (2 · duty di PHASE − 1) · VBAT. A comando zero PWM_A a 0, TIM17 fermo e PHASE_A basso.
+- Ruota destra (motore A, canale A): sulla nostra scheda motori il canale A non avvia la ruota con PWM sotto il 100% (prove dell'11/12: il difetto segue il canale, non il motore; sulla scheda di un altro gruppo il canale A funziona). Si usa il PHASE modulato: PWM_A fisso a 49957 su 49960 e PHASE_A commutato dall'interrupt di TIM17 (a 10 kHz nelle prove fino al 17/12, a 1,25 kHz dal 21/12, sez. 10), con duty di PHASE = (1 + d)/2 tra 5% e 95%. Tensione media sul motore = (2 · duty di PHASE − 1) · VBAT. A comando zero PWM_A a 0, TIM17 fermo e PHASE_A basso.
 - Duty scritti via SWD nelle variabili di prova del firmware, insieme al contatore dei comandi; velocità lette dalle uscite del modello.
 
 ## 2. Verso di rotazione
@@ -223,10 +223,154 @@ Verifiche: SIL g0_motor_driver 300/300, duty NaN/inf 6/6, limite del canale A 3/
 
 Nella stessa revisione: la scadenza dei comandi usa ROVER_TIMEOUT_G0_CMD_MS (app_freertos.c e build_g0_motor_driver.m), e i commenti che parlavano di 1 s sono corretti a 250 ms.
 
-## 10. Da fare
+## 10. Due ruote insieme e frequenza del PHASE (21 dicembre 2026)
 
-- Identificazione dei motori con prove a gradino (G0-7), compensazione della zona morta nel PID (G0-8). Sul canale A i gradini vanno fatti da una base con la ruota in moto e restare entro 0,4 dal duty che corrisponde alla velocità (per esempio 0,5 → 0,8 e ritorno), anche quelli verso il basso; altrimenti la risposta misurata include il limite.
+Banco: ruote sollevate, VBAT 6,0 V da alimentatore con limite 1 A. Nelle prove precedenti velocità ed EN/FAULT erano state misurate con una ruota alla volta. Velocità in conteggi/s; EN/FAULT letta via SWD a ogni comando (circa ogni 0,13 s).
+
+### Il problema a 10 kHz
+
+| Prova | Misurato |
+|---|---|
+| Una ruota alla volta, ±0,5 | destra −705 / +710, sinistra −688 / +670; EN/FAULT mai bassa (0/112) |
+| Insieme in avanti a 0,4, filo dell'alimentatore sostituito, 3 partenze | nessuna ruota parte; EN/FAULT bassa 18, 13 e 13 letture su 24 |
+| Come sopra, firmware del 17/12 (d247cdc), 3 partenze | destra mai partita; EN/FAULT bassa 13, 14 e 14 su 24 |
+| Quattro combinazioni di verso a 0,4, due volte | risultato variabile: la stessa combinazione una volta parte e una volta no |
+| Insieme in avanti, rampe di 1 s fino a 0,8, 3 volte | destra mai partita |
+| Firmware originale ST, 4 partenze insieme | a regime circa 520 su tutte e due; canale B sempre a duty 0,42–0,43, canale A 0,50, 0,89 e 0,58; nella quarta la destra si ferma con PWM tra 0,80 e 1,00; EN/FAULT bassa 11 su 253 |
+
+- Alimentatore stabile a 6,0 V, al massimo 0,11 A durante il blocco: il limite di corrente non interviene.
+- Le modifiche del firmware dopo il 17/12 non c'entrano. Il canale A della scheda è instabile anche con il firmware ST; il PHASE modulato a 10 kHz peggiorava il comportamento.
+
+### Scelta della frequenza
+
+Prescaler di TIM17 cambiato dal debugger, due ruote insieme in avanti, 1 s a 0,4 e 2 s a 0,8, due passaggi per frequenza. Velocità a 0,8:
+
+| Frequenza | Destra | Sinistra | EN/FAULT bassa |
+|---:|---:|---:|---:|
+| 5 kHz | 696 / 806 | 1163 / 1187 | 1/48 |
+| 2,5 kHz | 820 / 876 | 1172 / 1181 | 0/48 |
+| 1,25 kHz | 1149 / 1180 | 1180 / 1178 | 0/48 |
+| 0,625 kHz | 1183 / 1189 | 1171 / 1170 | 0/48 |
+
+A 10 kHz, in una prova separata a 0,4, la destra non è partita in 8 partenze su 8 (3 insieme, 5 con la sinistra in ritardo di 0,5 s); a 5 e a 2,5 kHz è partita 3 volte su 3.
+
+Scelta: **1,25 kHz**, prescaler di TIM17 = 7 in CubeMX; periodo (6400) e modello del driver invariati. Gli interrupt di TIM17 scendono da 20 000 a 2 500 al secondo. A 0,625 kHz la sequenza completa passa lo stesso: resta come riserva.
+
+### Prova di calore a 1,25 kHz
+
+Due ruote insieme in avanti a 0,5 per 10 minuti, firmware con la frequenza nuova:
+
+| Grandezza | Misurato |
+|---|---|
+| Destra | 682–720 conteggi/s, 715 a fine prova |
+| Sinistra | 662–694 conteggi/s, 694 a fine prova |
+| EN/FAULT bassa | 12 letture su 4686 (0,26%), senza arresti |
+| Corrente dall'alimentatore | 0,187 A all'inizio, 0,175–0,188 A a metà, 0,168–0,180 A alla fine |
+| Driver e motori | temperatura normale al tatto |
+
+Il difetto del canale A resta sulla scheda: la frequenza più bassa lo aggira a ruote sollevate, a terra va verificato.
+
+## 11. Prove a gradino sul banco (21 dicembre 2026)
+
+Sequenza g0_ident_seq (tools/g0_ident) sulle due ruote insieme, PHASE a 1,25 kHz: 1950 campioni, conteggi saturati 0, periodi con duty limitato 0. Dati in `edc/20261221_1217_g0_motor_step_openloop_6v.csv`. La corsa è stata fatta con il firmware 3cc3e71 e il prescaler impostato dal debugger allo stesso valore poi messo in CubeMX.
+
+Con `tools/motor_id/identify.py` (velocità dagli encoder), 10 gradini riconosciuti per ruota:
+
+| Ruota | K, gradini in moto [rad/s/%] | τ al 63% [s] | τ da adattamento [s] |
+|---|---:|---:|---:|
+| Sinistra | 0,0953 | 0,052 | 0,056 |
+| Destra | 0,0947 | 0,051 | 0,057 |
+
+Primo ordine adattato sui conteggi cumulativi, 8 gradini in moto per ruota:
+
+| Ruota | K medio (min–max) [conteggi/s per duty 1] | τ medio (min–max) [s] | Adattamento |
+|---|---:|---:|---:|
+| Sinistra | 1665 (1590–1740) | 0,070 (0,047–0,090) | 99,0–99,9% |
+| Destra | 1640 (1390–1900) | 0,094 (0,069–0,124) | 97,8–99,7% |
+
+- Il primo ordine basta (criterio: adattamento di almeno il 90%). K coincide tra i due metodi (1640 conteggi/s per duty 1 = 0,0944 rad/s/%); τ dipende dal metodo, tra 0,05 e 0,09 s.
+- La destra è meno regolare della sinistra: K varia di più da un gradino all'altro.
+- Una sola corsa per frequenza, a ruote sollevate: K, τ e zona morta vanno rimisurati a terra.
+
+## 12. Gradini, zona morta e velocità a 0,9 sul banco (22 dicembre 2026)
+
+Firmware de95466, sola scheda motori, VBAT 6,0 V, ruote sollevate e insieme, PHASE a 1,25 kHz. Quattro corse complete da 1950 campioni, conteggi saturati 0, periodi con duty limitato 0. Dati in `edc/20261222_*`.
+
+| Gradini (`identify.py`) | Sinistra | Destra |
+|---|---:|---:|
+| K, gradini in moto [rad/s/%] | 0,0877 | 0,0876 |
+| τ al 63% [s] | 0,044 | 0,046 |
+| τ da adattamento [s] | 0,053 | 0,051 |
+
+| Zona morta (`zona_morta.py`) | Sinistra, corse 1 / 2 | Destra, corse 1 / 2 |
+|---|---:|---:|
+| Partenza in avanti | 0,35 / 0,30 | 0,30 / 0,25 |
+| Partenza indietro | 0,30 / 0,30 | 0,30 / 0,30 |
+| Arresto, nei due versi | 0,15 / 0,15 | 0,15 / 0,15 |
+
+| Duty 0,9 | Sinistra | Destra |
+|---|---:|---:|
+| Avanti | 1297 conteggi/s (0,243 m/s) | 1317 (0,246 m/s) |
+| Indietro | 1290 (0,241 m/s) | 1303 (0,244 m/s) |
+
+- Con le due ruote insieme 0,25 m/s (1337 conteggi/s) non si raggiungono nemmeno a ruote sollevate.
+- K è circa l'8% più basso della corsa del 21 dicembre: causa non accertata. La batteria nel CSV è una sola lettura per livello e varia tra 5,4 e 6,1 V in tutte e due le corse: non basta per confrontare la tensione sotto carico.
+- EN/FAULT (PA15) non è letto dal firmware e queste corse non lo registrano: non si può escludere qualche intervento della protezione.
+- Duty da 0,6 a zero: 4,7–4,9 mm fino all'arresto.
+- SW1 durante una corsa (zona morta, duty -0,30): ruote ferme, corsa interrotta.
+- SW2, a motori spenti: 1, 2, 3 e 4 pressioni ravvicinate contate giuste; con 4 non parte nessuna corsa.
+
+## 13. K e τ con tfest (22 dicembre 2026)
+
+Script `models/matlab_stateflow/g0/run_g0_identificazione.m` (MATLAB R2025b, System Identification Toolbox) sulle corse delle sezioni 11 e 12. Per ogni gradino tra due livelli in moto dello stesso verso, `tfest` stima K/(s(τs + 1)) sui conteggi cumulativi, tolta la velocità misurata nei 0,6 s prima del gradino. Tre corse, 44 gradini. Banco, 6,0 V, ruote sollevate.
+
+| Ruota e verso | K medio (min–max) [rad/s per duty 1] | τ medio (min–max) [s] | Adattamento minimo |
+|---|---:|---:|---:|
+| Sinistra, avanti | 9,26 (8,84–9,86) | 0,063 (0,048–0,091) | 98,7% |
+| Sinistra, indietro | 9,06 (8,43–9,68) | 0,057 (0,045–0,068) | 99,3% |
+| Destra, avanti | 8,82 (7,96–10,58) | 0,070 (0,040–0,153) | 97,5% |
+| Destra, indietro | 9,46 (8,54–10,63) | 0,062 (0,039–0,083) | 98,3% |
+
+- Adattamento di almeno il 97,5% su tutti i gradini (criterio: 90%); scarto massimo 6,5 conteggi. Il criterio da solo non basta per τ, perché sui conteggi cumulativi pesa soprattutto la velocità a regime: con τ bloccato a 0,3 s e K libero, 3 gradini su 44 superano ancora il 90%.
+- τ dipende da come si tratta la velocità iniziale. Qui è fissata a quella misurata; lasciandola libera, K e τ si compensano e alcuni gradini diventano mal condizionati: a destra in avanti la media di τ sale oltre 0,14 s, soprattutto per il gradino da 0,4 a 0,6 del 21/12 (K 2,5 contro 8,4 a regime), mentre la mediana è 0,076 s. Il controllo di velocità va quindi provato su un intervallo largo di τ, fino a 0,20 s.
+- Su una corsa simulata con gli stessi livelli e i conteggi interi lo script ritrova K entro lo 0,1% e τ entro 1 ms.
+- τ è più lungo quando si accelera verso duty alti, su tutte e due le ruote (causa non accertata):
+
+| Gradini | Numero | τ medio (min–max) [s] |
+|---|---:|---:|
+| in accelerazione, da 0,7 a 0,9 | 4 | 0,098 (0,066–0,153) |
+| in accelerazione, da 0,6 a 0,8 | 8 | 0,072 (0,060–0,086) |
+| tutti gli altri | 32 | 0,056 (0,039–0,073) |
+
+Il valore massimo, 0,153 s, è della destra in avanti da 0,7 a 0,9; `identify.py` dà 0,158 s. La corsa a 0,9 è una sola e va ripetuta.
+
+Confronto con `tools/motor_id/identify.py` (`--omega-source encoder`) sugli stessi gradini:
+
+| Ruota e verso | K `tfest` | K `identify.py` | τ `tfest` | τ `identify.py` (adattamento) |
+|---|---:|---:|---:|---:|
+| Sinistra, avanti | 9,26 | 9,29 | 0,063 | 0,057 |
+| Sinistra, indietro | 9,06 | 9,06 | 0,057 | 0,054 |
+| Destra, avanti | 8,82 | 8,91 | 0,070 | 0,064 |
+| Destra, indietro | 9,46 | 9,45 | 0,062 | 0,055 |
+
+K coincide entro l'1%; τ con `tfest` è più lungo di 3–7 ms. Rispetto alla seconda tabella della sez. 11, qui la velocità iniziale è fissata a quella misurata: sulla stessa corsa del 21/12 τ cambia meno da un gradino all'altro (0,051–0,071 s a sinistra, 0,057–0,086 a destra).
+
+Velocità a regime di tutti i livelli assestati, zona morta compresa: ω = K · (duty − attrito).
+
+| Ruota e verso | K [rad/s per duty 1] | Attrito [duty] | Livelli |
+|---|---:|---:|---:|
+| Sinistra, avanti | 9,25 | 0,100 | 31 |
+| Sinistra, indietro | 9,20 | 0,089 | 33 |
+| Destra, avanti | 9,02 | 0,063 | 33 |
+| Destra, indietro | 9,48 | 0,101 | 34 |
+
+Valori validi solo a ruote sollevate.
+
+## 14. Da fare
+
+- Lettura di EN/FAULT nel firmware e segnalazione in 0x40 (G0-12).
+- Prove a gradino con il rover a terra (G0-7), compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova.
 - Velocità a duty 0,9 e partenze da ferma con il rover a terra, in rettilineo (a terra lo spunto può essere diverso).
 - Controllo di plausibilità dell'encoder (G0-12): duty oltre la zona morta e velocità zero per più periodi = guasto dell'encoder. Serve anche al limite del canale A, che con l'encoder destro guasto tiene la ruota entro 0,4 senza segnalare niente.
-- Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. Resta da togliere ROVER_TIMEOUT_G0_WATCHDOG_MS (ancora in tests/unit e tests/unit/g4).
+- Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. ROVER_TIMEOUT_G0_WATCHDOG_MS tolta con la #57.
