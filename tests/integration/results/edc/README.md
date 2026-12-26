@@ -35,6 +35,8 @@
 | `motor_id_report.json` | `5xAA NiMH` | Dati strutturati dell'identificazione (stessi parametri di `motor_id_report.md`) |
 | `plot_motor_id.m` | `5xAA NiMH` | Script MATLAB generato da `tools/motor_id/identify.py` per i grafici EDC |
 
+> **Nota su date e nomi file dei 4 CSV `4xAA`:** le prove `D_vel2/gr2/zm2/zm3` sono state acquisite a terra il **`2026-12-23`** (come da prefisso nel nome file), ma decodificate dai dump `.bin` il **`2026-12-24`**: per questo l'intestazione dei 4 CSV riporta `# date=2026-12-24` e i nomi file non includono l'orario `HHMM` (`log_format.md`, sez. 2.2). I file CSV sono lasciati invariati per mantenere la corrispondenza esatta con i dump decodificati.
+
 ---
 
 ## 3. Sintesi risultati
@@ -50,8 +52,8 @@
 | Tempo morto equivalente `L_fopdt` | `1` | `4` | `ms` | `identify.py` |
 | Zona morta avvio / arresto (avanti) | `0,30` / `0,25` | `0,30` / `0,25` | `duty` | `zona_morta.py` su Corsa 2 |
 | Zona morta avvio / arresto (indietro) | `0,20` / `0,20` | `0,25` / `0,20` | `duty` | `zona_morta.py` su Corsa 2 |
-| Velocità lineare massima a terra (`duty = +0,90`) | `0,218` | `0,219` | `m/s` | Corsa 3 (`1168 / 1170 tick/s`) |
-| Velocità lineare massima a terra (`duty = -0,90`) | `0,226` | `0,226` | `m/s` | Corsa 3 (`1210 / 1210 tick/s`) |
+| Velocità lineare massima a terra (`duty = +0,90`) | `0,219` | `0,218` | `m/s` | Corsa 3, seconda metà plateau (`1,5 s`, `1173 / 1166 tick/s`; ultimi `300 ms`: `0,219 / 0,219 m/s`) |
+| Velocità lineare massima a terra (`duty = -0,90`) | `0,230` | `0,226` | `m/s` | Corsa 3, seconda metà plateau (`1,5 s`, `1230 / 1208 tick/s`; ultimi `300 ms`: **`0,241 / 0,220 m/s`**) |
 
 **Note sui gradini anomali (`5xAA`):**
 - **Sinistra (`#17`, `-0,70 -> -0,90` nella corsa velocità):** il fit si ferma al limite superiore della ricerca (`tau_fit = 0,500 s`, `R² = -0,24`). Escludendo questo singolo gradino non riuscito, la media sinistra di `tau_fit` scende da `96,9 ms` a **`73,2 ms`** (in linea con la mediana di `76,6 ms`).
@@ -62,13 +64,13 @@
 | Grandezza (`4xAA` alcaline) | Ruota Sinistra (L) | Ruota Destra (R) | Unità | Fonte |
 |---|---:|---:|---|---|
 | Tensione `v_batt_mv` letta da ADC (`D_vel2`) | `4816 – 5884` (`~4,50 – 5,49 V` reali) | — | `mV` | Calo `~1,07 V` ADC (`~0,9–1,0 V` reali) |
-| Velocità a terra `duty = +0,90` (`D_vel2`) | `0,151` (`810 tick/s`) | `0,153` (`821 tick/s`) | `m/s` | `v_batt_adc ~ 4935 mV` (`~4,61 V` reali) |
-| Velocità a terra `duty = -0,90` (`D_vel2`) | `0,138` (`739 tick/s`) | `0,128` (`687 tick/s`) | `m/s` | `v_batt_adc ~ 4818 mV`, `limitati = 365` |
+| Velocità a terra `duty = +0,90` (`D_vel2`) | `0,151` (`810 tick/s`) | `0,153` (`821 tick/s`) | `m/s` | Seconda metà plateau (`1,5 s`), `v_batt_adc ~ 4935 mV` (`~4,61 V` reali) |
+| Velocità a terra `duty = -0,90` (`D_vel2`) | `0,138` (`739 tick/s`) | `0,128` (`687 tick/s`) *(limitata)* | `m/s` | Seconda metà plateau (`1,5 s`), `v_batt_adc ~ 4818 mV`; **destra limitata sul canale A su `299/300` campioni del livello** (duty medio effettivo `~0,81` negli ultimi `300 ms`, `0,135 / 0,120 m/s` negli ultimi `300 ms`; ne risente anche `K` destro su quel gradino) |
 | Guadagno differenziale `K` (`D_gr2 + D_vel2`) | `6,24` | `6,93` | `rad/(s·u)` | `identify.py` (`tau_63 = 58,0 / 83,2 ms`) |
 | Zona morta avvio / arresto avanti (`D_zm2` / `D_zm3`) | `0,35/0,25` · `0,30/0,30` | `0,30/0,30` · `0,35/0,30` | `duty` | `zona_morta.py` |
 | Zona morta avvio / arresto indietro (`D_zm2` / `D_zm3`) | `0,40/0,30` · `0,40/0,40` | `0,35/0,30` · `0,30/0,40` | `duty` | `zona_morta.py` |
 
-**Stato decisione `ROVER_V_MAX_MS` (aperto):** a terra con `5xAA NiMH` (`6,40 V` a vuoto) il rover raggiunge `0,218–0,226 m/s` a `duty 0,90` (inferiore al target iniziale `0,25 m/s`), ma con il pacco `4xAA` alcaline usato in `D_vel2` si ferma a **`0,151–0,153 m/s`** in avanti a causa del calo di `~0,9 V` sotto carico. La scelta definitiva di `ROVER_V_MAX_MS` resta quindi **non confermata** finché la corsa di velocità a terra non viene ripetuta con `4xAA` alcaline nuove/cariche e protette da fusibile (e con la massa completa a bordo).
+**Stato decisione `ROVER_V_MAX_MS` (aperto):** a terra con `5xAA NiMH` (`6,40 V` a vuoto) il rover raggiunge `0,218–0,230 m/s` a `duty 0,90` (inferiore al target iniziale `0,25 m/s`), ma con il pacco `4xAA` alcaline usato in `D_vel2` si ferma a **`0,151–0,153 m/s`** in avanti a causa del calo di `~0,9 V` sotto carico. La scelta definitiva di `ROVER_V_MAX_MS` resta quindi **non confermata** finché la corsa di velocità a terra non viene ripetuta con `4xAA` alcaline nuove/cariche e protette da fusibile (e con la massa completa a bordo).
 
 ---
 
