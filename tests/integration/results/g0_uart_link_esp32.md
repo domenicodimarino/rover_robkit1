@@ -62,6 +62,6 @@ Nessuna deadline mancata e nessun fail-silent non voluto. Durate massime a regim
 ## 6. Ancora aperto
 
 - I comandi ricevuti non muovono i motori: i riferimenti saranno usati dal PID, con le rampe di frenata.
-- Comando ripetuto e cornici corrotte sono provati solo al computer.
+- Cornici corrotte (`UART_CRC`, `CAN_CRC`) e singole sequenze duplicate/vecchie (`SEQ_DUP`, `SEQ_OLD`) sono state verificate su hardware reale nella PR `#65` (`tests/integration/results/esp32_fault_injection_t36.md`, sez. 4); resta provato solo al computer il caso del comando congelato (stessa cornice e stessa sequenza ripetuta per oltre `250 ms`).
 - 12 cornici integre con un ID non previsto, scartate, comparse una volta sola mentre si spostava la USB dell'ESP32: causa non trovata.
 - In 0x40 è segnalato solo il guasto dell'IMU; mancano driver, encoder e tensione del rail.

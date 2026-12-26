@@ -180,6 +180,20 @@ uint32_t bridge_timing_get_extra_load(bridge_task_id_t id)
     return extra_us;
 }
 
+uint32_t bridge_timing_get_total_misses(void)
+{
+    uint32_t total = 0U;
+    uint32_t idx = 0U;
+
+    portENTER_CRITICAL(&s_timing_mux);
+    for (idx = 0U; idx < (uint32_t)BRIDGE_TASK_COUNT; idx++) {
+        total += s_stats[idx].deadline_misses;
+    }
+    portEXIT_CRITICAL(&s_timing_mux);
+
+    return total;
+}
+
 void bridge_timing_probe_set(bool high)
 {
     board_io_wcet_probe_set(high);

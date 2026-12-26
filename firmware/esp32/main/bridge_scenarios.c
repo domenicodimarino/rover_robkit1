@@ -854,6 +854,7 @@ static void task_fault_inj_g0_live_fn(void *arg)
     uint32_t uart_repeat_delta = uart_st.tx_frames - uart_before_repeat;
 
     (void)bridge_tasks_get_arbiter_snapshot(&snap);
+    uint32_t total_rt_misses = bridge_timing_get_total_misses();
     if ((!failover_seen) ||
         (failover_ms < 140U) ||
         (failover_ms > 175U) ||
@@ -862,15 +863,20 @@ static void task_fault_inj_g0_live_fn(void *arg)
         (dual_ms < 190U) ||
         (dual_ms > 225U) ||
         (snap.stop_reason != BRIDGE_ARB_STOP_DUAL_TIMEOUT) ||
-        (uart_repeat_delta < 18U)) {
+        (uart_repeat_delta < 18U) ||
+        (uart_st.rx_err_uart_crc != 0U) ||
+        (uart_st.rx_err_msg_crc != 0U) ||
+        (uart_st.rx_queue_dropped != 0U) ||
+        (total_rt_misses != 0U)) {
         all_ok = false;
     }
     ESP_LOGI(TAG,
-             "[5/5] FAILOVER+ESTOP LIVE: h7_lat=%" PRIu32 " ms ign_iso=%" PRIu32 " dual_lat=%" PRIu32 " ms estop_tx_1200ms=%" PRIu32 " | FI_G0_LIVE=%s",
+             "[5/5] FAILOVER+ESTOP LIVE: h7_lat=%" PRIu32 " ms ign_iso=%" PRIu32 " dual_lat=%" PRIu32 " ms estop_tx_1200ms=%" PRIu32 " rt_miss=%" PRIu32 " | FI_G0_LIVE=%s",
              failover_ms,
              snap.stats.rx_ignored_isolated,
              dual_ms,
              uart_repeat_delta,
+             total_rt_misses,
              all_ok ? "PASS" : "FAIL");
     ESP_LOGI(TAG,
              "UART SUMMARY: tx=%" PRIu32 " rx_ok=%" PRIu32 " (w=%" PRIu32 " i=%" PRIu32 " o=%" PRIu32 ") err_ucrc=%" PRIu32 " err_mcrc=%" PRIu32 " dup=%" PRIu32 " old=%" PRIu32 " resync=%" PRIu32 " qdrop=%" PRIu32,
