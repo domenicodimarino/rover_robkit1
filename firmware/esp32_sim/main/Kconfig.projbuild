@@ -51,6 +51,38 @@ menu "Mini Rover ESP32 CAN Simulator (T06 / T30 / T38)"
                 19 gli ID rover.dbc e stampa il report periodico T30.
     endchoice
 
+    menu "Esclusione schede reali sul bus fisico (NORMAL + SCENARIOS)"
+        depends on SIM_TWAI_MODE_NORMAL && SIM_PROFILE_SCENARIOS
+
+        config SIM_EXCLUDE_REAL_H7
+            bool "Escludi TX ID STM32H7 (H7 reale collegata al bus)"
+            default n
+            help
+                Sopprime la trasmissione degli ID della STM32H7 (0x10, 0x18,
+                0x20, 0x30..0x33) per testare una H7 fisica sul bus CAN.
+
+        config SIM_EXCLUDE_REAL_G4
+            bool "Escludi TX ID STM32G4 (G4 reale collegata al bus)"
+            default n
+            help
+                Sopprime la trasmissione degli ID della STM32G4 (0x11, 0x19,
+                0x21, 0x38, 0x39, 0x3B) per testare una G4 fisica sul bus CAN.
+
+        config SIM_EXCLUDE_REAL_ESP32
+            bool "Escludi TX ID ESP32 (ESP32 bridge reale sul bus)"
+            default n
+            help
+                Sopprime la trasmissione degli ID dell'ESP32 bridge (0x12,
+                0x3A, 0x58) quando l'ESP32 operativa e collegata al bus CAN.
+
+        config SIM_EXCLUDE_REAL_G0
+            bool "Escludi TX ID STM32G0 (telemetria G0 reale via ESP32)"
+            default n
+            help
+                Sopprime la trasmissione degli ID telemetria G0 (0x40, 0x41,
+                0x50) quando la catena reale G0 -> ESP32 e attiva sul bus CAN.
+    endmenu
+
     config SIM_SCENARIO_PERIOD_MS
         int "Durata di ciascuno scenario ciclico [ms]"
         range 1000 30000
