@@ -70,7 +70,7 @@ function run_braking_codegen()
     fprintf(fid, '- **Modello sorgente:** `models/matlab_stateflow/braking_ramps/%s.slx`\n', mdl);
     fprintf(fid, '- **Script rigenerazione:** `models/matlab_stateflow/braking_ramps/run_braking_codegen.m`\n');
     fprintf(fid, '- **Strumento:** MATLAB %s + %s\n', version, ec_str);
-    fprintf(fid, '- **Configurazione:** `ert.tlc`, `ARM Cortex-M`, `C99 (ISO)`, `single` (float32), `DataTypeReplacement=CDataTypesFixedWidth`, `Fixed-step discrete %.3f s`, `SupportNonFinite=off`, `SupportComplex=off`, `SupportAbsoluteTime=off`, `MatFileLogging=off`\n', p.ts_s);
+    fprintf(fid, '- **Configurazione:** `ert.tlc`, `ARM Cortex-M`, `C99 (ISO)`, `single` (float32), `DataTypeReplacement=CDataTypesFixedWidth`, `CastingMode=Standards`, `ParenthesesLevel=Maximum`, `Fixed-step discrete %.3f s`, `SupportNonFinite=off`, `SupportComplex=off`, `SupportAbsoluteTime=off`, `MatFileLogging=off`\n', p.ts_s);
     fprintf(fid, '- **Data generazione:** %s\n', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
     fprintf(fid, '- **File generati:** %s\n\n', strjoin(sort(copied), ', '));
     fprintf(fid, '**ATTENZIONE:** non modificare manualmente i file `.c`/`.h` in questa cartella. Aggiornare il modello Simulink e rigenerare.\n');

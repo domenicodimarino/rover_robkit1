@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 11 15:46:02 2026
+ * C/C++ source code generated on : Mon Dec 28 16:05:55 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -80,15 +80,6 @@ extern void rover_braking_ramps_terminate(void);
 extern RT_MODEL_rover_braking_ramps_T *const rover_braking_ramps_M;
 
 /*-
- * These blocks were eliminated from the model due to optimizations:
- *
- * Block '<S1>/Data Type Duplicate' : Unused code path elimination
- * Block '<S1>/Data Type Propagation' : Unused code path elimination
- * Block '<S2>/Data Type Duplicate' : Unused code path elimination
- * Block '<S2>/Data Type Propagation' : Unused code path elimination
- */
-
-/*-
  * The generated code includes comments that allow you to trace directly
  * back to the appropriate location in the model.  The basic format
  * is <system>/block_name, where system is the system number (uniquely
@@ -103,8 +94,6 @@ extern RT_MODEL_rover_braking_ramps_T *const rover_braking_ramps_M;
  * Here is the system hierarchy for this model
  *
  * '<Root>' : 'rover_braking_ramps'
- * '<S1>'   : 'rover_braking_ramps/clamp_dv'
- * '<S2>'   : 'rover_braking_ramps/clamp_dw'
  */
 #endif                                 /* rover_braking_ramps_h_ */
 
