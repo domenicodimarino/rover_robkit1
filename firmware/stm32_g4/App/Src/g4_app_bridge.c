@@ -24,9 +24,9 @@
 #define G4_SF_BIT_ENC_RIGHT     (0x0040U)
 #define G4_SF_BIT_TEMP_SENSOR   (0x0080U)
 
-/** @brief Fascia grezza ADC valida per il TMP36 (fuori fascia = corto GND o aperto 3.3 V). */
-#define G4_TMP36_HW_MIN_RAW     (100U)
-#define G4_TMP36_HW_MAX_RAW     (3995U)
+/** @brief Fascia grezza ADC valida per il sensore temperatura interno STM32G474 (-40..+125 C ~ 726..1240 LSB a 3,3 V). */
+#define G4_TEMP_HW_MIN_RAW      (600U)
+#define G4_TEMP_HW_MAX_RAW      (1400U)
 
 /** @brief Limite scala permille joystick [-1000..+1000]. */
 #define G4_JOY_PERMILLE_LIMIT   (1000)
@@ -461,15 +461,15 @@ void g4_app_bridge_record_sonar(g4_app_bridge_t *ctx,
 void g4_app_bridge_update_env(g4_app_bridge_t *ctx,
                               uint16_t joy_x_raw,
                               uint16_t joy_y_raw,
-                              uint16_t tmp36_raw,
+                              uint16_t temp_raw,
                               uint16_t batt_raw,
                               uint32_t dt_ms)
 {
     if (ctx != NULL) {
-        g4_env_monitor_update(&ctx->env, joy_x_raw, joy_y_raw, tmp36_raw, batt_raw, dt_ms);
-        /* Solo guasto HW ADC (corto/aperto), non le soglie termiche 45/55 C gia gestite dal supervisore */
-        ctx->temp_sensor_hw_fault = ((tmp36_raw < G4_TMP36_HW_MIN_RAW) ||
-                                     (tmp36_raw > G4_TMP36_HW_MAX_RAW));
+        g4_env_monitor_update(&ctx->env, joy_x_raw, joy_y_raw, temp_raw, batt_raw, dt_ms);
+        /* Solo guasto HW ADC fuori banda fisica, non le soglie termiche 45/55 C gia gestite dal supervisore */
+        ctx->temp_sensor_hw_fault = ((temp_raw < G4_TEMP_HW_MIN_RAW) ||
+                                     (temp_raw > G4_TEMP_HW_MAX_RAW));
     }
 }
 
@@ -644,7 +644,7 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
             out_u->g0_fault_flags = 0U;
         }
 
-        /* Ambiente locale G4 (batteria + TMP36; bit 7 solo per guasto HW ADC TMP36) */
+        /* Ambiente locale G4 (batteria + temperatura MCU; bit 7 solo per guasto HW ADC temp) */
         if (ctx->temp_sensor_hw_fault) {
             sf_mask |= G4_SF_BIT_TEMP_SENSOR;
         }

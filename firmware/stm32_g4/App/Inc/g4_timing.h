@@ -76,7 +76,7 @@ extern "C" {
 /** @brief Identificativi dei 7 task real-time della board STM32G4 (ordine RM). */
 typedef enum {
     G4_TASK_STOP        = 0, /**< Stop di emergenza (a evento, priorita massima). */
-    G4_TASK_TEMP        = 1, /**< Acquisizione temperatura TMP36 e batteria VBAT (10 ms). */
+    G4_TASK_TEMP        = 1, /**< Acquisizione temperatura MCU (ADC1_IN16) e batteria VBAT (10 ms). */
     G4_TASK_SUPERVISION = 2, /**< Supervisione normale e controllo direzione (20 ms). */
     G4_TASK_DEGRADED    = 3, /**< Supervisione in modalita degradata L1/L2 (20 ms). */
     G4_TASK_TX          = 4, /**< Trasmissione CAN/UART post-supervisione (precedenza 20 ms). */

@@ -376,7 +376,7 @@ static void test_g4_sonar_sched(void)
 }
 
 /* =========================================================================
- * 11. Monitor analogico TMP36 / batteria / joystick: g4_env_monitor (T33)
+ * 11. Monitor analogico temperatura MCU / batteria / joystick: g4_env_monitor (T33)
  * ========================================================================= */
 static void test_g4_env_monitor(void)
 {

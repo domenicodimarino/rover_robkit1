@@ -10,7 +10,7 @@
  * Funzioni svolte:
  *   - decodifica e caching dei frame RX da CAN primario (0x10..0x58) e UART di riserva
  *     G4 <-> H7 (USART3) con fallback trasparente Spec. Sez. 4.7;
- *   - aggregazione dei sensori locali G4 (3 sonar HC-SR04 F-L-F-R, TMP36, VBAT);
+ *   - aggregazione dei sensori locali G4 (3 sonar HC-SR04 F-L-F-R, temperatura MCU, VBAT);
  *   - popolamento degli ingressi ExtU_g4_supervisor_T (con convenzione segni joystick
  *     allineata a ESP32_JOYSTICK 0x3A e maschera guasti sensori priva di doppio conteggio
  *     quando H7 e isolata);
@@ -101,7 +101,7 @@ typedef struct {
     bool                           remote_estop_h7;    /**< Ricevuto 0x10 ESTOP_H7 (latched). */
     bool                           remote_estop_esp32; /**< Ricevuto 0x12 ESTOP_ESP32 (latched). */
     bool                           isolated_by_h7;     /**< Flag diagnostico RX 0x18 ISOLATE_H7 verso G4 (non inibisce TX, Spec. Sez. 4.5). */
-    bool                           temp_sensor_hw_fault; /**< Guasto HW ADC TMP36 fuori range [100..3995] (bit 7 sensor_fault_mask). */
+    bool                           temp_sensor_hw_fault; /**< Guasto HW ADC sensore temp MCU fuori [600..1400] (bit 7 sensor_fault_mask). */
 
     ExtY_g4_supervisor_T           last_out;           /**< Ultime uscite prodotte da g4_supervisor. */
     bool                           has_sup_out;        /**< True dopo almeno un passo del supervisore. */
@@ -196,18 +196,18 @@ void g4_app_bridge_record_sonar(g4_app_bridge_t *ctx,
                                 uint32_t now_ms);
 
 /**
- * @brief Aggiorna il monitor analogico locale G4 (TMP36 e batteria VBAT).
+ * @brief Aggiorna il monitor analogico locale G4 (sensore temperatura interno MCU e batteria VBAT).
  * @param ctx       Puntatore al contesto del ponte applicativo.
  * @param joy_x_raw Lettura grezza ADC1_IN1 (0..4095; 2048 se non collegato localmente).
  * @param joy_y_raw Lettura grezza ADC1_IN2 (0..4095; 2048 se non collegato localmente).
- * @param tmp36_raw Lettura grezza ADC1_IN6 (0..4095).
+ * @param temp_raw  Lettura grezza sensore interno STM32G474 ADC1_IN16 (0..4095).
  * @param batt_raw  Lettura grezza ADC1_IN7 (0..4095).
  * @param dt_ms     Intervallo trascorso dall'ultimo aggiornamento [ms].
  */
 void g4_app_bridge_update_env(g4_app_bridge_t *ctx,
                               uint16_t joy_x_raw,
                               uint16_t joy_y_raw,
-                              uint16_t tmp36_raw,
+                              uint16_t temp_raw,
                               uint16_t batt_raw,
                               uint32_t dt_ms);
 

@@ -1,7 +1,7 @@
 /**
  * @file    g4_env_monitor.c
  * @author  Giovanni Adinolfi (P2 - STM32G4)
- * @brief   Implementazione monitoraggio temperatura TMP36, batteria e joystick in interi puri.
+ * @brief   Implementazione monitoraggio temperatura MCU (ADC1_IN16), batteria e joystick in interi puri.
  *
  * Mini Rover STEVAL-ROBKIT1
  * Copyright (C) 2026 Mini Rover Team
@@ -74,12 +74,12 @@ void g4_env_monitor_init(g4_env_monitor_t *mon)
 void g4_env_monitor_update(g4_env_monitor_t *mon,
                            uint16_t joy_x_raw,
                            uint16_t joy_y_raw,
-                           uint16_t tmp36_raw,
+                           uint16_t temp_raw,
                            uint16_t batt_raw,
                            uint32_t dt_ms)
 {
     if (mon != NULL) {
-        int16_t temp_dc = g4_adc_to_temp_dc(tmp36_raw);
+        int16_t temp_dc = g4_adc_to_temp_dc(temp_raw);
         uint16_t batt_mv = g4_adc_to_batt_mv(batt_raw);
         uint8_t batt_pct = g4_batt_mv_to_pct(batt_mv);
         bool joy_bad = g4_env_joy_raw_invalid(joy_x_raw) || g4_env_joy_raw_invalid(joy_y_raw);
@@ -93,7 +93,7 @@ void g4_env_monitor_update(g4_env_monitor_t *mon,
         mon->joy_x_pct10 = g4_joy_raw_to_pct10(joy_x_raw);
         mon->joy_y_pct10 = g4_joy_raw_to_pct10(joy_y_raw);
 
-        /* --- 1. Temperatura TMP36 (45 C / 3 s WARN, 55 C / 5 s CRIT) --- */
+        /* --- 1. Temperatura MCU interna (45 C / 3 s WARN, 55 C / 5 s CRIT) --- */
         if (temp_dc >= ROVER_TEMP_CRIT_DECI_C) {
             mon->temp_crit_ms = g4_env_add_sat(mon->temp_crit_ms, dt_ms);
         } else {

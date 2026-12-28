@@ -1,7 +1,7 @@
 /**
  * @file    g4_hw_params.h
  * @author  Giovanni Adinolfi (P2 - STM32G4)
- * @brief   Parametri hardware specifici della board NUCLEO-G474RE (ADC, TMP36, partitore, sonar).
+ * @brief   Parametri hardware specifici della board NUCLEO-G474RE (ADC, sensore temp MCU, partitore, sonar).
  *
  * I parametri di sistema condivisi tra tutte le board sono definiti in rover_params.h.
  *
