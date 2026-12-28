@@ -49,6 +49,8 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
     utilization_d = sum(float(t["wcet_us"]) / float(t["deadline_us"]) for t in active_tasks)
     ll_bound = liu_layland_bound(len(active_tasks))
 
+    min_priority = min((int(t["priority"]) for t in active_tasks), default=0)
+
     results = []
     all_schedulable = True
 
@@ -57,9 +59,9 @@ def compute_board_rta(board: dict[str, Any], mode: str) -> dict[str, Any]:
         d_i = float(task["deadline_us"])
         p_i = int(task["priority"])
         j_i = float(task.get("release_jitter_us", default_jitter_us))
-        # I task a priorita piu alta (escludendo se stessi); l'ultimo task non subisce blocking
-        hp_tasks = [t for j, t in enumerate(active_tasks) if j < idx and int(t["priority"]) >= p_i]
-        b_i = blocking_us if idx < (len(active_tasks) - 1) else 0.0
+        # I task a priorita maggiore o uguale (escludendo se stessi); nessun blocking alla priorita minima
+        hp_tasks = [t for j, t in enumerate(active_tasks) if j != idx and int(t["priority"]) >= p_i]
+        b_i = blocking_us if p_i > min_priority else 0.0
 
         w_curr = c_i + b_i
         converged = False

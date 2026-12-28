@@ -204,6 +204,74 @@ class TestGlobalSchedulability(unittest.TestCase):
         self.assertIn("WCRT_G0_tSafety", estop)
         self.assertAlmostEqual(estop["UART_stop_dietro_un_comando"], 0.304, places=3)
 
+    def test_rta_equal_priority_tasks_interfere_mutually(self) -> None:
+        """Due task attivi a pari priorita devono vedersi a vicenda nell'interferenza."""
+        board = {
+            "id": 98,
+            "name": "TEST_EQUAL_PRIO",
+            "mcu": "TestMCU",
+            "wcet_status": "TEST",
+            "blocking_us": 20.0,
+            "release_jitter_us": 20.0,
+            "modes": ["NORMAL"],
+            "tasks": [
+                {
+                    "task_id": 0,
+                    "name": "task_stop",
+                    "priority": 40,
+                    "period_us": 10000.0,
+                    "deadline_us": 2000.0,
+                    "wcet_us": 150.0,
+                    "modes": ["NORMAL"],
+                },
+                {
+                    "task_id": 1,
+                    "name": "task_can_rx",
+                    "priority": 36,
+                    "period_us": 2000.0,
+                    "deadline_us": 600.0,
+                    "wcet_us": 150.0,
+                    "modes": ["NORMAL"],
+                },
+                {
+                    "task_id": 2,
+                    "name": "task_can_tx",
+                    "priority": 36,
+                    "period_us": 2000.0,
+                    "deadline_us": 600.0,
+                    "wcet_us": 150.0,
+                    "modes": ["NORMAL"],
+                },
+                {
+                    "task_id": 3,
+                    "name": "task_low_a",
+                    "priority": 10,
+                    "period_us": 20000.0,
+                    "deadline_us": 20000.0,
+                    "wcet_us": 100.0,
+                    "modes": ["NORMAL"],
+                },
+                {
+                    "task_id": 4,
+                    "name": "task_low_b",
+                    "priority": 10,
+                    "period_us": 20000.0,
+                    "deadline_us": 20000.0,
+                    "wcet_us": 200.0,
+                    "modes": ["NORMAL"],
+                },
+            ],
+        }
+        res = compute_board_rta(board, "NORMAL")
+        self.assertTrue(res["all_schedulable"])
+        by_name = {t["name"]: round(t["rta_wcrt_us"]) for t in res["tasks"]}
+        # Entrambi i task a prio 36 vedono task_stop (150), l'altro pari prio (150), B=20 e J=20 -> 490 us
+        self.assertEqual(by_name["task_can_rx"], 490)
+        self.assertEqual(by_name["task_can_tx"], 490)
+        # Entrambi i task alla priorita minima 10 si interferiscono a vicenda ma senza blocking B (nessun task sotto)
+        self.assertEqual(by_name["task_low_a"], 770)
+        self.assertEqual(by_name["task_low_b"], 770)
+
 
 if __name__ == "__main__":
     unittest.main()
