@@ -119,6 +119,7 @@ static void test_all_six_scenarios_and_19_ids(void)
     uint32_t max_gap_39 = 0U;
     uint32_t max_gap_3a = 0U;
     bool imu_status_ok = true;
+    bool sonar_health_ok = true;
     for (uint32_t c = 0U; c < 12U; c++) {
         check(sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count), "nominal build");
         for (uint8_t i = 0U; i < count; i++) {
@@ -143,6 +144,11 @@ static void test_all_six_scenarios_and_19_ids(void)
                 }
                 last_seen_38 = t_ms;
             } else if (batch[i].id == (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID) {
+                struct rover_g4_sonar_temp_t st;
+                if ((rover_g4_sonar_temp_unpack(&st, batch[i].data, ROVER_CAN_DLC) != 0) ||
+                    (st.sonar_health != 0x07U)) {
+                    sonar_health_ok = false;
+                }
                 if ((last_seen_39 > 0U) && ((t_ms - last_seen_39) > max_gap_39)) {
                     max_gap_39 = t_ms - last_seen_39;
                 }
@@ -160,6 +166,7 @@ static void test_all_six_scenarios_and_19_ids(void)
         t_ms += ROVER_PERIOD_SUPERVISOR_MS;
     }
     check(imu_status_ok, "0x31 imu_status == 0 (OK per G4)");
+    check(sonar_health_ok, "0x39 sonar_health == 0x07 (all 3 sonars healthy)");
     check((max_gap_30 > 0U) && (max_gap_30 <= 80U), "0x30 H7_TOF_DIST period <= 80 ms");
     check((max_gap_31 > 0U) && (max_gap_31 <= 80U), "0x31 H7_ATTITUDE_TOF period <= 80 ms");
     check((max_gap_38 > 0U) && (max_gap_38 <= 80U), "0x38 G4_SONAR_DIST period <= 80 ms");
@@ -404,6 +411,19 @@ static void test_exclude_real_board_and_seq_gaps(void)
     (void)sim_rx_id_to_index((uint16_t)ROVER_CMD_H7_FRAME_ID, &idx_cmd_h7);
     check(mon.channels[idx_cmd_h7].seq_gaps == 3U, "channel seq_gaps == 3 on 50% packet loss");
     check(mon.total_seq_gaps == 3U, "total_seq_gaps == 3");
+
+    /* 3. Perdita multipla consecutiva (3 frame di fila persi: seq 0 -> seq 4) -> seq_gaps == 3, non 1 */
+    sim_rx_init(&mon);
+    sim_tx_init(&gen);
+    for (uint32_t c = 0U; c < 5U; c++) {
+        (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count);
+        if ((c == 0U) || (c == 4U)) {
+            check(sim_rx_process_frame(&mon, &batch[0], 100U + (c * 20U)) == SIM_RX_OK,
+                  "burst gap frame accepted");
+        }
+    }
+    check(mon.channels[idx_cmd_h7].seq_gaps == 3U, "channel seq_gaps == 3 on 3-frame burst loss");
+    check(mon.total_seq_gaps == 3U, "total_seq_gaps == 3 on 3-frame burst loss");
 }
 
 int main(void)
