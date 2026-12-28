@@ -40,6 +40,13 @@ misra:
 		--suppress=misra-c2012-8.9:sil_vectors.h \
 		-I. -I$(EC_DIR) \
 		test_braking_sil.c
+	$(CPPCHECK) --addon=misra --std=c99 --enable=style \
+		--error-exitcode=1 \
+		--suppress=missingIncludeSystem \
+		--suppress=variableScope \
+		--suppress=misra-c2012-8.7 \
+		-I$(EC_DIR) \
+		$(EC_DIR)/rover_braking_ramps.c
 
 clean:
 	rm -rf build

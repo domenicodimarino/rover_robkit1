@@ -123,8 +123,14 @@ function build_braking_model()
         'Inputs', '+-', 'OutDataTypeStr', 'single', 'Position', [500 95 525 125]);
     add_block('simulink/Math Operations/Unary Minus', [mdl '/neg_dv_max'], ...
         'Position', [500 220 530 245]);
-    add_block('simulink/Discontinuities/Saturation Dynamic', [mdl '/clamp_dv'], ...
-        'Position', [580 120 630 175]);
+    % Clamp con coppia MinMax (max(err, -dv_max) poi min(., +dv_max)) per evitare
+    % catene if/else if prive di else finale in Embedded Coder (MISRA C:2012 15.7)
+    add_block('simulink/Math Operations/MinMax', [mdl '/clamp_dv_lo'], ...
+        'Function', 'max', 'Inputs', '2', 'OutDataTypeStr', 'single', ...
+        'Position', [565 120 600 155]);
+    add_block('simulink/Math Operations/MinMax', [mdl '/clamp_dv_hi'], ...
+        'Function', 'min', 'Inputs', '2', 'OutDataTypeStr', 'single', ...
+        'Position', [620 128 655 163]);
     add_block('simulink/Math Operations/Sum', [mdl '/sum_v_next'], ...
         'Inputs', '++', 'OutDataTypeStr', 'single', 'Position', [675 130 700 160]);
     add_block('simulink/Signal Routing/Switch', [mdl '/sw_reset_v'], ...
@@ -140,8 +146,13 @@ function build_braking_model()
         'Inputs', '+-', 'OutDataTypeStr', 'single', 'Position', [500 345 525 375]);
     add_block('simulink/Math Operations/Unary Minus', [mdl '/neg_dw_max'], ...
         'Position', [500 470 530 495]);
-    add_block('simulink/Discontinuities/Saturation Dynamic', [mdl '/clamp_dw'], ...
-        'Position', [580 370 630 425]);
+    % Clamp con coppia MinMax (max(err, -dw_max) poi min(., +dw_max)) per MISRA 15.7
+    add_block('simulink/Math Operations/MinMax', [mdl '/clamp_dw_lo'], ...
+        'Function', 'max', 'Inputs', '2', 'OutDataTypeStr', 'single', ...
+        'Position', [565 370 600 405]);
+    add_block('simulink/Math Operations/MinMax', [mdl '/clamp_dw_hi'], ...
+        'Function', 'min', 'Inputs', '2', 'OutDataTypeStr', 'single', ...
+        'Position', [620 378 655 413]);
     add_block('simulink/Math Operations/Sum', [mdl '/sum_w_next'], ...
         'Inputs', '++', 'OutDataTypeStr', 'single', 'Position', [675 380 700 410]);
     add_block('simulink/Signal Routing/Switch', [mdl '/sw_reset_w'], ...
@@ -214,29 +225,31 @@ function build_braking_model()
     add_line(mdl, 'sw_dw_norm_or_smooth/1',  'sw_dw_max/3',            'autorouting', 'on');
 
     % Catena lineare v
-    add_line(mdl, 'sw_v_eff/1',     'sum_err_v/1',  'autorouting', 'on');
-    add_line(mdl, 'delay_v/1',      'sum_err_v/2',  'autorouting', 'on');
-    add_line(mdl, 'sw_dv_max/1',    'neg_dv_max/1', 'autorouting', 'on');
-    add_line(mdl, 'sw_dv_max/1',    'clamp_dv/1',   'autorouting', 'on');
-    add_line(mdl, 'sum_err_v/1',    'clamp_dv/2',   'autorouting', 'on');
-    add_line(mdl, 'neg_dv_max/1',   'clamp_dv/3',   'autorouting', 'on');
-    add_line(mdl, 'delay_v/1',      'sum_v_next/1', 'autorouting', 'on');
-    add_line(mdl, 'clamp_dv/1',     'sum_v_next/2', 'autorouting', 'on');
-    add_line(mdl, 'const_zero_f/1', 'sw_reset_v/1', 'autorouting', 'on');
-    add_line(mdl, 'reset_ramp/1',   'sw_reset_v/2', 'autorouting', 'on');
-    add_line(mdl, 'sum_v_next/1',   'sw_reset_v/3', 'autorouting', 'on');
-    add_line(mdl, 'sw_reset_v/1',   'delay_v/1',    'autorouting', 'on');
-    add_line(mdl, 'sw_reset_v/1',   'v_ramp_ms/1',  'autorouting', 'on');
+    add_line(mdl, 'sw_v_eff/1',     'sum_err_v/1',   'autorouting', 'on');
+    add_line(mdl, 'delay_v/1',      'sum_err_v/2',   'autorouting', 'on');
+    add_line(mdl, 'sw_dv_max/1',    'neg_dv_max/1',  'autorouting', 'on');
+    add_line(mdl, 'sum_err_v/1',    'clamp_dv_lo/1', 'autorouting', 'on');
+    add_line(mdl, 'neg_dv_max/1',   'clamp_dv_lo/2', 'autorouting', 'on');
+    add_line(mdl, 'clamp_dv_lo/1',  'clamp_dv_hi/1', 'autorouting', 'on');
+    add_line(mdl, 'sw_dv_max/1',    'clamp_dv_hi/2', 'autorouting', 'on');
+    add_line(mdl, 'delay_v/1',      'sum_v_next/1',  'autorouting', 'on');
+    add_line(mdl, 'clamp_dv_hi/1',  'sum_v_next/2',  'autorouting', 'on');
+    add_line(mdl, 'const_zero_f/1', 'sw_reset_v/1',  'autorouting', 'on');
+    add_line(mdl, 'reset_ramp/1',   'sw_reset_v/2',  'autorouting', 'on');
+    add_line(mdl, 'sum_v_next/1',   'sw_reset_v/3',  'autorouting', 'on');
+    add_line(mdl, 'sw_reset_v/1',   'delay_v/1',     'autorouting', 'on');
+    add_line(mdl, 'sw_reset_v/1',   'v_ramp_ms/1',   'autorouting', 'on');
 
     % Catena angolare omega
-    add_line(mdl, 'sw_w_eff/1',     'sum_err_w/1',  'autorouting', 'on');
-    add_line(mdl, 'delay_w/1',      'sum_err_w/2',  'autorouting', 'on');
-    add_line(mdl, 'sw_dw_max/1',    'neg_dw_max/1', 'autorouting', 'on');
-    add_line(mdl, 'sw_dw_max/1',    'clamp_dw/1',   'autorouting', 'on');
-    add_line(mdl, 'sum_err_w/1',    'clamp_dw/2',   'autorouting', 'on');
-    add_line(mdl, 'neg_dw_max/1',   'clamp_dw/3',   'autorouting', 'on');
-    add_line(mdl, 'delay_w/1',      'sum_w_next/1', 'autorouting', 'on');
-    add_line(mdl, 'clamp_dw/1',     'sum_w_next/2', 'autorouting', 'on');
+    add_line(mdl, 'sw_w_eff/1',     'sum_err_w/1',   'autorouting', 'on');
+    add_line(mdl, 'delay_w/1',      'sum_err_w/2',   'autorouting', 'on');
+    add_line(mdl, 'sw_dw_max/1',    'neg_dw_max/1',  'autorouting', 'on');
+    add_line(mdl, 'sum_err_w/1',    'clamp_dw_lo/1', 'autorouting', 'on');
+    add_line(mdl, 'neg_dw_max/1',   'clamp_dw_lo/2', 'autorouting', 'on');
+    add_line(mdl, 'clamp_dw_lo/1',  'clamp_dw_hi/1', 'autorouting', 'on');
+    add_line(mdl, 'sw_dw_max/1',    'clamp_dw_hi/2', 'autorouting', 'on');
+    add_line(mdl, 'delay_w/1',      'sum_w_next/1',  'autorouting', 'on');
+    add_line(mdl, 'clamp_dw_hi/1',  'sum_w_next/2',  'autorouting', 'on');
     add_line(mdl, 'const_zero_f/1', 'sw_reset_w/1', 'autorouting', 'on');
     add_line(mdl, 'reset_ramp/1',   'sw_reset_w/2', 'autorouting', 'on');
     add_line(mdl, 'sum_w_next/1',   'sw_reset_w/3', 'autorouting', 'on');
@@ -292,4 +305,6 @@ function configure_ert_model(mdl, ts_s)
     set_param(cs, 'GenCodeOnly', 'on');
     set_param(cs, 'DefaultParameterBehavior', 'Inlined');
     set_param(cs, 'InlineParams', 'on');
+    set_param(cs, 'CastingMode', 'Standards');
+    set_param(cs, 'ParenthesesLevel', 'Maximum');
 end
