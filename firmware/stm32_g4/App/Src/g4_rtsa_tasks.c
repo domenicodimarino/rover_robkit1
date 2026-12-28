@@ -34,6 +34,7 @@
 #if (G4_RTSA_STUB_MODE == 0U)
 #include "g4_app_bridge.h"
 #include "g4_can.h"
+#include "g4_sensors_math.h"
 #include "g4_supervisor.h"
 #include "g4_uart_backup.h"
 #include "sr04.h"
@@ -74,7 +75,7 @@
 #define G4_UART_DEC_RADIX               (10U)
 
 #if (G4_RTSA_STUB_MODE == 0U)
-/** @brief Numero di canali ADC1 acquisiti in DMA circolare (IN1, IN2, IN6=TMP36, IN7=VBAT). */
+/** @brief Numero di canali ADC1 acquisiti in DMA circolare (IN1, IN2, IN16=TEMP_MCU, IN7=VBAT). */
 #define G4_ADC_DMA_CHANNELS             (4U)
 /** @brief Valore centrale nominale joystick locale inutilizzato (joystick arriva da 0x3A BLE). */
 #define G4_JOY_CENTER_RAW               (2048U)
@@ -1880,6 +1881,18 @@ bool g4_rtsa_tasks_start(void)
         sr04_init(&s_sonars[G4_SONAR_ID_LEFT]);
         sr04_init(&s_sonars[G4_SONAR_ID_RIGHT]);
 
+        /* Carica calibrazione fabbrica ST sensore temperatura interno (ROM 0x1FFF75A8 / 0x1FFF75CA)
+         * ed esegue l'autocalibrazione ADC1 single-ended prima dell'avvio DMA. */
+        {
+            /* Macro ST TEMPSENSOR_CAL1/2_ADDR convertono indirizzi ROM in const uint16_t*. */
+            /* cppcheck-suppress misra-c2012-11.4 */
+            uint16_t ts_cal1 = *TEMPSENSOR_CAL1_ADDR;
+            /* cppcheck-suppress misra-c2012-11.4 */
+            uint16_t ts_cal2 = *TEMPSENSOR_CAL2_ADDR;
+
+            g4_sensors_set_temp_cal(ts_cal1, ts_cal2);
+        }
+        (void)HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
         adc_ok = g4_adc_start_dma_quiet();
 
         can_ok = g4_can_init(&hfdcan1, G4_CAN_MODE_NORMAL, g4_can_rx_isr_cb);

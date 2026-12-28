@@ -13,6 +13,9 @@
 #define G4_BATT_PCT_MAX         (100U)   /**< Percentuale massima carica batteria [%] */
 #define G4_SONAR_ROUNDTRIP_DIV  (2000U)  /**< Fattore andata/ritorno us*m/s -> mm */
 
+static uint16_t s_ts_cal1 = (uint16_t)G4_MCU_TEMP_CAL1_TYP_RAW;
+static uint16_t s_ts_cal2 = (uint16_t)G4_MCU_TEMP_CAL2_TYP_RAW;
+
 uint16_t g4_adc_to_batt_mv(uint16_t adc_raw)
 {
     uint32_t raw_u = (uint32_t)adc_raw;
@@ -42,15 +45,49 @@ uint8_t g4_batt_mv_to_pct(uint16_t batt_mv)
     return result;
 }
 
-int16_t g4_adc_to_temp_dc(uint16_t adc_raw)
+void g4_sensors_set_temp_cal(uint16_t ts_cal1, uint16_t ts_cal2)
+{
+    if ((ts_cal1 > 0U) && (ts_cal2 > ts_cal1) && (ts_cal2 <= (uint16_t)G4_ADC_RAW_MAX)) {
+        s_ts_cal1 = ts_cal1;
+        s_ts_cal2 = ts_cal2;
+    } else {
+        s_ts_cal1 = (uint16_t)G4_MCU_TEMP_CAL1_TYP_RAW;
+        s_ts_cal2 = (uint16_t)G4_MCU_TEMP_CAL2_TYP_RAW;
+    }
+}
+
+int16_t g4_adc_to_mcu_temp_dc(uint16_t adc_raw, uint16_t ts_cal1, uint16_t ts_cal2)
 {
     uint32_t raw_u = (uint32_t)adc_raw;
     uint32_t clamped = (raw_u > G4_ADC_RAW_MAX) ? G4_ADC_RAW_MAX : raw_u;
-    uint32_t pin_mv_u = (clamped * G4_ADC_VREF_MV) / G4_ADC_RAW_MAX;
-    int32_t pin_mv = (int32_t)pin_mv_u;
-    /* TMP36: 500 mV a 0 C, pendenza 10 mV/C => 1 mV corrisponde a 0,1 C (1 dC). */
-    int32_t temp_dc = pin_mv - (int32_t)G4_TMP36_OFFSET_MV;
+    uint32_t cal1_u = (uint32_t)G4_MCU_TEMP_CAL1_TYP_RAW;
+    uint32_t cal2_u = (uint32_t)G4_MCU_TEMP_CAL2_TYP_RAW;
+    uint32_t raw_3v_u;
+    int32_t raw_3v;
+    int32_t c1;
+    int32_t c2;
+    int32_t span_dc;
+    int32_t temp_dc;
+
+    if ((ts_cal1 > 0U) && (ts_cal2 > ts_cal1) && (ts_cal2 <= (uint16_t)G4_ADC_RAW_MAX)) {
+        cal1_u = (uint32_t)ts_cal1;
+        cal2_u = (uint32_t)ts_cal2;
+    }
+
+    /* Normalizza la lettura da VREF = 3,3 V al riferimento di calibrazione ST 3,0 V */
+    raw_3v_u = ((clamped * G4_ADC_VREF_MV) + (G4_MCU_TEMP_CAL_VREF_MV / 2U)) / G4_MCU_TEMP_CAL_VREF_MV;
+    raw_3v = (int32_t)raw_3v_u;
+    c1 = (int32_t)cal1_u;
+    c2 = (int32_t)cal2_u;
+    span_dc = (int32_t)G4_MCU_TEMP_CAL2_DECI_C - (int32_t)G4_MCU_TEMP_CAL1_DECI_C;
+    temp_dc = (int32_t)G4_MCU_TEMP_CAL1_DECI_C + (((raw_3v - c1) * span_dc) / (c2 - c1));
+
     return (int16_t)temp_dc;
+}
+
+int16_t g4_adc_to_temp_dc(uint16_t adc_raw)
+{
+    return g4_adc_to_mcu_temp_dc(adc_raw, s_ts_cal1, s_ts_cal2);
 }
 
 int16_t g4_joy_raw_to_pct10(uint16_t adc_raw)
