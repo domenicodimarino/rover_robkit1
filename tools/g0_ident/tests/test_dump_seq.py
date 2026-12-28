@@ -10,11 +10,13 @@ import unittest
 
 from tools.g0_ident.dump_seq import (
     CAMPIONI_MAX,
+    EN_BYTE,
     HEADER,
     HEADER_G7,
     MAGIC,
     MAGIC_G7,
     MAGIC_G8,
+    MAGIC_GA,
     build_samples,
     main,
     parse_seq_log,
@@ -46,6 +48,55 @@ def _dump(n: int, ticks_r: list[int], ticks_l: list[int], *, stato: int = 2,
             + struct.pack(f"<{CAMPIONI_MAX}b", *pad_r)
             + struct.pack(f"<{CAMPIONI_MAX}b", *pad_l)
             + (b"" if magic == MAGIC_G8 else bytes([30] * CAMPIONI_MAX + [226] * CAMPIONI_MAX)))
+
+
+def _dump_esteso(n: int, *, cadute: int = 0, primo: int = 0xFFFF, prova_ok: int = 1,
+                 en: dict[int, int] | None = None, stato: int = 2) -> bytes:
+    """Dump "G0GA" (struttura da 12332 byte): duty chiesto 30, applicato 25, 5,4 V poi 5,1 V."""
+    bit = bytearray(EN_BYTE)
+    for k, v in (en or {}).items():
+        bit[k // 4] |= v << (2 * (k % 4))
+    vbatt = [180] * 100 + [170] * (CAMPIONI_MAX - 100)
+    return (_dump(n, [3] * n, [4] * n, magic=MAGIC_GA, stato=stato) + bytes([25] * CAMPIONI_MAX)
+            + bytes(vbatt) + bytes(bit) + struct.pack("<HHBxxx", cadute, primo, prova_ok))
+
+
+class TestEsteso(unittest.TestCase):
+    def test_dimensione_e_campi(self) -> None:
+        raw = _dump_esteso(CAMPIONI, cadute=2, primo=501, en={501: 2, 502: 3})
+        self.assertEqual(len(raw), 12332)
+        log = parse_seq_log(raw)
+        e = log.esteso
+        assert e is not None
+        self.assertEqual((e.cadute, e.primo, e.prova_ok), (2, 501, True))
+        self.assertEqual((e.en[500], e.en[501], e.en[502], e.en[503]), (0, 2, 3, 0))
+        self.assertEqual((e.appl_r[0], e.vbatt_mv[99], e.vbatt_mv[100]), (25, 5400, 5100))
+        self.assertEqual(build_samples(log)[100].v_batt_mv, 5100)
+
+    def test_troncato(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_seq_log(_dump_esteso(CAMPIONI)[:-4])
+
+    def test_nessuna_caduta(self) -> None:
+        e = parse_seq_log(_dump_esteso(CAMPIONI, prova_ok=0)).esteso
+        assert e is not None
+        self.assertIsNone(e.primo)
+        self.assertFalse(e.prova_ok)
+
+    def test_formato_precedente_senza_estese(self) -> None:
+        self.assertIsNone(parse_seq_log(_dump(CAMPIONI, [1] * CAMPIONI, [1] * CAMPIONI)).esteso)
+
+    def test_csv_esteso(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / "log.bin"
+            out = Path(tmp) / "corsa.csv"
+            dump.write_bytes(_dump_esteso(600, cadute=1, primo=599, en={599: 2}, stato=3))
+            self.assertEqual(main(["--bin", str(dump), "--out", str(out)]), 0)
+            righe = (Path(tmp) / "corsa_esteso.csv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(righe), 601)
+            self.assertEqual(righe[1], "0,1,0,0,0,3,4,5400,0,0")
+            self.assertEqual(righe[600], "5990,4,30,25,-30,3,4,5100,0,1")
+            self.assertEqual(read_motor_csv(out, strict_monotonic=True).metadata["en_fault_primo_campione"], "599")
 
 
 class TestDumpSeq(unittest.TestCase):
