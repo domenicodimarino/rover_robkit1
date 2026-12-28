@@ -106,15 +106,21 @@ static void test_all_six_scenarios_and_19_ids(void)
     sim_rx_init(&mon);
     sim_tx_init(&gen);
 
-    /* 1. NOMINAL: 8 cicli -> copre tutti i 14 ID nominali (20 ms: 0x20/0x40, 40 ms: 0x21/0x30/0x31/0x3A, 160 ms: 8 aux) */
+    /* 1. NOMINAL: 12 cicli -> copre tutti i 14 ID nominali (20 ms: 0x20/0x40, 40 ms: 0x21/0x30/0x31/0x3A,
+     * 80 ms: 0x38/0x39 per H7, 240 ms: altri 6 aux) */
     uint32_t last_seen_30 = 0U;
     uint32_t last_seen_31 = 0U;
+    uint32_t last_seen_38 = 0U;
+    uint32_t last_seen_39 = 0U;
     uint32_t last_seen_3a = 0U;
     uint32_t max_gap_30 = 0U;
     uint32_t max_gap_31 = 0U;
+    uint32_t max_gap_38 = 0U;
+    uint32_t max_gap_39 = 0U;
     uint32_t max_gap_3a = 0U;
     bool imu_status_ok = true;
-    for (uint32_t c = 0U; c < 8U; c++) {
+    bool sonar_health_ok = true;
+    for (uint32_t c = 0U; c < 12U; c++) {
         check(sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count), "nominal build");
         for (uint8_t i = 0U; i < count; i++) {
             if (batch[i].id == (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID) {
@@ -132,6 +138,21 @@ static void test_all_six_scenarios_and_19_ids(void)
                     max_gap_31 = t_ms - last_seen_31;
                 }
                 last_seen_31 = t_ms;
+            } else if (batch[i].id == (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID) {
+                if ((last_seen_38 > 0U) && ((t_ms - last_seen_38) > max_gap_38)) {
+                    max_gap_38 = t_ms - last_seen_38;
+                }
+                last_seen_38 = t_ms;
+            } else if (batch[i].id == (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID) {
+                struct rover_g4_sonar_temp_t st;
+                if ((rover_g4_sonar_temp_unpack(&st, batch[i].data, ROVER_CAN_DLC) != 0) ||
+                    (st.sonar_health != 0x07U)) {
+                    sonar_health_ok = false;
+                }
+                if ((last_seen_39 > 0U) && ((t_ms - last_seen_39) > max_gap_39)) {
+                    max_gap_39 = t_ms - last_seen_39;
+                }
+                last_seen_39 = t_ms;
             } else if (batch[i].id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) {
                 if ((last_seen_3a > 0U) && ((t_ms - last_seen_3a) > max_gap_3a)) {
                     max_gap_3a = t_ms - last_seen_3a;
@@ -145,37 +166,53 @@ static void test_all_six_scenarios_and_19_ids(void)
         t_ms += ROVER_PERIOD_SUPERVISOR_MS;
     }
     check(imu_status_ok, "0x31 imu_status == 0 (OK per G4)");
+    check(sonar_health_ok, "0x39 sonar_health == 0x07 (all 3 sonars healthy)");
     check((max_gap_30 > 0U) && (max_gap_30 <= 80U), "0x30 H7_TOF_DIST period <= 80 ms");
     check((max_gap_31 > 0U) && (max_gap_31 <= 80U), "0x31 H7_ATTITUDE_TOF period <= 80 ms");
+    check((max_gap_38 > 0U) && (max_gap_38 <= 80U), "0x38 G4_SONAR_DIST period <= 80 ms");
+    check((max_gap_39 > 0U) && (max_gap_39 <= 80U), "0x39 G4_SONAR_TEMP period <= 80 ms");
     check((max_gap_3a > 0U) && (max_gap_3a <= 80U), "0x3A ESP32_JOYSTICK period <= 80 ms");
     check(err_cnt == 0U, "nominal zero errors");
+    check(mon.total_seq_gaps == 0U, "nominal zero seq gaps");
     check(mon.last_h7_v_mms == SIM_NOMINAL_V_MMS, "nominal H7 velocity 180 mm/s");
     check(mon.last_g4_v_mms == SIM_NOMINAL_V_MMS, "nominal G4 velocity 180 mm/s");
     check(mon.last_h7_batt_mv == SIM_BATT_4XAA_MV, "nominal H7 batt 6000 mV (4xAA)");
     check(mon.last_g4_batt_mv == SIM_BATT_4XAA_MV, "nominal G4 batt 6000 mV (4xAA)");
     check(mon.last_esp32_master == (uint8_t)ROVER_MASTER_H7, "nominal ESP32 master H7");
     check(!mon.disagree_active, "nominal no disagreement");
-    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_H7, t_ms, 200U), "H7 alive");
-    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_G4, t_ms, 200U), "G4 alive");
-    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_ESP32, t_ms, 200U), "ESP32 alive");
-    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_G0, t_ms, 200U), "G0 alive");
+    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_H7, t_ms, 260U), "H7 alive");
+    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_G4, t_ms, 260U), "G4 alive");
+    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_ESP32, t_ms, 260U), "ESP32 alive");
+    check(sim_rx_is_board_alive(&mon, ROVER_BOARD_G0, t_ms, 260U), "G0 alive");
 
-    /* 2. H7_FAIL: cycle 0 emette ISOLATE_G4 + CMD_G4 degradata */
+    /* 2. H7_FAIL: cycle 0 emette ISOLATE_G4 + CMD_G4 degradata + G0 (0x40) + ESP32 (0x3A) + 0x38 */
     check(sim_tx_build_cycle(&gen, SIM_SCEN_H7_FAIL, 0U, batch, &count), "h7_fail build");
-    check(count == 4U, "h7_fail cycle 0 emits 4 frames (incl. ISOLATE_G4)");
+    check(count == 5U, "h7_fail cycle 0 emits 5 frames (incl. ISOLATE_G4 + G0 + ESP32)");
     feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
     check(mon.last_g4_v_mms == SIM_DEGRADED_V_MMS, "h7_fail G4 velocity 120 mm/s");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
 
-    /* 3. G4_FAIL: cycle 0 emette ISOLATE_H7 + CMD_H7 degradata */
+    /* 3. G4_FAIL: cycle 0 emette ISOLATE_H7 + CMD_H7 degradata + G0 (0x40) + ESP32 (0x3A) + 0x30 */
     check(sim_tx_build_cycle(&gen, SIM_SCEN_G4_FAIL, 0U, batch, &count), "g4_fail build");
-    check(count == 4U, "g4_fail cycle 0 emits 4 frames (incl. ISOLATE_H7)");
+    check(count == 5U, "g4_fail cycle 0 emits 5 frames (incl. ISOLATE_H7 + G0 + ESP32)");
     feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
     check(mon.last_h7_v_mms == SIM_DEGRADED_V_MMS, "g4_fail H7 velocity 120 mm/s");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
 
-    /* 4. DISAGREE: |180 - 100| = 80 > 30 mm/s */
+    /* 4. DISAGREE: |180 - 100| = 80 > 30 mm/s + 0x40 e 0x3A attivi */
+    bool disagree_has_40 = false;
+    bool disagree_has_3a = false;
     check(sim_tx_build_cycle(&gen, SIM_SCEN_DISAGREE, 0U, batch, &count), "disagree build");
+    for (uint8_t i = 0U; i < count; i++) {
+        if (batch[i].id == (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID) {
+            disagree_has_40 = true;
+        } else if (batch[i].id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) {
+            disagree_has_3a = true;
+        } else {
+            /* altri ID */
+        }
+    }
+    check(disagree_has_40 && disagree_has_3a, "disagree keeps 0x40 (G0) and 0x3A (ESP32) alive");
     feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
     check(mon.disagree_active, "disagree detected (|180 - 100| > 30 mm/s)");
     t_ms += ROVER_PERIOD_SUPERVISOR_MS;
@@ -191,7 +228,7 @@ static void test_all_six_scenarios_and_19_ids(void)
     check(!sim_rx_is_board_alive(&mon, ROVER_BOARD_G4, t_ms, ROVER_TIMEOUT_ESP32_STOP_MS),
           "G4 dead after 300 ms silence");
 
-    /* 6. FAULT_INJ: cycle 0 = ESTOP H7/G4/ESP32 validi; cycles 1..3 = CRC, SEQ_DUP, SEQ_OLD */
+    /* 6. FAULT_INJ: cycle 0 = ESTOP H7/G4/ESP32 validi; cycles 1..3 = CRC, SEQ_DUP, SEQ_OLD su 0x20 e 0x38 */
     check(sim_tx_build_cycle(&gen, SIM_SCEN_FAULT_INJ, 0U, batch, &count), "fault_inj c0 build");
     check(count == 3U, "fault_inj c0 emits 3 ESTOP frames");
     feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
@@ -199,13 +236,13 @@ static void test_all_six_scenarios_and_19_ids(void)
 
     for (uint32_t c = 1U; c <= 3U; c++) {
         check(sim_tx_build_cycle(&gen, SIM_SCEN_FAULT_INJ, c, batch, &count), "fault_inj corrupt build");
-        check(count == 2U, "fault_inj c>=1 emits ESTOP_H7 + corrupted CMD_H7");
+        check(count == 3U, "fault_inj c>=1 emits ESTOP_H7 + corrupted 0x20 + corrupted 0x38");
         feed_batch(&mon, batch, count, t_ms, &ok_cnt, &err_cnt);
         t_ms += ROVER_PERIOD_SUPERVISOR_MS;
     }
-    check(mon.total_crc_err == 1U, "exactly 1 CRC error injected and detected");
-    check(mon.total_seq_dup == 1U, "exactly 1 SEQ_DUP error injected and detected");
-    check(mon.total_seq_old == 1U, "exactly 1 SEQ_OLD error injected and detected");
+    check(mon.total_crc_err == 2U, "exactly 2 CRC errors injected (0x20 + 0x38)");
+    check(mon.total_seq_dup == 2U, "exactly 2 SEQ_DUP errors injected (0x20 + 0x38)");
+    check(mon.total_seq_old == 2U, "exactly 2 SEQ_OLD errors injected (0x20 + 0x38)");
 
     /* Verifica che dopo FAULT_INJ il ritorno a NOMINAL riprenda con seq integra (0 errori extra) */
     uint32_t err_before = mon.total_crc_err + mon.total_seq_dup + mon.total_seq_old;
@@ -267,6 +304,126 @@ static void test_fast_reboot_seq_resync(void)
     check(mon.total_seq_resyncs == 1U, "total_seq_resyncs == 1");
     (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, 3U, batch, &count);
     check(sim_rx_process_frame(&mon, &batch[0], 1060U) == SIM_RX_OK, "post-resync seq=3 OK");
+    check(mon.total_seq_gaps == 0U, "resync does not count as seq gap");
+}
+
+static bool id_belongs_to_mask(uint16_t id, uint8_t mask)
+{
+    bool match = false;
+
+    if ((mask & SIM_EXCLUDE_H7_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ISOLATE_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_CMD_H7_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_TOF_DIST_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_ATTITUDE_TOF_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_HEADING_IMU_FRAME_ID) ||
+            (id == (uint16_t)ROVER_H7_HEALTH_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_G4_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ISOLATE_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_CMD_G4_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_SONAR_DIST_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_SONAR_TEMP_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G4_HEALTH_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_ESP32_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_ESTOP_ESP32_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ESP32_JOYSTICK_FRAME_ID) ||
+            (id == (uint16_t)ROVER_ESP32_STATUS_FRAME_ID)) {
+            match = true;
+        }
+    }
+    if ((mask & SIM_EXCLUDE_G0_BIT) != 0U) {
+        if ((id == (uint16_t)ROVER_G0_WHEEL_STATE_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G0_IMU_DIAG_FRAME_ID) ||
+            (id == (uint16_t)ROVER_G0_ODOMETRY_FRAME_ID)) {
+            match = true;
+        }
+    }
+
+    return match;
+}
+
+static void verify_board_exclusion(uint8_t mask, const char *label)
+{
+    sim_tx_gen_t gen;
+    rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
+    uint8_t count = 0U;
+    bool leaked = false;
+    bool other_emitted = false;
+    const sim_scenario_t scens[5] = {
+        SIM_SCEN_NOMINAL,
+        SIM_SCEN_H7_FAIL,
+        SIM_SCEN_G4_FAIL,
+        SIM_SCEN_DISAGREE,
+        SIM_SCEN_FAULT_INJ
+    };
+
+    sim_tx_init(&gen);
+    sim_tx_set_exclude_mask(&gen, mask);
+    for (uint8_t s = 0U; s < 5U; s++) {
+        uint32_t n_cycles = (scens[s] == SIM_SCEN_NOMINAL) ? 12U : 4U;
+        for (uint32_t c = 0U; c < n_cycles; c++) {
+            (void)sim_tx_build_cycle(&gen, scens[s], c, batch, &count);
+            for (uint8_t i = 0U; i < count; i++) {
+                if (id_belongs_to_mask(batch[i].id, mask)) {
+                    leaked = true;
+                } else {
+                    other_emitted = true;
+                }
+            }
+        }
+    }
+    check(!leaked && other_emitted, label);
+}
+
+static void test_exclude_real_board_and_seq_gaps(void)
+{
+    sim_rx_monitor_t mon;
+    sim_tx_gen_t gen;
+    rover_can_frame_t batch[SIM_MAX_CYCLE_FRAMES];
+    uint8_t count = 0U;
+
+    /* 1. Esclusione selettiva di ciascuna delle 4 board su tutti gli scenari */
+    verify_board_exclusion(SIM_EXCLUDE_H7_BIT, "SIM_EXCLUDE_H7_BIT suppresses all H7 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_G4_BIT, "SIM_EXCLUDE_G4_BIT suppresses all G4 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_ESP32_BIT, "SIM_EXCLUDE_ESP32_BIT suppresses all ESP32 IDs across all scenarios");
+    verify_board_exclusion(SIM_EXCLUDE_G0_BIT, "SIM_EXCLUDE_G0_BIT suppresses all G0 IDs across all scenarios");
+
+    /* 2. Rilevamento salti di sequenza (T30): droppa 1 frame su 2 -> seq_gaps == 3 */
+    sim_rx_init(&mon);
+    sim_tx_init(&gen);
+    for (uint32_t c = 0U; c < 7U; c++) {
+        (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count);
+        if ((c % 2U) == 0U) {
+            /* Consegnati seq 0, 2, 4, 6 -> 3 frame persi (1, 3, 5) */
+            check(sim_rx_process_frame(&mon, &batch[0], 100U + (c * 20U)) == SIM_RX_OK,
+                  "seq gap frame accepted");
+        }
+    }
+    uint8_t idx_cmd_h7 = 0U;
+    (void)sim_rx_id_to_index((uint16_t)ROVER_CMD_H7_FRAME_ID, &idx_cmd_h7);
+    check(mon.channels[idx_cmd_h7].seq_gaps == 3U, "channel seq_gaps == 3 on 50% packet loss");
+    check(mon.total_seq_gaps == 3U, "total_seq_gaps == 3");
+
+    /* 3. Perdita multipla consecutiva (3 frame di fila persi: seq 0 -> seq 4) -> seq_gaps == 3, non 1 */
+    sim_rx_init(&mon);
+    sim_tx_init(&gen);
+    for (uint32_t c = 0U; c < 5U; c++) {
+        (void)sim_tx_build_cycle(&gen, SIM_SCEN_NOMINAL, c, batch, &count);
+        if ((c == 0U) || (c == 4U)) {
+            check(sim_rx_process_frame(&mon, &batch[0], 100U + (c * 20U)) == SIM_RX_OK,
+                  "burst gap frame accepted");
+        }
+    }
+    check(mon.channels[idx_cmd_h7].seq_gaps == 3U, "channel seq_gaps == 3 on 3-frame burst loss");
+    check(mon.total_seq_gaps == 3U, "total_seq_gaps == 3 on 3-frame burst loss");
 }
 
 int main(void)
@@ -275,6 +432,7 @@ int main(void)
     test_all_six_scenarios_and_19_ids();
     test_liveness_wraparound();
     test_fast_reboot_seq_resync();
+    test_exclude_real_board_and_seq_gaps();
 
     printf("\nRisultato unit test esp32_sim: %lu/%lu PASS, %lu FAIL\n",
            (unsigned long)g_pass,

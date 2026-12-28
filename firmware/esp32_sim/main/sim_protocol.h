@@ -27,6 +27,13 @@
 /** @brief Numero di SEQ_OLD consecutivi sullo stesso ID che attiva il resync automatico (riavvio veloce). */
 #define SIM_SEQ_OLD_RESYNC_LIMIT    (3U)
 
+/** @brief Maschera bit per esclusione TX di board reali collegate al bus fisico. */
+#define SIM_EXCLUDE_NONE_MASK       (0x00U) /**< Nessuna board esclusa (simula tutti i 19 ID). */
+#define SIM_EXCLUDE_H7_BIT          (0x01U) /**< Esclude TX degli ID STM32H7. */
+#define SIM_EXCLUDE_G4_BIT          (0x02U) /**< Esclude TX degli ID STM32G4. */
+#define SIM_EXCLUDE_ESP32_BIT       (0x04U) /**< Esclude TX degli ID ESP32 bridge. */
+#define SIM_EXCLUDE_G0_BIT          (0x08U) /**< Esclude TX degli ID telemetria STM32G0. */
+
 /* Parametri fisici nominali allineati a Spec v1.7 (pacco 4xAA 6,0 V) */
 #define SIM_NOMINAL_V_MMS           (180)    /**< Velocita lineare nominale simulata [mm/s]. */
 #define SIM_DEGRADED_V_MMS          (120)    /**< Velocita lineare degradata L1 [mm/s]. */
@@ -67,6 +74,7 @@ typedef struct {
     uint32_t       crc_err;        /**< Errori CRC-8 rilevati su questo ID. */
     uint32_t       seq_dup;        /**< Errori sequenza duplicata su questo ID. */
     uint32_t       seq_old;        /**< Errori sequenza vecchia su questo ID. */
+    uint32_t       seq_gaps;       /**< Frame stimati persi per salti di sequenza (delta > 1). */
     uint32_t       last_rx_ms;     /**< Timestamp ultimo frame valido ricevuto [ms]. */
     bool           seen;           /**< True dopo almeno un frame valido su questo ID. */
 } sim_channel_stat_t;
@@ -78,6 +86,7 @@ typedef struct {
     uint32_t total_crc_err;                      /**< Totale errori CRC-8. */
     uint32_t total_seq_dup;                      /**< Totale sequenze duplicate. */
     uint32_t total_seq_old;                      /**< Totale sequenze vecchie. */
+    uint32_t total_seq_gaps;                     /**< Totale frame stimati persi (salti di sequenza). */
     uint32_t total_seq_resyncs;                  /**< Totale resync automatici dopo 3 SEQ_OLD consecutivi. */
     uint32_t total_unknown_id;                   /**< Totale frame con ID fuori rover.dbc. */
     uint32_t total_dlc_err;                      /**< Totale frame con DLC != 8. */
@@ -94,9 +103,10 @@ typedef struct {
     bool     disagree_active;                    /**< True se |H7_v - G4_v| > ROVER_CONSENSUS_DV_MMS. */
 } sim_rx_monitor_t;
 
-/** @brief Stato del generatore TX degli scenari ciclici (contatori sequenza per canale). */
+/** @brief Stato del generatore TX degli scenari ciclici (contatori sequenza e maschera esclusione). */
 typedef struct {
     uint8_t seq[SIM_CHAN_COUNT]; /**< Contatore sequenza TX per ciascuno dei 19 ID. */
+    uint8_t exclude_boards_mask; /**< Bitmask SIM_EXCLUDE_* delle board reali escluse dalla TX. */
 } sim_tx_gen_t;
 
 /**
@@ -172,7 +182,14 @@ bool sim_rx_is_board_alive(const sim_rx_monitor_t *mon,
 void sim_tx_init(sim_tx_gen_t *gen);
 
 /**
- * @brief Costruisce fino a SIM_MAX_CYCLE_FRAMES (4) frame CAN per un ciclo da 20 ms.
+ * @brief Imposta la bitmask delle board reali escluse dalla trasmissione degli scenari.
+ * @param gen  Puntatore al generatore TX.
+ * @param mask Bitmask combinazione di SIM_EXCLUDE_*_BIT (0 = emette tutti i 19 ID).
+ */
+void sim_tx_set_exclude_mask(sim_tx_gen_t *gen, uint8_t mask);
+
+/**
+ * @brief Costruisce fino a SIM_MAX_CYCLE_FRAMES (5) frame CAN per un ciclo da 20 ms.
  * @param gen        Puntatore al generatore TX.
  * @param scen       Scenario corrente.
  * @param cycle_idx  Indice del ciclo all'interno dello scenario corrente (0, 1, 2, ...).
