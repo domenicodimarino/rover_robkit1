@@ -152,7 +152,7 @@ Velocità alta, ruote sollevate, VBAT 6,0 V (limite 1 A, mai raggiunto, tensione
 | 0,8 | 1242 | 1199 | 0,110 A | 0,113–0,115 A | mai bassa |
 | 0,9 | 1415 (0,265 m/s) | 1377 (0,258 m/s) | 0,123 A | 0,123 A | mai bassa |
 
-- Con 1092 conteggi/giro e ruote da 65 mm, 0,25 m/s sono circa 1337 conteggi/s: a duty 0,9 e ruote sollevate il margine è circa 6% a destra e 3% a sinistra. A terra non ancora misurato.
+- Con 1092 conteggi/giro e ruote da 65 mm, 0,25 m/s sono circa 1337 conteggi/s: a duty 0,9 e ruote sollevate il margine è circa 6% a destra e 3% a sinistra. A terra, il 23 dicembre, a duty 0,9 il rover arriva a 0,218–0,230 m/s con 5 pile e a 0,151–0,153 m/s in avanti con 4 (`edc/README.md`).
 - Canale A con partenza a gradino da ferma a duty 0,6: EN/FAULT bassa in 8 campioni nel primo secondo (tra 0,08 e 1,1 s), poi mai più; la ruota accelera comunque (873 conteggi/s). Con la rampa di 1 s a 0,6, 0,7, 0,8 e 0,9 non succede; sul canale B la partenza a gradino a 0,6 non la provoca. A ruota ferma, con il PHASE modulato a tensione piena alternata, lo spunto di corrente fa intervenire la protezione del driver per brevi istanti: sul canale A il duty va fatto salire con una rampa.
 
 Corrente a duty basso, ruote ferme (sotto la soglia di partenza), 15 s per passo:
@@ -290,7 +290,7 @@ Primo ordine adattato sui conteggi cumulativi, 8 gradini in moto per ruota:
 
 - Il primo ordine basta (criterio: adattamento di almeno il 90%). K coincide tra i due metodi (1640 conteggi/s per duty 1 = 0,0944 rad/s/%); τ dipende dal metodo, tra 0,05 e 0,09 s.
 - La destra è meno regolare della sinistra: K varia di più da un gradino all'altro.
-- Una sola corsa per frequenza, a ruote sollevate: K, τ e zona morta vanno rimisurati a terra.
+- Una sola corsa per frequenza, a ruote sollevate: i valori a terra di K, τ e zona morta sono in `edc/README.md`.
 
 ## 12. Gradini, zona morta e velocità a 0,9 sul banco (22 dicembre 2026)
 
@@ -369,8 +369,8 @@ Valori validi solo a ruote sollevate.
 ## 14. Da fare
 
 - Lettura di EN/FAULT nel firmware e segnalazione in 0x40 (G0-12).
-- Prove a gradino con il rover a terra (G0-7), compensazione della zona morta nel PID (G0-8).
+- Prove a terra (G0-7): gradini, zona morta e velocità a duty 0,9 fatti il 23 dicembre senza H7 e G4, circa 900 g (`edc/README.md`). Restano la corsa di velocità con 4 pile nuove, le prove con la massa completa e la ripetizione delle corse.
+- Compensazione della zona morta nel PID (G0-8).
 - Comandi dall'ESP32 al posto delle variabili di prova.
-- Velocità a duty 0,9 e partenze da ferma con il rover a terra, in rettilineo (a terra lo spunto può essere diverso).
 - Controllo di plausibilità dell'encoder (G0-12): duty oltre la zona morta e velocità zero per più periodi = guasto dell'encoder. Serve anche al limite del canale A, che con l'encoder destro guasto tiene la ruota entro 0,4 senza segnalare niente.
 - Costante della scadenza: separata da P4 in ROVER_TIMEOUT_G0_CMD_MS e ROVER_TIMEOUT_G0_ALIVE_MS (PR #35); il G0 usa CMD_MS. ROVER_TIMEOUT_G0_WATCHDOG_MS tolta con la #57.
