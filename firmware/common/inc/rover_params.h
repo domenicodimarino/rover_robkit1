@@ -138,6 +138,10 @@ typedef enum {
 #define ROVER_ISOLATED_H7_BIT           ((uint8_t)(1U << 0U))
 #define ROVER_ISOLATED_G4_BIT           ((uint8_t)(1U << 1U))
 
+/* Bitmask guasti H7 in H7_HEALTH.fault_flags (0x33).
+ * Nota: maschera distinta da fault_flags del log CSV in log_format.md (bit 0..8 = guasti 1..9 catalogo). */
+#define ROVER_H7_FAULT_MAG              ((uint16_t)0x0001U) /**< Magnetometro LIS2MDL guasto (non grave, Spec. Sez. 4.6) */
+
 /* Bitmask guasti attuazione G0 in G0_WHEEL_STATE.g0_fault_flags (0x40) */
 #define ROVER_G0_FAULT_DRV_LEFT         ((uint8_t)(1U << 0U))
 #define ROVER_G0_FAULT_DRV_RIGHT        ((uint8_t)(1U << 1U))

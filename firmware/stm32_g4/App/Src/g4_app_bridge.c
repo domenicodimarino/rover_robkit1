@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <string.h>
 
-/** @brief Bit 0..7 di g4_supervisor_U.sensor_fault_mask (allineati a build_g4_supervisor.m). */
+/** @brief Bit 0..8 di g4_supervisor_U.sensor_fault_mask (allineati a build_g4_supervisor.m). */
 #define G4_SF_BIT_SONAR_FRONT   (0x0001U)
 #define G4_SF_BIT_SONAR_LEFT    (0x0002U)
 #define G4_SF_BIT_SONAR_RIGHT   (0x0004U)
@@ -23,6 +23,7 @@
 #define G4_SF_BIT_ENC_LEFT      (0x0020U)
 #define G4_SF_BIT_ENC_RIGHT     (0x0040U)
 #define G4_SF_BIT_TEMP_SENSOR   (0x0080U)
+#define G4_SF_BIT_MAG           (0x0100U)
 
 /** @brief Fascia grezza ADC valida per il TMP36 (fuori fascia = corto GND o aperto 3.3 V). */
 #define G4_TMP36_HW_MIN_RAW     (100U)
@@ -535,9 +536,11 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
         uint16_t sf_mask = 0U;
         g4_link_source_t src_tof;
         g4_link_source_t src_att;
+        g4_link_source_t src_health;
         g4_link_source_t src_cmd;
         uint8_t tof_flags = 0U;
         uint8_t imu_status = 0U;
+        uint16_t h7_fault_flags = 0U;
 
         (void)memset(out_u, 0, sizeof(*out_u));
 
@@ -614,13 +617,32 @@ bool g4_app_bridge_build_supervisor_in(g4_app_bridge_t *ctx,
         }
         out_u->tof_flags = tof_flags;
 
+        /* Salute e guasti sensori H7 (0x33 H7_HEALTH): CAN primario con fallback UART */
+        src_health = g4_uart_link_select_source(
+            &ctx->uart_link,
+            is_fresh(ctx->h7_can.has_health, ctx->h7_can.health_ms, now_ms, ROVER_TIMEOUT_BOARD_MS),
+            is_fresh(ctx->h7_uart.has_health, ctx->h7_uart.health_ms, now_ms, ROVER_TIMEOUT_BOARD_MS));
+        if (src_health == G4_LINK_SRC_CAN_PRIMARY) {
+            h7_fault_flags = ctx->h7_can.health.fault_flags;
+        } else if (src_health == G4_LINK_SRC_UART_BACKUP) {
+            h7_fault_flags = ctx->h7_uart.health.fault_flags;
+        } else {
+            h7_fault_flags = 0U;
+        }
+
         /* Sensori residenti su H7: NON marcati in sensor_fault_mask quando H7 e isolata */
-        if ((!h7_iso) && (src_att != G4_LINK_SRC_NONE)) {
-            if ((tof_flags & G4_TOF_FLAG_SENSOR_FAULT_BIT) != 0U) {
-                sf_mask |= G4_SF_BIT_TOF;
+        if (!h7_iso) {
+            if (src_att != G4_LINK_SRC_NONE) {
+                if ((tof_flags & G4_TOF_FLAG_SENSOR_FAULT_BIT) != 0U) {
+                    sf_mask |= G4_SF_BIT_TOF;
+                }
+                if (imu_status != 0U) {
+                    sf_mask |= G4_SF_BIT_IMU;
+                }
             }
-            if (imu_status != 0U) {
-                sf_mask |= G4_SF_BIT_IMU;
+            if ((src_health != G4_LINK_SRC_NONE) &&
+                ((h7_fault_flags & ROVER_H7_FAULT_MAG) != 0U)) {
+                sf_mask |= G4_SF_BIT_MAG;
             }
         }
 
