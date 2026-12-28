@@ -17,6 +17,9 @@
 #include "g0_ident_seq.h"
 #include "sil_vectors.h"
 
+/** @brief Livelli delle prove di partenza, con il segno s. */
+#define PARTENZE_5(s, d) 0.0F, (s) * (d), 0.0F, (s) * (d), 0.0F, (s) * (d), 0.0F, (s) * (d), 0.0F, (s) * (d)
+#define PARTENZE(s) PARTENZE_5(s, 0.4F), PARTENZE_5(s, 0.45F), PARTENZE_5(s, 0.5F)
 /** @brief Livelli a zero in fondo alle tabelle. */
 #define ZERI_10 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F
 #define ZERI_30 ZERI_10, ZERI_10, ZERI_10
@@ -25,14 +28,18 @@
 #define SIL_ABS_TOL_F       (1.0e-6F)
 
 /** @brief Prove del modello (build_g0_ident_seq.m) e dimensione massima di una prova. */
-#define SEQ_PROVE           (5U)
-/** @brief Prima prova con riferimenti di velocità al posto dei duty. */
+#define SEQ_PROVE           (9U)
+/** @brief Prove con riferimenti di velocità al posto dei duty. */
 #define SEQ_PROVA_CTRL      (4U)
+#define SEQ_PROVA_MANOVRE   (5U)
+/** @brief Partenze con la sola ruota destra. */
+#define SEQ_PROVA_DX_AV     (6U)
+#define SEQ_PROVA_DX_IND    (7U)
 #define SEQ_MAX_LIVELLI     (30U)
 #define SEQ_CAMPIONI        (1950U)
-/** @brief Corse avviate nei vettori: 1, 2, 3, la 2 interrotta, 4 e 5. */
-#define SEQ_CORSE           (6U)
-#define SEQ_INTERROTTA      (4U)
+/** @brief Corse avviate nei vettori: 1, 2, 3, la 2 interrotta, da 4 a 9, poi da SW2 4, 5 e la 4
+ *         interrotta, infine la 6 interrotta. */
+#define SEQ_CORSE           (14U)
 
 /** @brief Tabella attesa di una prova. */
 typedef struct {
@@ -45,7 +52,7 @@ typedef struct {
 /**
  * @brief Controlla tempi e livelli delle corse nei vettori: ogni livello dura i periodi
  *        della sua prova con i valori della tabella (duty nelle prove 1..3, velocità
- *        e rotazione nelle altre); solo una corsa è interrotta.
+ *        e rotazione nelle 4 e 5, partenze da ferma nelle altre); le corse interrotte sono solo quelle attese.
  * @return numero di errori trovati.
  */
 static uint32_t controlla_sequenze(void)
@@ -67,13 +74,20 @@ static uint32_t controlla_sequenze(void)
                        ZERI_10, ZERI_10 }, { ZERI_30 } },
         { 10U, 195U, { 0.0F, 0.1F, -0.1F, 0.0F, 0.0F, 0.2F, 0.2F, 0.0F, 0.2F, 0.0F,
                        ZERI_10, ZERI_10 },
-          { 0.0F, 0.0F, 0.0F, 2.0F, -2.0F, 2.0F, 0.0F, 0.0F, 0.0F, 0.0F, ZERI_10, ZERI_10 } }
+          { 0.0F, 0.0F, 0.0F, 2.0F, -2.0F, 2.0F, 0.0F, 0.0F, 0.0F, 0.0F, ZERI_10, ZERI_10 } },
+        { 30U, 65U, { PARTENZE(1.0F) }, { ZERI_30 } },
+        { 30U, 65U, { PARTENZE(-1.0F) }, { ZERI_30 } },
+        { 30U, 65U, { PARTENZE(1.0F) }, { ZERI_30 } },
+        { 30U, 65U, { PARTENZE(-1.0F) }, { ZERI_30 } }
     };
     /* Prova 5: frenata dolce all'ottavo livello, di emergenza al decimo */
     static const uint8_t FRENO[SEQ_MAX_LIVELLI] = { 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 2U,
                                                     0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
                                                     0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U };
-    static const uint8_t ATTESE[SEQ_CORSE] = { 1U, 2U, 3U, 2U, 4U, 5U };
+    static const uint8_t ATTESE[SEQ_CORSE] = { 1U, 2U, 3U, 2U, 4U, 5U,
+                                               6U, 7U, 8U, 9U, 4U, 5U, 4U, 6U };
+    static const bool INTERROTTE[SEQ_CORSE] = { false, false, false, true, false, false, false,
+                                                false, false, false, false, false, true, true };
     uint32_t errori = 0U;
     uint32_t corse = 0U;
     uint32_t campioni = 0U;
@@ -93,7 +107,8 @@ static uint32_t controlla_sequenze(void)
                 const prova_t *p = &PROVE[v->prova - 1U];
                 uint32_t primo = campioni / p->periodi;
                 uint32_t ultimo = ((campioni + v->volte) - 1U) / p->periodi;
-                const bool ctrl = (v->prova >= SEQ_PROVA_CTRL);
+                const bool ctrl = (v->prova == SEQ_PROVA_CTRL) || (v->prova == SEQ_PROVA_MANOVRE);
+                const bool sola_dx = (v->prova == SEQ_PROVA_DX_AV) || (v->prova == SEQ_PROVA_DX_IND);
                 const float valore = p->valore[primo % SEQ_MAX_LIVELLI];
 
                 if ((primo != ultimo) || (primo >= p->livelli) ||
@@ -103,7 +118,7 @@ static uint32_t controlla_sequenze(void)
                     (fabsf(v->v_rif - (ctrl ? valore : 0.0F)) > SIL_ABS_TOL_F) ||
                     (v->freno_rif != ((v->prova == 5U) ? FRENO[primo % SEQ_MAX_LIVELLI] : 0U)) ||
                     (fabsf(v->omega_rif - p->omega[primo % SEQ_MAX_LIVELLI]) > SIL_ABS_TOL_F) ||
-                    (fabsf(v->duty_l - v->duty_r) > SIL_ABS_TOL_F)) {
+                    (fabsf(v->duty_l - (sola_dx ? 0.0F : v->duty_r)) > SIL_ABS_TOL_F)) {
                     errori++;
                     (void)printf("[FAIL] riga %u: livello, durata o duty diversi dalla tabella\n",
                                  (unsigned int)i);
@@ -111,10 +126,13 @@ static uint32_t controlla_sequenze(void)
             }
             campioni += v->volte;
         } else if (campioni != 0U) {
-            if ((corse != SEQ_INTERROTTA) && (campioni != SEQ_CAMPIONI)) {
+            const bool interrotta = (campioni != SEQ_CAMPIONI);
+
+            if (INTERROTTE[(corse - 1U) % SEQ_CORSE] != interrotta) {
                 errori++;
-                (void)printf("[FAIL] corsa %u: %u campioni invece di %u\n", (unsigned int)corse,
-                             (unsigned int)campioni, (unsigned int)SEQ_CAMPIONI);
+                (void)printf("[FAIL] corsa %u: %u campioni, %s\n", (unsigned int)corse,
+                             (unsigned int)campioni,
+                             interrotta ? "attesa completa" : "attesa interrotta");
             }
             campioni = 0U;
         } else {
@@ -153,6 +171,7 @@ int main(void)
             g0_ident_seq_U.abilita = v->abilita;
             g0_ident_seq_U.prova_dbg = v->prova_dbg;
             g0_ident_seq_U.ferma = v->ferma;
+            g0_ident_seq_U.pulsante_ctrl = v->pulsante_ctrl;
             g0_ident_seq_step();
 
             ok = (fabsf(g0_ident_seq_Y.duty_r - v->duty_r) <= SIL_ABS_TOL_F) &&

@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:12:54 2026
+ * C/C++ source code generated on : Mon Dec 28 16:30:57 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -56,6 +56,7 @@ typedef struct {
   bool abilita;                        /* '<Root>/abilita' */
   uint8_t prova_dbg;                   /* '<Root>/prova_dbg' */
   bool ferma;                          /* '<Root>/ferma' */
+  bool pulsante_ctrl;                  /* '<Root>/pulsante_ctrl' */
 } ExtU_g0_ident_seq_T;
 
 /* External outputs (root outports fed by signals with default storage) */

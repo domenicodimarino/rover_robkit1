@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Tue Dec 22 14:12:54 2026
+ * C/C++ source code generated on : Mon Dec 28 16:30:57 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -65,12 +65,19 @@ static uint8_t g0_ident_seq_richiesta(void)
   uint8_t p;
   p = 0U;
 
-  /* Inport: '<Root>/prova_dbg' */
+  /* Inport: '<Root>/prova_dbg' incorporates:
+   *  Inport: '<Root>/pulsante_ctrl'
+   */
   if ((g0_ident_seq_U.prova_dbg >= ((uint8_t)1)) && (g0_ident_seq_U.prova_dbg <=
-       ((uint8_t)5))) {
+       ((uint8_t)9))) {
     p = g0_ident_seq_U.prova_dbg;
+  } else if (g0_ident_seq_U.pulsante_ctrl) {
+    if ((g0_ident_seq_B.scelta >= ((uint8_t)1)) && (g0_ident_seq_B.scelta <=
+         ((uint8_t)2))) {
+      p = (uint8_t)((int32_t)(((int32_t)g0_ident_seq_B.scelta) + 3));
+    }
   } else if ((g0_ident_seq_B.scelta >= ((uint8_t)1)) && (g0_ident_seq_B.scelta <=
-              ((uint8_t)5))) {
+              ((uint8_t)3))) {
     p = g0_ident_seq_B.scelta;
   } else {
     /* no actions */
@@ -120,13 +127,14 @@ static void g0_ident_se_enter_atomic_Attesa(void)
 /* Function for Chart: '<Root>/Sequenza' */
 static void g0_ident_seq_dimensioni(uint8_t p, uint8_t *l, uint16_t *q)
 {
-  static const uint8_t b[5] = { 13U, 30U, 13U, 10U, 10U };
+  static const uint8_t b[9] = { 13U, 30U, 13U, 10U, 10U, 30U, 30U, 30U, 30U };
 
-  static const uint8_t c[5] = { 150U, 65U, 150U, 195U, 195U };
+  static const uint8_t c[9] = { 150U, 65U, 150U, 195U, 195U, 65U, 65U, 65U, 65U
+  };
 
   *l = 0U;
   *q = 0U;
-  if ((p >= ((uint8_t)1)) && (p <= ((uint8_t)5))) {
+  if ((p >= ((uint8_t)1)) && (p <= ((uint8_t)9))) {
     *l = b[((int32_t)p) - 1];
     *q = (uint16_t)c[((int32_t)p) - 1];
   }
@@ -150,6 +158,12 @@ static float g0_ident_seq_valore_livello(uint8_t p, uint8_t n)
 
   static const int8_t h[10] = { 0, 10, -10, 0, 0, 20, 20, 0, 20, 0 };
 
+  static const int8_t i[30] = { 0, 40, 0, 40, 0, 40, 0, 40, 0, 40, 0, 45, 0, 45,
+    0, 45, 0, 45, 0, 45, 0, 50, 0, 50, 0, 50, 0, 50, 0, 50 };
+
+  static const int8_t j[30] = { 0, -40, 0, -40, 0, -40, 0, -40, 0, -40, 0, -45,
+    0, -45, 0, -45, 0, -45, 0, -45, 0, -50, 0, -50, 0, -50, 0, -50, 0, -50 };
+
   c = 0;
   if (((p == ((uint8_t)1)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)13))) {
     c = b[((int32_t)n) - 1];
@@ -165,6 +179,18 @@ static float g0_ident_seq_valore_livello(uint8_t p, uint8_t n)
   } else if (((p == ((uint8_t)5)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)10)))
   {
     c = h[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)6)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)30)))
+  {
+    c = i[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)7)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)30)))
+  {
+    c = j[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)8)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)30)))
+  {
+    c = i[((int32_t)n) - 1];
+  } else if (((p == ((uint8_t)9)) && (n >= ((uint8_t)1))) && (n <= ((uint8_t)30)))
+  {
+    c = j[((int32_t)n) - 1];
   } else {
     /* no actions */
   }
@@ -331,7 +357,8 @@ void g0_ident_seq_step(void)
        */
       g0_ident_seq_Y.livello = 1U;
       g0_ident_seq_DW.n_per = 1U;
-      if (g0_ident_seq_Y.prova >= ((uint8_t)4)) {
+      if ((g0_ident_seq_Y.prova == ((uint8_t)4)) || (g0_ident_seq_Y.prova ==
+           ((uint8_t)5))) {
         /* Outport: '<Root>/v_rif' incorporates:
          *  Outport: '<Root>/livello'
          */
@@ -360,6 +387,11 @@ void g0_ident_seq_step(void)
          *  Outport: '<Root>/duty_r'
          */
         g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
+        if ((g0_ident_seq_Y.prova == ((uint8_t)6)) || (g0_ident_seq_Y.prova ==
+             ((uint8_t)7))) {
+          /* Outport: '<Root>/duty_l' */
+          g0_ident_seq_Y.duty_l = 0.0F;
+        }
       }
 
       /* Outport: '<Root>/registra' incorporates:
@@ -416,7 +448,8 @@ void g0_ident_seq_step(void)
       /* Outport: '<Root>/livello' */
       g0_ident_seq_Y.livello = (uint8_t)tmp;
       g0_ident_seq_DW.n_per = 1U;
-      if (g0_ident_seq_Y.prova >= ((uint8_t)4)) {
+      if ((g0_ident_seq_Y.prova == ((uint8_t)4)) || (g0_ident_seq_Y.prova ==
+           ((uint8_t)5))) {
         /* Outport: '<Root>/v_rif' incorporates:
          *  Outport: '<Root>/livello'
          */
@@ -445,6 +478,11 @@ void g0_ident_seq_step(void)
          *  Outport: '<Root>/duty_r'
          */
         g0_ident_seq_Y.duty_l = g0_ident_seq_Y.duty_r;
+        if ((g0_ident_seq_Y.prova == ((uint8_t)6)) || (g0_ident_seq_Y.prova ==
+             ((uint8_t)7))) {
+          /* Outport: '<Root>/duty_l' */
+          g0_ident_seq_Y.duty_l = 0.0F;
+        }
       }
     } else {
       g0_ident_seq_DW.n_per = (uint16_t)((int32_t)(((int32_t)

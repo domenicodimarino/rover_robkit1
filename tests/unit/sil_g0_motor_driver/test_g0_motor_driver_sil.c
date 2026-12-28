@@ -78,28 +78,38 @@ static uint32_t prova_non_validi(void)
  * @brief Limite del canale A modulato: da ferma un duty di 0,9 diventa 0,4
  *        (CCR di PHASE_A 4480); con la ruota a 1100 conteggi/s (duty 0,70
  *        equivalente) lo stesso 0,9 passa intero (6080); con il canale A
- *        non modulato il limite non c'è (PWM 0,9 di 49960).
+ *        non modulato il limite non c'è (PWM 0,9 di 49960). Con salto_a a 0,45
+ *        e 0,5 il limite sale (4640 e 4800); fuori da 0,4..0,5 o NaN resta 0,4.
  * @return Numero di casi falliti.
  */
 static uint32_t prova_limite_a(void)
 {
     static const struct {
         bool modulato;
+        float salto_a;
         uint16_t passo_enc;
         uint16_t ccr_a;
         uint16_t ccr_ph_a;
-    } casi[3] = {
-        { true, 0U, 49957U, 4480U },
-        { true, 11U, 49957U, 6080U },
-        { false, 0U, 44964U, 0U },
+    } casi[10] = {
+        { true, 0.4F, 0U, 49957U, 4480U },
+        { true, 0.4F, 11U, 49957U, 6080U },
+        { false, 0.4F, 0U, 44964U, 0U },
+        { true, 0.45F, 0U, 49957U, 4640U },
+        { true, 0.5F, 0U, 49957U, 4800U },
+        { true, 0.51F, 0U, 49957U, 4480U },
+        { true, 0.0F, 0U, 49957U, 4480U },
+        { true, -0.5F, 0U, 49957U, 4480U },
+        { true, NAN, 0U, 49957U, 4480U },
+        { true, INFINITY, 0U, 49957U, 4480U },
     };
     uint32_t failures = 0U;
 
-    for (uint32_t c = 0U; c < 3U; c++) {
+    for (uint32_t c = 0U; c < 10U; c++) {
         uint16_t enc = 1000U;
         g0_motor_driver_initialize();
         g0_motor_driver_U.enable = true;
         g0_motor_driver_U.a_modulato = casi[c].modulato;
+        g0_motor_driver_U.salto_a = casi[c].salto_a;
         g0_motor_driver_U.duty_r = 0.9F;
         g0_motor_driver_U.duty_l = 0.0F;
         /* In avanti i contatori scendono; 12 periodi riempiono la finestra della velocità */
@@ -116,8 +126,8 @@ static uint32_t prova_limite_a(void)
                          (unsigned int)c, (unsigned int)y->ccr_a, (unsigned int)y->ccr_ph_a);
         }
     }
-    (void)printf("[SIL] g0_motor_driver limite canale A : %u/3 PASS\n",
-                 (unsigned int)(3U - failures));
+    (void)printf("[SIL] g0_motor_driver limite canale A : %u/10 PASS\n",
+                 (unsigned int)(10U - failures));
     return failures;
 }
 
@@ -143,6 +153,7 @@ int main(void)
         g0_motor_driver_U.enc_l = v->enc_l;
         g0_motor_driver_U.cmd_seq = v->cmd_seq;
         g0_motor_driver_U.a_modulato = v->a_modulato;
+        g0_motor_driver_U.salto_a = v->salto_a;
         g0_motor_driver_step();
 
         const bool ok = (y->stby == v->stby) && (y->ref == v->ref) &&

@@ -31,6 +31,16 @@
 #define G0_PROVE_MOTORI       (0)
 #endif
 
+/* 1 = SW2 sceglie le prove del controllo (1 marcia, 2 manovre) al posto di quelle a duty, solo con
+   l'ESP32 collegato che comanda v = 0; vale con G0_PROVE_MOTORI a 1 */
+#ifndef G0_PID_DA_SW2
+#define G0_PID_DA_SW2         (0)
+#endif
+
+#if (G0_PID_DA_SW2 != 0) && (G0_PROVE_MOTORI == 0)
+#error "G0_PID_DA_SW2 richiede G0_PROVE_MOTORI"
+#endif
+
 /* Controllo delle ruote: 0 = g0_ruote, con il PID scritto a mano; 1 = g0_motor_ctrl,
    generato da Simulink, per il confronto */
 #ifndef G0_PID_GENERATO
@@ -69,10 +79,27 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+#if (G0_PID_DA_SW2 != 0) && (G0_MISURA_TEMPI != 0)
+#error "G0_PID_DA_SW2 non si usa con G0_MISURA_TEMPI"
+#endif
+/* Prove con misure estese: per ogni periodo anche duty applicato alla destra, batteria ed EN/FAULT.
+   Non con la misura dei tempi: la batteria passa da tTelemetry a tMotor e i tempi dei due task
+   cambierebbero */
+#if (G0_PROVE_MOTORI != 0)
+#if (G0_MISURA_TEMPI == 0)
+#define G0_SEQ_ESTESO         (1)
+#else
+#define G0_SEQ_ESTESO         (0)
+#endif
+#else
+#define G0_SEQ_ESTESO         (0)
+#endif
 #if (G0_PROVE_MOTORI != 0)
 /* Prove di g0_ident_seq (build_g0_ident_seq.m): al massimo 30 livelli e 1950 campioni */
 #define G0_SEQ_MAX_LIVELLI    (30U)
 #define G0_SEQ_CAMPIONI       (1950U)
+#define G0_SEQ_EN_PER_BYTE    (4U)
+#define G0_SEQ_EN_BYTE        ((G0_SEQ_CAMPIONI + G0_SEQ_EN_PER_BYTE - 1U) / G0_SEQ_EN_PER_BYTE)
 #endif
 
 typedef enum {
@@ -110,7 +137,10 @@ typedef struct {
    Per ogni campione (10 ms) i conteggi del periodo di ogni ruota (avanti positivo);
    il livello è campione / per_livello: duty nelle prove 1..3 (duty_deci in decimi di %),
    velocità in mm/s nelle prove del controllo, con il duty di ogni periodo in centesimi.
-   limitati: periodi in cui il driver ha ridotto il duty del canale A (limite sul gradino) */
+   limitati: periodi in cui il driver ha ridotto il duty del canale A (limite sul gradino).
+   appl_r: duty applicato alla destra con il canale A modulato, in centesimi; vbatt_30: batteria in passi da 30 mV;
+   en: due bit per campione (G0_EN_*); en_cadute e en_primo: periodi con una caduta di EN/FAULT
+   e campione della prima; en_prova: 1 se la caduta di prova a inizio corsa è stata vista */
 typedef struct {
   uint32_t magic;
   uint16_t n;
@@ -127,6 +157,14 @@ typedef struct {
   int8_t ticks_l[G0_SEQ_CAMPIONI];
   int8_t duty_r[G0_SEQ_CAMPIONI];
   int8_t duty_l[G0_SEQ_CAMPIONI];
+#if (G0_SEQ_ESTESO != 0)
+  int8_t appl_r[G0_SEQ_CAMPIONI];
+  uint8_t vbatt_30[G0_SEQ_CAMPIONI];
+  uint8_t en[G0_SEQ_EN_BYTE];
+  uint16_t en_cadute;
+  uint16_t en_primo;
+  uint8_t en_prova;
+#endif
 } g0_seq_log_t;
 #endif
 /* USER CODE END PTD */
@@ -163,6 +201,8 @@ typedef struct {
    scheda motori, dove il canale A non funziona con PWM sotto il 100%. 0 = PWM normale.
    TIM17 a 1,25 kHz: a 10 kHz, con le due ruote insieme, interviene la protezione */
 #define G0_CANALE_A_MODULATO  (1)
+/* Distanza massima del duty del canale A da quello della velocità */
+#define G0_SALTO_A            (0.4F)
 
 /* Task periodici che devono essere attivi per rinfrescare l'IWDG */
 #define G0_ALIVE_BIT(id)      ((uint32_t)1U << (uint32_t)(id))
@@ -187,17 +227,35 @@ typedef struct {
 #define G0_I2C_MEZZO_US       (5U)
 
 #if (G0_PROVE_MOTORI != 0)
-/* Prove sui motori: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0G9" */
+/* Prove sui motori: stato delle misure; in memoria i primi byte di g0_seq_log sono "G0GA"
+   con le misure estese, "G0G9" senza */
+#if (G0_SEQ_ESTESO != 0)
+#define G0_SEQ_MAGIC          (0x41473047U)
+#define G0_SEQ_VBATT_PASSO    (30U)
+/* EN/FAULT: bassa alla lettura, caduta nel periodo; nessuna caduta registrata */
+#define G0_EN_BASSA           (0x01U)
+#define G0_EN_CADUTA          (0x02U)
+#define G0_EN_NESSUNA         (UINT16_MAX)
+/* Caduta di prova: al campione 20, a duty zero, PA15 basso per 20 us; dal campione 25 le
+   cadute contano */
+#define G0_EN_PROVA_N         (20U)
+#define G0_EN_PROVA_FINE      (25U)
+#define G0_EN_PROVA_US        (20U)
+/* Prove di partenza (dalla 6): limite del canale A portato a 0,5 */
+#define G0_SEQ_PROVA_PARTENZE (6U)
+#define G0_SALTO_PARTENZE     (0.5F)
+#else
 #define G0_SEQ_MAGIC          (0x39473047U)
-/* Prima prova con riferimenti di velocità al posto dei duty (build_g0_ident_seq.m) */
+#endif
+/* Prove con riferimenti di velocità al posto dei duty: marcia e manovre (build_g0_ident_seq.m) */
 #define G0_SEQ_PROVA_CTRL     (4U)
+#define G0_SEQ_PROVA_MANOVRE  (5U)
 #define G0_SEQ_VUOTA          (0U)
 #define G0_SEQ_IN_CORSA       (1U)
 #define G0_SEQ_COMPLETA       (2U)
 #define G0_SEQ_INTERROTTA     (3U)
 #if (G0_MISURA_TEMPI != 0)
-/* Prova delle manovre e pausa tra due corse ripetute, in periodi di tMotor (3 s) */
-#define G0_SEQ_PROVA_MANOVRE  (5U)
+/* Pausa tra due corse ripetute, in periodi di tMotor (3 s) */
 #define G0_SEQ_PAUSA          (300U)
 #endif
 #endif
@@ -283,7 +341,7 @@ static uint32_t g0_imu_letture;
 static uint32_t g0_imu_senza;
 static uint32_t g0_imu_err_i2c;
 #if (G0_PROVE_MOTORI != 0)
-/* Prove sui motori: le pressioni di SW2 (o il debugger con g0_seq_avvia = 1..5) scelgono
+/* Prove sui motori: le pressioni di SW2 (o il debugger con g0_seq_avvia = 1..9) scelgono
    la prova; una sola corsa per accensione, le misure restano in g0_seq_log fino allo
    scarico via SWD */
 static volatile uint8_t g0_seq_avvia;
@@ -292,6 +350,9 @@ static volatile uint8_t g0_seq_avvia;
 static volatile uint8_t g0_seq_ripeti;
 #endif
 static volatile g0_seq_log_t g0_seq_log;
+#if (G0_SEQ_ESTESO != 0)
+static uint8_t g0_en_stato;
+#endif
 #endif
 /* Collegamento con l'ESP32: tCommRx riceve e passa a tMotor l'ultimo comando e lo stop */
 static uint8_t g0_rx_buf[G0_RX_LEN];
@@ -307,7 +368,8 @@ static uint32_t g0_tx_saltate;
 /* Conteggi delle ruote dall'avvio (avanti positivo), per l'odometria */
 static int32_t g0_ticks_r;
 static int32_t g0_ticks_l;
-/* Batteria in mV: l'ADC lo legge solo tTelemetry, in media ogni 50 ms */
+/* Batteria in mV: l'ADC lo legge solo tTelemetry, in media ogni 50 ms (nelle prove con le misure
+   estese solo tMotor, ogni 10 ms) */
 static volatile uint16_t g0_vbatt;
 /* Duty e segnalazioni dell'ultimo passo del controllo delle ruote */
 static g0_ruote_out_t g0_ruote_Y;
@@ -415,9 +477,16 @@ static void g0_encoder_sim(void);
 static void g0_misura_ctrl(void);
 #endif
 #if (G0_PROVE_MOTORI != 0)
+static bool g0_seq_controllo(uint8_t prova);
 static bool g0_seq_step(void);
 static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r);
 static int8_t g0_seq_satura(int16_t ticks);
+#if (G0_SEQ_ESTESO != 0)
+static void g0_en_leggi(void);
+static bool g0_en_ferma(void);
+static void g0_seq_registra_esteso(uint16_t n, float applicato);
+static void g0_seq_registra_stop(const ExtY_g0_motor_driver_T *y);
+#endif
 static void g0_seq_led(uint8_t n);
 #endif
 static int32_t g0_imu_write(void *handle, uint8_t reg, uint8_t *buf, uint16_t len);
@@ -506,6 +575,15 @@ void MX_FREERTOS_Init(void) {
   g0_ident_seq_initialize();
   g0_seq_log.magic = G0_SEQ_MAGIC;
   g0_seq_log.max_livelli = (uint8_t)G0_SEQ_MAX_LIVELLI;
+#if (G0_SEQ_ESTESO != 0)
+  g0_seq_log.en_primo = G0_EN_NESSUNA;
+  /* Fronte in discesa di PA15 memorizzato in FPR1: serve la linea abilitata in IMR1, mentre
+     EXTI4_15_IRQn resta spento nell'NVIC (non ha un gestore) */
+  EXTI->EXTICR[3] &= ~EXTI_EXTICR4_EXTI15;
+  EXTI->FTSR1 |= EXTI_FTSR1_FT15;
+  EXTI->FPR1 = EXTI_FPR1_FPIF15;
+  EXTI->IMR1 |= EXTI_IMR1_IM15;
+#endif
 #endif
   g0_comandi_initialize();
   rover_braking_ramps_initialize();
@@ -1043,10 +1121,14 @@ static void g0_motor_step(void)
   omega = (float)g0_comandi_Y.omega_rif * 0.001F;
   freno = g0_comandi_Y.freno_rif;
 #if (G0_PROVE_MOTORI != 0)
+#if (G0_SEQ_ESTESO != 0)
+  g0_vbatt = g0_vbatt_mv();
+  g0_en_leggi();
+#endif
   prova = g0_seq_step();
   if (prova)
   {
-    attivo = (s->prova >= G0_SEQ_PROVA_CTRL);
+    attivo = g0_seq_controllo(s->prova);
     if (attivo)
     {
       v = s->v_rif;
@@ -1085,6 +1167,13 @@ static void g0_motor_step(void)
     g0_motor_driver_U.cmd_seq = (uint16_t)g0_duty_seq;
   }
   g0_motor_driver_U.a_modulato = (G0_CANALE_A_MODULATO != 0);
+  g0_motor_driver_U.salto_a = G0_SALTO_A;
+#if (G0_SEQ_ESTESO != 0)
+  if (prova && (s->prova >= G0_SEQ_PROVA_PARTENZE))
+  {
+    g0_motor_driver_U.salto_a = G0_SALTO_PARTENZE;
+  }
+#endif
   g0_motor_driver_U.enc_r = (uint16_t)__HAL_TIM_GET_COUNTER(&htim2);
   g0_motor_driver_U.enc_l = (uint16_t)__HAL_TIM_GET_COUNTER(&htim3);
 #if (G0_GUASTI_SIMULATI != 0)
@@ -1160,6 +1249,12 @@ static void g0_motor_step(void)
   {
     g0_seq_registra(y, g0_motor_driver_U.duty_r);
   }
+#if (G0_SEQ_ESTESO != 0)
+  else
+  {
+    g0_seq_registra_stop(y);
+  }
+#endif
 #endif
 }
 
@@ -1305,6 +1400,12 @@ static void g0_misura_ctrl(void)
 #endif
 
 #if (G0_PROVE_MOTORI != 0)
+/* Vero per le prove che danno velocità al controllo delle ruote */
+static bool g0_seq_controllo(uint8_t prova)
+{
+  return (prova == G0_SEQ_PROVA_CTRL) || (prova == G0_SEQ_PROVA_MANOVRE);
+}
+
 /* Passo delle prove sui motori: vero se in questo periodo comanda i motori.
    Ferma con il fail-silent (anche SW1), lo stop, un guasto che ferma i motori, i comandi
    dell'ESP32 scaduti o che muovono il rover; una nuova corsa solo con le misure vuote.
@@ -1324,6 +1425,25 @@ static bool g0_seq_step(void)
   g0_ident_seq_U.ferma = g0_fail_silent || (g0_comandi_Y.stato == G0_CMD_ESTOP) ||
                          (g0_comandi_Y.stato == G0_CMD_SCADUTO) || g0_fdir_Y.ferma ||
                          ((g0_fdir_Y.guasti & G0_SEQ_GUASTI) != 0U) || guida;
+  g0_ident_seq_U.pulsante_ctrl = (G0_PID_DA_SW2 != 0);
+#if (G0_PID_DA_SW2 != 0)
+  /* A terra serve l'E-Stop: niente corsa senza i comandi dell'ESP32 */
+  g0_ident_seq_U.ferma = g0_ident_seq_U.ferma || (g0_comandi_Y.stato != G0_CMD_ATTIVO);
+#endif
+#if (G0_SEQ_ESTESO != 0)
+  g0_ident_seq_U.ferma = g0_ident_seq_U.ferma || g0_en_ferma();
+  if (g0_ident_seq_U.ferma)
+  {
+    /* Una richiesta del debugger non resta in attesa che il motivo rientri */
+    g0_seq_avvia = 0U;
+  }
+#else
+  if (g0_ident_seq_U.prova_dbg > G0_SEQ_PROVA_MANOVRE)
+  {
+    /* Partenze oltre 0,40 solo con il controllo di EN/FAULT */
+    g0_ident_seq_U.prova_dbg = 0U;
+  }
+#endif
   g0_ident_seq_step();
 
   if (s->registra && vuota)
@@ -1361,7 +1481,12 @@ static bool g0_seq_step(void)
   }
   else
   {
-    g0_seq_led((g0_seq_log.stato == G0_SEQ_INTERROTTA) ? 0U : g0_seq_log.prova);
+    uint8_t prova = g0_seq_log.prova;
+#if (G0_PID_DA_SW2 != 0)
+    /* I LED mostrano le pressioni: 1 marcia, 2 manovre */
+    prova = g0_seq_controllo(prova) ? (uint8_t)(prova - (G0_SEQ_PROVA_CTRL - 1U)) : prova;
+#endif
+    g0_seq_led((g0_seq_log.stato == G0_SEQ_INTERROTTA) ? 0U : prova);
   }
   return s->registra;
 }
@@ -1440,6 +1565,7 @@ static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r)
   {
     uint8_t livello = (uint8_t)(s->livello - 1U);
     uint16_t passo = n % s->periodi;
+    float applicato = y->mod_a ? (((2.0F * (float)y->ccr_ph_a) / G0_PH_PERIODO) - 1.0F) : 0.0F;
 
     g0_seq_log.ticks_r[n] = g0_seq_satura(y->ticks_r);
     g0_seq_log.ticks_l[n] = g0_seq_satura(y->ticks_l);
@@ -1447,21 +1573,20 @@ static void g0_seq_registra(const ExtY_g0_motor_driver_T *y, float duty_r)
     g0_seq_log.duty_l[n] = (int8_t)lroundf(g0_motor_driver_U.duty_l * 100.0F);
     if (passo == 0U)
     {
-      float deci = ((s->prova >= G0_SEQ_PROVA_CTRL) ? s->v_rif : duty_r) * 1000.0F;
+      float deci = (g0_seq_controllo(s->prova) ? s->v_rif : duty_r) * 1000.0F;
       g0_seq_log.duty_deci[livello] = (int16_t)((deci >= 0.0F) ? (deci + 0.5F) : (deci - 0.5F));
     }
     if (passo == (uint16_t)(s->periodi / 2U))
     {
       g0_seq_log.vbatt_mv[livello] = g0_vbatt;
     }
-    if (y->mod_a)
+    if (y->mod_a && (fabsf(applicato - duty_r) > G0_SEQ_TOLL_DUTY))
     {
-      float applicato = ((2.0F * (float)y->ccr_ph_a) / G0_PH_PERIODO) - 1.0F;
-      if (fabsf(applicato - duty_r) > G0_SEQ_TOLL_DUTY)
-      {
-        g0_seq_log.limitati++;
-      }
+      g0_seq_log.limitati++;
     }
+#if (G0_SEQ_ESTESO != 0)
+    g0_seq_registra_esteso(n, applicato);
+#endif
     g0_seq_log.n = (uint16_t)(n + 1U);
   }
   else
@@ -1490,6 +1615,98 @@ static int8_t g0_seq_satura(int16_t ticks)
     /* nel campo */
   }
   return (int8_t)v;
+}
+#endif
+
+#if (G0_SEQ_ESTESO != 0)
+/* EN/FAULT dall'ultimo periodo: livello e fronte in discesa, anche più breve di 10 ms. In standby
+   il driver tiene bassa la linea: conta solo durante una corsa, dopo la caduta di prova e con il
+   driver attivo (uno stop di tSafety non è una caduta) */
+static void g0_en_leggi(void)
+{
+  const uint16_t n = g0_seq_log.n;
+  const bool caduta = ((EXTI->FPR1 & EXTI_FPR1_FPIF15) != 0U);
+  bool bassa = (HAL_GPIO_ReadPin(MOT_EN_FAULT_GPIO_Port, MOT_EN_FAULT_Pin) == GPIO_PIN_RESET);
+  const bool sveglio = (HAL_GPIO_ReadPin(MOT_STBY_RESET_GPIO_Port, MOT_STBY_RESET_Pin) == GPIO_PIN_SET);
+
+#if (G0_GUASTI_SIMULATI != 0)
+  bassa = bassa || ((g0_guasto_sim & G0_SIM_LINEA) != 0U);
+#endif
+  if (caduta)
+  {
+    /* Un fronte arrivato dopo la lettura resta per il periodo seguente */
+    EXTI->FPR1 = EXTI_FPR1_FPIF15;
+  }
+  g0_en_stato = 0U;
+  if ((g0_seq_log.stato == G0_SEQ_IN_CORSA) && sveglio)
+  {
+    if (n >= G0_EN_PROVA_FINE)
+    {
+      if (bassa)
+      {
+        g0_en_stato |= G0_EN_BASSA;
+      }
+      if (caduta)
+      {
+        g0_en_stato |= G0_EN_CADUTA;
+      }
+      if (g0_en_stato != 0U)
+      {
+        g0_seq_log.en_cadute++;
+        if (g0_seq_log.en_primo == G0_EN_NESSUNA)
+        {
+          g0_seq_log.en_primo = n;
+        }
+      }
+    }
+    else if (n == (G0_EN_PROVA_N + 1U))
+    {
+      g0_seq_log.en_prova = caduta ? 1U : 0U;
+    }
+    else
+    {
+      /* prima e dopo la caduta di prova */
+    }
+  }
+}
+
+/* Vero se una prova di partenza va fermata: EN/FAULT caduta o caduta di prova non vista */
+static bool g0_en_ferma(void)
+{
+  return (g0_seq_log.stato == G0_SEQ_IN_CORSA) && (g0_seq_log.prova >= G0_SEQ_PROVA_PARTENZE) &&
+         ((g0_en_stato != 0U) || ((g0_seq_log.n > G0_EN_PROVA_N) && (g0_seq_log.en_prova == 0U)));
+}
+
+/* Misure estese del campione n; al campione della prova abbassa PA15, a duty zero */
+static void g0_seq_registra_esteso(uint16_t n, float applicato)
+{
+  uint32_t passi = ((uint32_t)g0_vbatt + (G0_SEQ_VBATT_PASSO / 2U)) / G0_SEQ_VBATT_PASSO;
+
+  g0_seq_log.appl_r[n] = (int8_t)lroundf(applicato * 100.0F);
+  g0_seq_log.vbatt_30[n] = (uint8_t)((passi > UINT8_MAX) ? UINT8_MAX : passi);
+  g0_seq_log.en[n / G0_SEQ_EN_PER_BYTE] |= (uint8_t)(g0_en_stato << (2U * (n % G0_SEQ_EN_PER_BYTE)));
+  if (n == G0_EN_PROVA_N)
+  {
+    HAL_GPIO_WritePin(MOT_EN_FAULT_GPIO_Port, MOT_EN_FAULT_Pin, GPIO_PIN_RESET);
+    g0_busy_wait_us((uint16_t)__HAL_TIM_GET_COUNTER(&htim14), G0_EN_PROVA_US);
+    HAL_GPIO_WritePin(MOT_EN_FAULT_GPIO_Port, MOT_EN_FAULT_Pin, GPIO_PIN_SET);
+  }
+}
+#endif
+
+#if (G0_SEQ_ESTESO != 0)
+/* Corsa interrotta con EN/FAULT caduta nell'ultimo periodo: registra anche quello, a duty zero */
+static void g0_seq_registra_stop(const ExtY_g0_motor_driver_T *y)
+{
+  const uint16_t n = g0_seq_log.n;
+
+  if ((g0_seq_log.stato == G0_SEQ_INTERROTTA) && (g0_seq_log.en_primo == n) && (n < G0_SEQ_CAMPIONI))
+  {
+    g0_seq_log.ticks_r[n] = g0_seq_satura(y->ticks_r);
+    g0_seq_log.ticks_l[n] = g0_seq_satura(y->ticks_l);
+    g0_seq_registra_esteso(n, 0.0F);
+    g0_seq_log.n = (uint16_t)(n + 1U);
+  }
 }
 #endif
 
@@ -1656,11 +1873,13 @@ static void g0_telemetria(void)
     /* nessun comando dall'accensione */
   }
 
+#if (G0_SEQ_ESTESO == 0)
   /* Letta anche se la linea è occupata: serve a g0_fdir */
   if ((ciclo == G0_TX_CICLO_IMU_1) || (ciclo == G0_TX_CICLO_IMU_2))
   {
     g0_vbatt = g0_vbatt_mv();
   }
+#endif
 
   if (huart1.gState == HAL_UART_STATE_READY)
   {

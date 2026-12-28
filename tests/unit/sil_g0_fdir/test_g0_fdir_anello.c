@@ -193,6 +193,7 @@ static void passo(banco_t *b, float v, float omega)
     g0_motor_driver_U.duty_l = ctrl.duty_l;
     g0_motor_driver_U.cmd_seq = b->seq;
     g0_motor_driver_U.a_modulato = true;
+    g0_motor_driver_U.salto_a = 0.4F;
     g0_motor_driver_U.enc_r = b->ruote[DX].enc;
     g0_motor_driver_U.enc_l = b->ruote[SX].enc;
     g0_motor_driver_step();

@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Sun Dec 20 22:00:37 2026
+ * C/C++ source code generated on : Mon Dec 28 16:19:44 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -46,6 +46,7 @@ void g0_motor_driver_step(void)
   float d_dx;
   float d_sx;
   float d_vel;
+  float salto;
   int32_t d_0[10];
   int32_t b_d;
   int32_t d;
@@ -284,6 +285,7 @@ void g0_motor_driver_step(void)
    *  Inport: '<Root>/a_modulato'
    *  Inport: '<Root>/duty_l'
    *  Inport: '<Root>/duty_r'
+   *  Inport: '<Root>/salto_a'
    */
   if (attivo && (g0_motor_driver_DW.eta < ((uint16_t)((uint8_t)25)))) {
     d_dx = 0.0F;
@@ -298,34 +300,42 @@ void g0_motor_driver_step(void)
 
     d_dx = fminf(fmaxf(d_dx, -0.9F), 0.9F);
     d_sx = fminf(fmaxf(d_sx, -0.9F), 0.9F);
-    d_vel = fabsf(d_dx);
-    if (d_vel >= 0.01F) {
+    salto = fabsf(d_dx);
+    if (salto >= 0.01F) {
       if (g0_motor_driver_U.a_modulato) {
+        salto = 0.4F;
+        if ((g0_motor_driver_U.salto_a > 0.4F) && (g0_motor_driver_U.salto_a <=
+             0.5F)) {
+          salto = g0_motor_driver_U.salto_a;
+        }
+
         d_vel = g0_motor_driver_Y.vel_r / 1570.0F;
 
-        /* Outport: '<Root>/ccr_a' */
+        /* Outport: '<Root>/ccr_a' incorporates:
+         *  Inport: '<Root>/salto_a'
+         */
         g0_motor_driver_Y.ccr_a = 49957U;
 
         /* Outport: '<Root>/ccr_ph_a' */
         g0_motor_driver_Y.ccr_ph_a = (uint16_t)roundf(((fminf(fmaxf(fminf(fmaxf
-          (d_dx, d_vel - 0.4F), d_vel + 0.4F), -0.9F), 0.9F) + 1.0F) * 0.5F) *
+          (d_dx, d_vel - salto), d_vel + salto), -0.9F), 0.9F) + 1.0F) * 0.5F) *
           6400.0F);
 
         /* Outport: '<Root>/mod_a' */
         g0_motor_driver_Y.mod_a = true;
       } else {
         /* Outport: '<Root>/ccr_a' */
-        g0_motor_driver_Y.ccr_a = (uint16_t)roundf(d_vel * 49960.0F);
+        g0_motor_driver_Y.ccr_a = (uint16_t)roundf(salto * 49960.0F);
 
         /* Outport: '<Root>/ph_a' */
         g0_motor_driver_Y.ph_a = (d_dx > 0.0F);
       }
     }
 
-    d_vel = fabsf(d_sx);
-    if (d_vel >= 0.01F) {
+    salto = fabsf(d_sx);
+    if (salto >= 0.01F) {
       /* Outport: '<Root>/ccr_b' */
-      g0_motor_driver_Y.ccr_b = (uint16_t)roundf(d_vel * 49960.0F);
+      g0_motor_driver_Y.ccr_b = (uint16_t)roundf(salto * 49960.0F);
 
       /* Outport: '<Root>/ph_b' */
       g0_motor_driver_Y.ph_b = (d_sx <= 0.0F);

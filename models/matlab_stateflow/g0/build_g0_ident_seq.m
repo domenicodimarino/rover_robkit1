@@ -11,16 +11,20 @@ function build_g0_ident_seq(forza)
 %     4  controllo, marcia: 10 livelli da 1,95 s da 0,05 a 0,20 m/s
 %     5  controllo, manovre: inversione, rotazione sul posto, curva,
 %        frenata dolce e di emergenza da 0,20 m/s
+%     6..9  partenze da ferma, solo dal debugger e a ruote sollevate: 5 a 0,40,
+%        5 a 0,45 e 5 a 0,50, da 0,65 s con 0,65 s di pausa. 6 e 7 solo la
+%        ruota destra, avanti e indietro; 8 e 9 tutte e due
 %   Il driver limita il duty del canale A (ruota destra) a 0,4 da quello della
 %   velocità: nella prova 2 i livelli 0,45 e 0,50 passano interi solo se la
-%   ruota destra è già in moto.
+%   ruota destra è già in moto. Nelle prove 6..9 il limite arriva a 0,5 (salto_a).
 %   - Pulsante (Stateflow): conta le pressioni di SW2 (antirimbalzo 50 ms) e
 %     dopo 2 s senza pressioni sceglie la prova con quel numero; più di 3
 %     pressioni annullano, e si ricomincia dopo 2 s senza toccare il tasto. Un tasto già basso all'accensione non conta.
 %   - Sequenza (Stateflow): Attesa -> Corsa (scelta dal pulsante o prova_dbg)
 %     -> Fine (a fine sequenza o con ferma) -> Attesa senza richieste.
 %   - Ingressi: sw2 (vero = premuto), abilita (falso: pulsante ignorato),
-%     prova_dbg (1..5 dal debugger, 0 = nessuna), ferma.
+%     prova_dbg (1..9 dal debugger, 0 = nessuna), ferma, pulsante_ctrl (vero:
+%     1 e 2 pressioni scelgono le prove 4 e 5, 3 nessuna).
 %   - Uscite: duty_r e duty_l (zero nelle prove 4 e 5), v_rif [m/s] e
 %     omega_rif [rad/s] (zero nelle prove 1..3), freno_rif, registra (vero in Corsa: il campione va
 %     salvato), livello (1..livelli in Corsa, 0 fuori), fine (vero in Fine),
@@ -56,6 +60,14 @@ prove(5).livelli = [0 0.1 -0.1 0 0 0.2 0.2 0 0.2 0];
 prove(5).omega   = [0 0 0 2 -2 2 0 0 0 0];
 prove(5).freno   = [0 0 0 0 0 0 0 1 0 2];
 prove(5).durata  = 195;
+prove(6).livelli = [0 0.4 0 0.4 0 0.4 0 0.4 0 0.4 0 0.45 0 0.45 0 0.45 0 0.45 0 0.45 0 0.5 0 0.5 0 0.5 0 0.5 0 0.5];
+prove(6).durata  = 65;
+prove(7).livelli = [0 -0.4 0 -0.4 0 -0.4 0 -0.4 0 -0.4 0 -0.45 0 -0.45 0 -0.45 0 -0.45 0 -0.45 0 -0.5 0 -0.5 0 -0.5 0 -0.5 0 -0.5];
+prove(7).durata  = 65;
+prove(8).livelli = [0 0.4 0 0.4 0 0.4 0 0.4 0 0.4 0 0.45 0 0.45 0 0.45 0 0.45 0 0.45 0 0.5 0 0.5 0 0.5 0 0.5 0 0.5];
+prove(8).durata  = 65;
+prove(9).livelli = [0 -0.4 0 -0.4 0 -0.4 0 -0.4 0 -0.4 0 -0.45 0 -0.45 0 -0.45 0 -0.45 0 -0.45 0 -0.5 0 -0.5 0 -0.5 0 -0.5 0 -0.5];
+prove(9).durata  = 65;
 
 if exist(file, 'file') && ~forza
     fprintf('%s esiste già: nessuna modifica.\n', file);
@@ -68,7 +80,8 @@ end
 new_system(mdl);
 load_system(mdl);
 
-ingressi = {'sw2', 'boolean'; 'abilita', 'boolean'; 'prova_dbg', 'uint8'; 'ferma', 'boolean'};
+ingressi = {'sw2', 'boolean'; 'abilita', 'boolean'; 'prova_dbg', 'uint8'; 'ferma', 'boolean'; ...
+            'pulsante_ctrl', 'boolean'};
 for i = 1:size(ingressi, 1)
     add_block('simulink/Sources/In1', [mdl '/' ingressi{i, 1}], 'OutDataTypeStr', ingressi{i, 2}, ...
               'SampleTime', num2str(Ts), 'Position', [40 48 + 60 * i 70 62 + 60 * i]);
@@ -89,6 +102,7 @@ add_line(mdl, 'abilita/1',   'Pulsante/2', 'autorouting', 'smart');
 add_line(mdl, 'Pulsante/1',  'Sequenza/1', 'autorouting', 'smart');
 add_line(mdl, 'prova_dbg/1', 'Sequenza/2', 'autorouting', 'smart');
 add_line(mdl, 'ferma/1',     'Sequenza/3', 'autorouting', 'smart');
+add_line(mdl, 'pulsante_ctrl/1', 'Sequenza/4', 'autorouting', 'smart');
 for i = 1:numel(uscite)
     add_line(mdl, sprintf('Sequenza/%d', i), [uscite{i} '/1'], 'autorouting', 'smart');
 end
@@ -145,6 +159,7 @@ ch = nuovo_chart(mdl, 'Sequenza', [400 60 560 380], Ts);
 dato(ch, 'scelta',    'Input',  'uint8');
 dato(ch, 'prova_dbg', 'Input',  'uint8');
 dato(ch, 'ferma',     'Input',  'boolean');
+dato(ch, 'pulsante_ctrl', 'Input', 'boolean');
 dato(ch, 'duty_r',    'Output', 'single');
 dato(ch, 'duty_l',    'Output', 'single');
 dato(ch, 'registra',  'Output', 'boolean');
@@ -164,7 +179,11 @@ funzione(ch, 'richiesta', [40 300 200 50], 'p = richiesta()', ...
      'p = uint8(0);'
      sprintf('if prova_dbg >= uint8(1) && prova_dbg <= uint8(%d)', numel(prove))
      '    p = prova_dbg;'
-     sprintf('elseif scelta >= uint8(1) && scelta <= uint8(%d)', numel(prove))
+     'elseif pulsante_ctrl'
+     '    if scelta >= uint8(1) && scelta <= uint8(2)'
+     '        p = scelta + uint8(3);'
+     '    end'
+     'elseif scelta >= uint8(1) && scelta <= uint8(3)'
      '    p = scelta;'
      'end'}, {'p', 'uint8'});
 
@@ -218,10 +237,11 @@ funzione(ch, 'dimensioni', [40 460 200 50], '[l, q] = dimensioni(p)', ...
      '    q = ND(p);'
      'end'}, {'p', 'uint8'; 'l', 'uint8'; 'q', 'uint16'});
 
-riferimenti = ['if prova >= uint8(4)\n  v_rif = valore_livello(prova, livello);\n' ...
+riferimenti = ['if prova == uint8(4) || prova == uint8(5)\n  v_rif = valore_livello(prova, livello);\n' ...
     '  omega_rif = omega_livello(prova, livello);\n' ...
     '  freno_rif = freno_livello(prova, livello);\nelse\n' ...
-    '  duty_r = valore_livello(prova, livello);\n  duty_l = duty_r;\nend\n'];
+    '  duty_r = valore_livello(prova, livello);\n  duty_l = duty_r;\n' ...
+    '  if prova == uint8(6) || prova == uint8(7)\n    duty_l = single(0);\n  end\nend\n'];
 spento = ['duty_r = single(0);\nduty_l = single(0);\nv_rif = single(0);\nomega_rif = single(0);\nfreno_rif = uint8(0);\nregistra = false;\nlivello = uint8(0);\n' ...
           'prova = uint8(0);\nlivelli = uint8(0);\nperiodi = uint16(0);\n'];
 s1 = stato(ch, [40 40 200 190], ['Attesa\nentry:\n' spento 'fine = false;']);

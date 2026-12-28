@@ -35,13 +35,13 @@ Nessuna segnalazione sulle regole mandatory e required.
 
 ### Segnalazioni ammesse in `app_freertos.c`
 
-Il controllo si lancia con `make -C tests/unit/g0_app misra`: analizza il file con i flag normali, con prove, guasti simulati e misure dei tempi, e con il PID generato. Fallisce se trova una segnalazione che non è in queste tabelle. Negli header di `App/Inc` e `common/inc` ammette solo 2.3, 2.4 e 2.5 (advisory): macro e tipi usati solo da altri file. Gli header generati non sono controllati.
+Il controllo si lancia con `make -C tests/unit/g0_app misra`: analizza il file con i flag normali, con prove, guasti simulati e misure dei tempi, con le prove e le misure estese, con le prove del controllo da SW2 e con il PID generato. Fallisce se trova una segnalazione che non è in queste tabelle. Negli header di `App/Inc` e `common/inc` ammette solo 2.3, 2.4 e 2.5 (advisory): macro e tipi usati solo da altri file. Gli header generati non sono controllati.
 
 Codice scritto a mano, solo regole advisory:
 
 | Regola | Dove | Motivo |
 |---|---|---|
-| 11.4 | porte `*_GPIO_Port`, `TIM1`, `TIM17`, `RCC`, `SysTick`, `SCB` | il CMSIS definisce le periferiche come indirizzi convertiti in puntatore: con la libreria ST non c'è un altro modo di accedere ai registri. |
+| 11.4 | porte `*_GPIO_Port`, `TIM1`, `TIM17`, `RCC`, `SysTick`, `SCB`, `EXTI` | il CMSIS definisce le periferiche come indirizzi convertiti in puntatore: con la libreria ST non c'è un altro modo di accedere ai registri. |
 | 8.9 | `g0_duty_r`, `g0_duty_l`, `g0_duty_seq`, `g0_ctrl_us`, `g0_seq_avvia`, `g0_seq_ripeti`, `g0_misura_max`, `g0_misura_tot` | le legge o le scrive il debugger, che le cerca per nome nel file `.elf`: restano a livello di file. |
 | 8.7 | `g0_assert_failed`, `g0_tempi_al_tick`, funzioni chiamate dall'HAL e da FreeRTOS | sono usate da altri file, cppcheck ne analizza uno alla volta. |
 
@@ -61,4 +61,4 @@ Falsi positivi di cppcheck:
 |---|---|---|
 | 17.3 | `taskDISABLE_INTERRUPTS()` | è un'istruzione assembly, non una funzione senza dichiarazione. |
 | 7.3 | `gpio.Pull` | il nome del campo è scambiato per una costante con suffisso `l`. |
-| 2.5 | `G0_SEQ_*`, `G0_SIM_*`, `G0_TEMPI_*`, `G0_PH_PERIODO`, `G0_MISURA_PASSI` | macro usate solo dentro `#if` esclusi. |
+| 2.5 | `G0_SEQ_*`, `G0_EN_*`, `G0_SALTO_PARTENZE`, `G0_PID_DA_SW2`, `G0_SIM_*`, `G0_TEMPI_*`, `G0_PH_PERIODO`, `G0_MISURA_PASSI` | macro usate solo dentro `#if` esclusi. |

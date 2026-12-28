@@ -302,18 +302,20 @@ end
 end
 
 function [u, y] = simula_motor_driver(mdlDir)
-% Sequenza di prova (300 periodi): driver spento con duty non nullo, avvio,
+% Sequenza di prova (400 periodi): driver spento con duty non nullo, avvio,
 % duty oltre i limiti, sotto la soglia di zero e nei due versi, spegnimento e
 % riaccensione; encoder lenti e veloci, con il giro del contatore nei due versi;
 % contatore dei comandi fermo dal periodo 170: duty a zero dopo 250 ms; duty fuori
 % da [-1, 1]: motore fermo (il NaN si prova nel test C, Simulink non lo accetta
 % come ingresso). Canale A modulato, con il limite legato alla velocità in
 % frenata e inversione (periodi 75..99) e da ferma (dal periodo 160), tranne nei
-% periodi 100..159 con il PWM normale nei due versi.
+% periodi 100..159 con il PWM normale nei due versi. Dal periodo 300 comandi di
+% nuovo validi e partenze da ferma nei due versi con salto_a a 0,4, 0,45 e 0,5 e
+% con due valori non validi, che valgono 0,4.
 mdl = 'g0_motor_driver';
 load_system(fullfile(mdlDir, [mdl '.slx']));
 Ts = str2double(get_param(mdl, 'FixedStep'));
-n  = 300;
+n  = 400;
 t  = (0:n - 1)' * Ts;
 k  = (0:n - 1)';
 
@@ -325,6 +327,7 @@ u.duty_r(k >= 50) = 0.005;
 u.duty_r(k >= 60) = -1.2;
 u.duty_r(k >= 75) = 0.02;
 u.duty_r(k >= 90) = single(min(-0.9 + 0.02 * (k(k >= 90) - 90), 0.6));
+u.duty_r(k >= 300) = single(0.6 - 1.2 * mod(floor(k(k >= 300) / 10), 2));
 u.duty_l = single(-0.4 * ones(n, 1));
 u.duty_l(k >= 25) = -2.0;
 u.duty_l(k >= 40) = 0.7;
@@ -343,11 +346,16 @@ pl(k >= 70) = -40;
 pl(k >= 130) = -(mod(k(k >= 130), 3) == 0);
 u.enc_r = uint16(mod(20 + cumsum(pr), 65536));
 u.enc_l = uint16(mod(65500 + cumsum(pl), 65536));
-u.cmd_seq = uint16(mod(min(k, 170) + 65530, 65536));
+u.cmd_seq = uint16(mod(min(k, 170) + max(k - 299, 0) + 65530, 65536));
 u.a_modulato = ~(k >= 100 & k < 160);
+u.salto_a = single(0.4 * ones(n, 1));
+u.salto_a(k >= 320) = 0.45;
+u.salto_a(k >= 340) = 0.5;
+u.salto_a(k >= 360) = 0.7;
+u.salto_a(k >= 380) = -1;
 
 ds = Simulink.SimulationData.Dataset;
-nomi = {'enable', 'duty_r', 'duty_l', 'enc_r', 'enc_l', 'cmd_seq', 'a_modulato'};
+nomi = {'enable', 'duty_r', 'duty_l', 'enc_r', 'enc_l', 'cmd_seq', 'a_modulato', 'salto_a'};
 for i = 1:numel(nomi)
     ds = ds.addElement(timeseries(u.(nomi{i}), t), nomi{i});
 end
@@ -378,16 +386,16 @@ fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
 fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
 fprintf(fid, '#define SIL_MOTOR_LEN (%dU)\n\n', n);
 fprintf(fid, ['typedef struct {\n    bool enable;\n    float duty_r;\n    float duty_l;\n' ...
-              '    uint16_t enc_r;\n    uint16_t enc_l;\n    uint16_t cmd_seq;\n    bool a_modulato;\n' ...
+              '    uint16_t enc_r;\n    uint16_t enc_l;\n    uint16_t cmd_seq;\n    bool a_modulato;\n    float salto_a;\n' ...
               '    bool stby;\n    bool ref;\n    uint16_t ccr_a;\n    uint16_t ccr_ph_a;\n' ...
               '    bool mod_a;\n    bool ph_a;\n    uint16_t ccr_b;\n    bool ph_b;\n' ...
               '    int16_t ticks_r;\n    int16_t ticks_l;\n    float vel_r;\n    float vel_l;\n' ...
               '} sil_motor_sample_t;\n\n']);
 fprintf(fid, 'static const sil_motor_sample_t SIL_MOTOR_VECTORS[SIL_MOTOR_LEN] = {\n');
 for k = 1:n
-    fprintf(fid, '    { %s, %s, %s, %uU, %uU, %uU, %s, %s, %s, %uU, %uU, %s, %s, %uU, %s, %d, %d, %s, %s },\n', ...
+    fprintf(fid, '    { %s, %s, %s, %uU, %uU, %uU, %s, %s, %s, %s, %uU, %uU, %s, %s, %uU, %s, %d, %d, %s, %s },\n', ...
             bool_c(u.enable(k)), letterale_float(u.duty_r(k)), letterale_float(u.duty_l(k)), ...
-            u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(u.a_modulato(k)), ...
+            u.enc_r(k), u.enc_l(k), u.cmd_seq(k), bool_c(u.a_modulato(k)), letterale_float(u.salto_a(k)), ...
             bool_c(y.stby(k)), bool_c(y.ref(k)), ...
             y.ccr_a(k), y.ccr_ph_a(k), bool_c(y.mod_a(k)), bool_c(y.ph_a(k)), ...
             y.ccr_b(k), bool_c(y.ph_b(k)), ...
@@ -533,25 +541,33 @@ function [u, y] = simula_ident_seq(mdlDir)
 % rimbalzi -> prova 1, due pressioni -> prova 2 (con pressioni ignorate durante la
 % corsa), prova 3 dal debugger, prova 2 interrotta da ferma, quattro pressioni
 % (annullate) e una quinta prima dei 2 s (ignorata), ferma insieme alla richiesta,
-% numero di prova non valido, prove 4 e 5 complete.
+% numero di prova non valido, prove da 4 a 9 complete, poi con pulsante_ctrl una
+% pressione -> prova 4, due -> prova 5, tre -> nessuna; prova 4 da
+% SW2 interrotta, una pressione durante ferma (ignorata), prova 6 interrotta.
 mdl = 'g0_ident_seq';
 load_system(fullfile(mdlDir, [mdl '.slx']));
 Ts = str2double(get_param(mdl, 'FixedStep'));
-n  = 12200;
+n  = 27400;
 t  = (0:n - 1)' * Ts;
 k  = (0:n - 1)';
 
 tra = @(a, b) k >= a & k < b;
 u.sw2 = tra(0, 20) | tra(50, 52) | tra(54, 57) | tra(60, 80) | ...
         tra(2400, 2420) | tra(2450, 2470) | tra(3000, 3030) | ...
-        tra(7000, 7010) | tra(7030, 7040) | tra(7060, 7070) | tra(7090, 7100) | tra(7250, 7260);
+        tra(7000, 7010) | tra(7030, 7040) | tra(7060, 7070) | tra(7090, 7100) | tra(7250, 7260) | ...
+        tra(20700, 20710) | tra(22900, 22910) | tra(22930, 22940) | ...
+        tra(25100, 25110) | tra(25130, 25140) | tra(25160, 25170) | ...
+        tra(25700, 25710) | tra(26450, 26460);
 u.abilita   = ~tra(2700, 4700);
-u.prova_dbg = uint8(3 * tra(4800, 4810) + 2 * tra(6800, 6810) + tra(7400, 7410) + 9 * tra(7500, 7510) + ...
-                    4 * tra(8000, 8010) + 5 * tra(10100, 10110));
-u.ferma     = tra(6900, 6950) | tra(7395, 7420);
+u.prova_dbg = uint8(3 * tra(4800, 4810) + 2 * tra(6800, 6810) + tra(7400, 7410) + 12 * tra(7500, 7510) + ...
+                    4 * tra(8000, 8010) + 5 * tra(10100, 10110) + 6 * tra(12300, 12310) + 7 * tra(14400, 14410) + ...
+                    8 * tra(16500, 16510) + 9 * tra(18600, 18610) + 6 * tra(26900, 26910));
+u.ferma     = tra(6900, 6950) | tra(7395, 7420) | tra(26200, 26250) | tra(26400, 26800) | ...
+              tra(27000, 27020);
+u.pulsante_ctrl = k >= 20650;
 
 ds = Simulink.SimulationData.Dataset;
-ingressi = {'sw2', 'abilita', 'prova_dbg', 'ferma'};
+ingressi = {'sw2', 'abilita', 'prova_dbg', 'ferma', 'pulsante_ctrl'};
 for i = 1:numel(ingressi)
     ds = ds.addElement(timeseries(u.(ingressi{i}), t), ingressi{i});
 end
@@ -571,7 +587,7 @@ end
 function scrivi_vettori_ident_seq(file, u, y)
 % Una riga per ogni gruppo di periodi consecutivi con ingressi e uscite uguali
 n = numel(u.sw2);
-tutto = [double(u.sw2), double(u.abilita), double(u.prova_dbg), double(u.ferma), ...
+tutto = [double(u.sw2), double(u.abilita), double(u.prova_dbg), double(u.ferma), double(u.pulsante_ctrl), ...
          double(y.duty_r), double(y.duty_l), double(y.registra), double(y.livello), ...
          double(y.fine), double(y.prova), double(y.livelli), double(y.periodi), double(y.pressioni), ...
          double(y.v_rif), double(y.omega_rif), double(y.freno_rif)];
@@ -590,14 +606,14 @@ fprintf(fid, '#ifndef SIL_VECTORS_H\n#define SIL_VECTORS_H\n\n');
 fprintf(fid, '#include <stdbool.h>\n#include <stdint.h>\n\n');
 fprintf(fid, '#define SIL_SEQ_RIGHE   (%dU)\n#define SIL_SEQ_PERIODI (%dU)\n\n', numel(inizi), n);
 fprintf(fid, ['typedef struct {\n    uint16_t volte;\n    bool sw2;\n    bool abilita;\n    uint8_t prova_dbg;\n' ...
-              '    bool ferma;\n    float duty_r;\n    float duty_l;\n    bool registra;\n    uint8_t livello;\n' ...
+              '    bool ferma;\n    bool pulsante_ctrl;\n    float duty_r;\n    float duty_l;\n    bool registra;\n    uint8_t livello;\n' ...
               '    bool fine;\n    uint8_t prova;\n    uint8_t livelli;\n    uint16_t periodi;\n' ...
               '    uint8_t pressioni;\n    float v_rif;\n    float omega_rif;\n    uint8_t freno_rif;\n} sil_seq_sample_t;\n\n']);
 fprintf(fid, 'static const sil_seq_sample_t SIL_SEQ_VECTORS[SIL_SEQ_RIGHE] = {\n');
 for i = 1:numel(inizi)
     k = inizi(i);
-    fprintf(fid, '    { %dU, %s, %s, %uU, %s, %s, %s, %s, %uU, %s, %uU, %uU, %uU, %uU, %s, %s, %uU },\n', volte(i), ...
-            bool_c(u.sw2(k)), bool_c(u.abilita(k)), u.prova_dbg(k), bool_c(u.ferma(k)), ...
+    fprintf(fid, '    { %dU, %s, %s, %uU, %s, %s, %s, %s, %s, %uU, %s, %uU, %uU, %uU, %uU, %s, %s, %uU },\n', volte(i), ...
+            bool_c(u.sw2(k)), bool_c(u.abilita(k)), u.prova_dbg(k), bool_c(u.ferma(k)), bool_c(u.pulsante_ctrl(k)), ...
             letterale_float(y.duty_r(k)), letterale_float(y.duty_l(k)), ...
             bool_c(y.registra(k)), y.livello(k), bool_c(y.fine(k)), ...
             y.prova(k), y.livelli(k), y.periodi(k), y.pressioni(k), ...

@@ -29,6 +29,9 @@ CONFIG = {
     "normale": [],
     "prove, guasti simulati e misure": ["G0_PROVE_MOTORI=1", "G0_GUASTI_SIMULATI=1", "G0_MISURA_TEMPI=1",
                                         "G0_MISURA_CTRL=1"],
+    "prove con misure estese": ["G0_PROVE_MOTORI=1"],
+    "prove con misure estese e guasti simulati": ["G0_PROVE_MOTORI=1", "G0_GUASTI_SIMULATI=1"],
+    "PID da SW2": ["G0_PROVE_MOTORI=1", "G0_PID_DA_SW2=1"],
     "PID generato": ["G0_PID_GENERATO=1"],
 }
 
@@ -36,7 +39,8 @@ TASK = r"t(Safety|Motor|CommRx|Telemetry|ImuOdo|Diag)"
 
 # Regola -> testo ammesso nel punto segnalato
 AMMESSE = {
-    "2.5": r"#define (G0_SEQ_(MAX_LIVELLI|CAMPIONI|MAGIC|PROVA_CTRL|VUOTA|IN_CORSA|COMPLETA|INTERROTTA|GUASTI|TOLL_DUTY|PROVA_MANOVRE|PAUSA)"
+    "2.5": r"#define (G0_SEQ_(MAX_LIVELLI|CAMPIONI|MAGIC|PROVA_CTRL|VUOTA|IN_CORSA|COMPLETA|INTERROTTA|GUASTI|TOLL_DUTY|PROVA_MANOVRE|PAUSA|ESTESO|EN_PER_BYTE|EN_BYTE"
+           r"|VBATT_PASSO|PROVA_PARTENZE)|G0_EN_(BASSA|CADUTA|NESSUNA|PROVA_N|PROVA_FINE|PROVA_US)|G0_SALTO_PARTENZE|G0_PID_DA_SW2"
            r"|G0_SIM_(LINEA|ENC_R|ENC_L|TENSIONE|IMU)|G0_PH_PERIODO|G0_TEMPI_(CATENA|PROVE|RX_MAX_MS)|G0_MISURA_PASSI)\b",
     "7.2": r"portYIELD_FROM_ISR\(sveglia\);$",
     "7.3": r"Pull = GPIO_NOPULL;$",
@@ -44,7 +48,7 @@ AMMESSE = {
     "8.7": TASK + r"_attributes\b|(vApplicationStackOverflowHook|vApplicationMallocFailedHook|MX_FREERTOS_Init"
            r"|g0_assert_failed|g0_tempi_al_tick|HAL_UARTEx_RxEventCallback|HAL_UART_ErrorCallback)\(",
     "8.9": r"g0_(duty_r|duty_l|duty_seq|ctrl_us|seq_avvia|seq_ripeti|misura_max|misura_tot);",
-    "11.4": r"\w+_GPIO_Port\b|(TIM1|TIM17|SysTick|SCB|RCC)->|__HAL_RCC_(CLEAR_RESET_FLAGS|DBGMCU_CLK_ENABLE)\(\);$"
+    "11.4": r"\w+_GPIO_Port\b|(TIM1|TIM17|SysTick|SCB|RCC|EXTI)->|__HAL_RCC_(CLEAR_RESET_FLAGS|DBGMCU_CLK_ENABLE)\(\);$"
             r"|__HAL_DBGMCU_FREEZE_(IWDG|TIM1|TIM16)\(\);$",
     "13.4": r"__HAL_TIM_SET_COMPARE\(",
     "14.4": r"portYIELD_FROM_ISR\(sveglia\);$|__HAL_RCC_DBGMCU_CLK_ENABLE\(\);$",

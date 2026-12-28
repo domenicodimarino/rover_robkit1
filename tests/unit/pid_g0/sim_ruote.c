@@ -124,6 +124,7 @@ static void corsa(const motore_t m[2], double v0, double v1, double omega, int i
         }
         g0_motor_driver_U.enable = true;
         g0_motor_driver_U.a_modulato = true;
+        g0_motor_driver_U.salto_a = 0.4F;
         g0_motor_driver_U.duty_r = y.duty_r;
         g0_motor_driver_U.duty_l = y.duty_l;
         g0_motor_driver_U.cmd_seq++;

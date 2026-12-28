@@ -11,6 +11,8 @@ function build_g0_motor_driver(forza)
 %     il 100%; il duty resta entro 0,4 da quello che corrisponde alla velocità
 %     della ruota, in salita e in discesa, perché da ferma un gradino a 0,5 fa
 %     già intervenire a volte la protezione dello STSPIN240 (fino a 0,45 mai);
+%     il limite è l'ingresso salto_a, valido da 0,4 a 0,5 e altrimenti 0,4: solo
+%     le prove di partenza lo alzano;
 %     con l'encoder destro guasto (velocità sempre zero) la ruota resta entro
 %     0,4. Con a_modulato falso (schede sane), PWM su
 %     TIM1 e PHASE_A per il verso, come il canale B. Ruota sinistra = canale
@@ -50,7 +52,7 @@ load_system(mdl);
 % Ingressi
 ingressi = {'enable', 'boolean'; 'duty_r', 'single'; 'duty_l', 'single'; ...
             'enc_r', 'uint16'; 'enc_l', 'uint16'; 'cmd_seq', 'uint16'; ...
-            'a_modulato', 'boolean'};
+            'a_modulato', 'boolean'; 'salto_a', 'single'};
 for k = 1:size(ingressi, 1)
     add_block('simulink/Sources/In1', [mdl '/' ingressi{k, 1}], ...
               'OutDataTypeStr', ingressi{k, 2}, 'SampleTime', num2str(Ts), ...
@@ -137,6 +139,7 @@ add_line(mdl, 'duty_l/1', 'Uscite/3', 'autorouting', 'smart');
 add_line(mdl, 'cmd_seq/1', 'Uscite/4', 'autorouting', 'smart');
 add_line(mdl, 'Encoder/3', 'Uscite/5', 'autorouting', 'smart');
 add_line(mdl, 'a_modulato/1', 'Uscite/6', 'autorouting', 'smart');
+add_line(mdl, 'salto_a/1', 'Uscite/7', 'autorouting', 'smart');
 add_line(mdl, 'enc_r/1',  'Encoder/1', 'autorouting', 'smart');
 add_line(mdl, 'enc_l/1',  'Encoder/2', 'autorouting', 'smart');
 for k = 1:size(uscite, 1)
@@ -162,7 +165,7 @@ end
 
 function s = codice_uscite(timeout_ms, Ts)
 s = strjoin({
-'function [ccr_a, ccr_ph_a, mod_a, ph_a, ccr_b, ph_b] = uscite(attivo, duty_r, duty_l, cmd_seq, vel_r, a_modulato)'
+'function [ccr_a, ccr_ph_a, mod_a, ph_a, ccr_b, ph_b] = uscite(attivo, duty_r, duty_l, cmd_seq, vel_r, a_modulato, salto_a)'
 '%#codegen'
 '% Duty con segno (positivo = avanti) -> registri dei due canali dello STSPIN240.'
 '% Comando scaduto (cmd_seq fermo per CMD_TIMEOUT periodi): duty a zero.'
@@ -177,6 +180,7 @@ s = strjoin({
 sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_CMD_MS', round(timeout_ms / 1000 / Ts), timeout_ms)
 'VEL_PER_DUTY = single(1570);   % conteggi/s per duty 1 (1415 a 0,9, ruote sollevate, 6 V)'
 'DUTY_SALTO  = single(0.4);     % gradino massimo da ferma: 0,45 mai la protezione, 0,5 a volte'
+'SALTO_PROVE = single(0.5);     % massimo ammesso per salto_a'
 ''
 'persistent seq_prec eta'
 'if isempty(eta)'
@@ -214,14 +218,19 @@ sprintf('CMD_TIMEOUT = uint16(%d);      %% %d ms, ROVER_TIMEOUT_G0_CMD_MS', roun
 'd_sx = min(max(d_sx, -DUTY_MAX), DUTY_MAX);'
 ''
 '% Canale A modulato: tensione media = (2 * duty di PHASE - 1) nel verso di PHASE alto.'
-'% Tensione applicata entro DUTY_SALTO da quella che corrisponde alla velocità della'
+'% Tensione applicata entro il limite (DUTY_SALTO) da quella che corrisponde alla velocità della'
 '% ruota (forza contro-elettromotrice), in salita e in discesa: limita la corrente in'
 '% partenza, in inversione e in frenata; passano interi i gradini entro DUTY_SALTO.'
 '% Con l''encoder destro fermo (guasto) la ruota non supera DUTY_SALTO.'
 'if abs(d_dx) >= DUTY_ZERO'
 '    if a_modulato'
+'        % Limite chiesto non valido (anche NaN): DUTY_SALTO'
+'        salto = DUTY_SALTO;'
+'        if salto_a > DUTY_SALTO && salto_a <= SALTO_PROVE'
+'            salto = salto_a;'
+'        end'
 '        d_vel = vel_r / VEL_PER_DUTY;'
-'        d_dx = min(max(d_dx, d_vel - DUTY_SALTO), d_vel + DUTY_SALTO);'
+'        d_dx = min(max(d_dx, d_vel - salto), d_vel + salto);'
 '        d_dx = min(max(d_dx, -DUTY_MAX), DUTY_MAX);'
 '        if ~PH_A_ALTO_AVANTI'
 '            d_dx = -d_dx;'
