@@ -801,30 +801,6 @@
    </g>
   </g>
  </g>
- <g partID="855149490">
-  <g transform="translate(7016.67,6216.67)">
-   <g id="schematic" >
-    <rect class="interior rect" fill="#ffffff" height="400" stroke="none" stroke-width="0" width="400.001" x="104.861"  y="5"/>
-    <text class="text" fill="#000000" font-family="'Droid Sans'" font-size="59.0281" id="label" stroke="none" stroke-width="0" text-anchor="middle" x="304.862"  y="173.518">TMP36</text>
-    <line class="other" stroke="#000000" stroke-linecap="round" stroke-width="12.5" x1="104.861" x2="504.863"  y1="5" y2="5"/>
-    <line class="other" stroke="#000000" stroke-linecap="round" stroke-width="12.5" x1="504.863" x2="504.863"  y1="5" y2="405"/>
-    <line class="other" stroke="#000000" stroke-linecap="round" stroke-width="12.5" x1="504.863" x2="104.861"  y1="405" y2="405"/>
-    <line class="other" stroke="#000000" stroke-linecap="round" stroke-width="12.5" x1="104.861" x2="104.861"  y1="405" y2="5"/>
-    <line class="pin" connectorname="VCC" id="connector0pin" stroke="#787878" stroke-linecap="round" stroke-width="9.72223" x1="4.86111" x2="104.861"  y1="105" y2="105"/>
-    <g class="terminal" fill="none" height="0.00393701" id="connector0terminal" stroke="none" stroke-width="0" width="0.00393702" x="4.86111"  y="105"/>
-    <text class="text" fill="#8c8c8c" font-family="'Droid Sans'" font-size="34.7223" stroke="none" stroke-width="0" text-anchor="middle" x="54.8612"  y="90.4165">1</text>
-    <text class="text" fill="#787878" font-family="'Droid Sans'" font-size="48.6111" stroke="none" stroke-width="0" text-anchor="start" x="134.028"  y="114.722">VCC</text>
-    <line class="pin" connectorname="GND" id="connector2pin" stroke="#787878" stroke-linecap="round" stroke-width="9.72223" x1="4.86111" x2="104.861"  y1="305" y2="305"/>
-    <g class="terminal" fill="none" height="0.00393701" id="connector2terminal" stroke="none" stroke-width="0" width="0.00393702" x="4.86111"  y="305"/>
-    <text class="text" fill="#8c8c8c" font-family="'Droid Sans'" font-size="34.7223" stroke="none" stroke-width="0" text-anchor="middle" x="54.8612"  y="290.417">3</text>
-    <text class="text" fill="#787878" font-family="'Droid Sans'" font-size="48.6111" stroke="none" stroke-width="0" text-anchor="start" x="134.028"  y="314.722">GND</text>
-    <line class="pin" connectorname="VOUT" id="connector1pin" stroke="#787878" stroke-linecap="round" stroke-width="9.72223" x1="604.864" x2="504.863"  y1="205" y2="205"/>
-    <g class="terminal" fill="none" height="0.00393701" id="connector1terminal" stroke="none" stroke-width="0" width="0.00393702" x="604.864"  y="205"/>
-    <text class="text" fill="#8c8c8c" font-family="'Droid Sans'" font-size="34.7223" stroke="none" stroke-width="0" text-anchor="middle" x="554.864"  y="190.417">2</text>
-    <text class="text" fill="#787878" font-family="'Droid Sans'" font-size="48.6111" stroke="none" stroke-width="0" text-anchor="end" x="475.694"  y="214.722">VOUT</text>
-   </g>
-  </g>
- </g>
  <g partID="855149400">
   <g transform="translate(1016.67,4116.67)">
    <g id="schematic">
@@ -2649,24 +2625,6 @@
   <line stroke="#cc1414" stroke-linecap="round" stroke-width="11.1111" x1="8516.67" x2="8816.67" y1="6816.67" y2="6816.67"/>
  </g>
  <circle cx="8516.67" cy="6816.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004240">
-  <line stroke="#e67300" stroke-linecap="round" stroke-width="11.1111" x1="5416.67" x2="5416.67" y1="1616.67" y2="1216.67"/>
- </g>
- <circle cx="5416.67" cy="1216.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004250">
-  <line stroke="#e67300" stroke-linecap="round" stroke-width="11.1111" x1="5416.67" x2="6783.33" y1="1216.67" y2="1216.67"/>
- </g>
- <circle cx="5416.67" cy="1216.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="6783.33" cy="1216.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004260">
-  <line stroke="#e67300" stroke-linecap="round" stroke-width="11.1111" x1="6783.33" x2="6783.33" y1="1216.67" y2="6321.67"/>
- </g>
- <circle cx="6783.33" cy="1216.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="6783.33" cy="6321.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004270">
-  <line stroke="#e67300" stroke-linecap="round" stroke-width="11.1111" x1="6783.33" x2="7021.53" y1="6321.67" y2="6321.67"/>
- </g>
- <circle cx="6783.33" cy="6321.67" fill="black" r="10" stroke="none" stroke-width="0"/>
  <g partID="860004280">
   <line stroke="#702090" stroke-linecap="round" stroke-width="11.1111" x1="1021.85" x2="416.667" y1="2616.95" y2="2616.95"/>
  </g>
@@ -2823,29 +2781,6 @@
   <line stroke="#2277aa" stroke-linecap="round" stroke-width="11.1111" x1="3616.67" x2="4925.51" y1="7016.77" y2="7016.77"/>
  </g>
  <circle cx="3616.67" cy="7016.77" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004640">
-  <line stroke="#c86000" stroke-linecap="round" stroke-width="11.1111" x1="7621.53" x2="7716.67" y1="6421.67" y2="6421.67"/>
- </g>
- <circle cx="7716.67" cy="6421.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004650">
-  <line stroke="#c86000" stroke-linecap="round" stroke-width="11.1111" x1="7716.67" x2="7716.67" y1="6421.67" y2="6916.67"/>
- </g>
- <circle cx="7716.67" cy="6421.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="7716.67" cy="6916.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004660">
-  <line stroke="#c86000" stroke-linecap="round" stroke-width="11.1111" x1="7716.67" x2="6916.67" y1="6916.67" y2="6916.67"/>
- </g>
- <circle cx="7716.67" cy="6916.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="6916.67" cy="6916.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004670">
-  <line stroke="#c86000" stroke-linecap="round" stroke-width="11.1111" x1="6916.67" x2="6916.67" y1="6916.67" y2="5318.09"/>
- </g>
- <circle cx="6916.67" cy="6916.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="6916.67" cy="5318.09" fill="black" r="10" stroke="none" stroke-width="0"/>
- <g partID="860004680">
-  <line stroke="#c86000" stroke-linecap="round" stroke-width="11.1111" x1="6916.67" x2="6407.82" y1="5318.09" y2="5318.09"/>
- </g>
- <circle cx="6916.67" cy="5318.09" fill="black" r="10" stroke="none" stroke-width="0"/>
  <g partID="860004690">
   <line stroke="#992255" stroke-linecap="round" stroke-width="11.1111" x1="7321.53" x2="7321.54" y1="4559.67" y2="4859.67"/>
  </g>
@@ -3626,7 +3561,7 @@
   <line stroke="#202020" stroke-linecap="round" stroke-width="11.1111" x1="7016.67" x2="7021.53" y1="6521.67" y2="6521.67"/>
  </g>
  <circle cx="7016.67" cy="6521.67" fill="black" r="10" stroke="none" stroke-width="0"/>
- <circle cx="7021.53" cy="6521.67" fill="black" r="20" stroke="none" stroke-width="0"/>
+ <circle cx="7021.53" cy="6521.67" fill="black" r="10" stroke="none" stroke-width="0"/>
  <g partID="860006400">
   <line stroke="#202020" stroke-linecap="round" stroke-width="11.1111" x1="8816.67" x2="8616.67" y1="5116.67" y2="5116.67"/>
  </g>
@@ -3760,7 +3695,7 @@
  <g partID="860006670">
   <line stroke="#202020" stroke-linecap="round" stroke-width="11.1111" x1="7021.53" x2="7021.53" y1="6521.67" y2="9016.67"/>
  </g>
- <circle cx="7021.53" cy="6521.67" fill="black" r="20" stroke="none" stroke-width="0"/>
+ <circle cx="7021.53" cy="6521.67" fill="black" r="10" stroke="none" stroke-width="0"/>
  <circle cx="7021.53" cy="9016.67" fill="black" r="20" stroke="none" stroke-width="0"/>
  <g partID="860006680">
   <line stroke="#202020" stroke-linecap="round" stroke-width="11.1111" x1="7821.54" x2="7821.54" y1="6059.67" y2="9016.67"/>
