@@ -513,11 +513,16 @@ static void test_degraded_recovery_and_temp_hw_fault(void)
     }
     EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "avvio NORMAL");
 
-    /* 2a. Estremi banda valida sensore interno STM32G474 [600..1400] NON alzano bit 7 */
+    /* 2a. Estremi banda valida sensore interno STM32G474 [600..1400] NON alzano bit 7,
+     *     mentre i valori immediatamente fuori fascia (599 e 1401) lo accendono. */
     g4_app_bridge_update_env(&b, 2048U, 2048U, 600U, 1733U, 10U);
     EXPECT_TRUE(!b.temp_sensor_hw_fault, "temp ADC=600 dentro banda valida");
     g4_app_bridge_update_env(&b, 2048U, 2048U, 1400U, 1733U, 10U);
     EXPECT_TRUE(!b.temp_sensor_hw_fault, "temp ADC=1400 dentro banda valida");
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 599U, 1733U, 10U);
+    EXPECT_TRUE(b.temp_sensor_hw_fault, "temp ADC=599 appena sotto soglia setta fault");
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 1401U, 1733U, 10U);
+    EXPECT_TRUE(b.temp_sensor_hw_fault, "temp ADC=1401 appena sopra soglia setta fault");
 
     /* 2b. Lettura bloccata bassa non nulla (500 < 600) -> bit 7 in sensor_fault_mask -> DEGRADED_L1 */
     g4_app_bridge_update_env(&b, 2048U, 2048U, 500U, 1733U, 10U);
@@ -539,6 +544,16 @@ static void test_degraded_recovery_and_temp_hw_fault(void)
     feed_nominal_can(&b, 120U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
     (void)g4_app_bridge_build_supervisor_in(&b, 120U, &g4_supervisor_U);
     EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0080U) != 0U, "temp ADC=0 setta bit 7");
+    /* Anche con ADC=0 il frame TX 0x39 resta nel range DBC [-400..1250] */
+    {
+        rover_can_frame_t tx_f;
+        struct rover_g4_sonar_temp_t st_dec;
+        EXPECT_TRUE(g4_app_bridge_next_tx(&b, 120U, &tx_f, NULL), "TX 0x39 con temp ADC=0");
+        EXPECT_EQ_INT((int)tx_f.id, (int)ROVER_G4_SONAR_TEMP_FRAME_ID, "primo slot periodico e 0x39");
+        EXPECT_EQ_INT(rover_g4_sonar_temp_unpack(&st_dec, tx_f.data, ROVER_CAN_DLC), 0, "unpack 0x39");
+        EXPECT_EQ_INT((int)st_dec.temp_deci_c, -400, "0x39 temp_deci_c clampata a -40.0 C (range DBC)");
+        EXPECT_TRUE(rover_g4_sonar_temp_temp_deci_c_is_in_range(st_dec.temp_deci_c), "0x39 nel range DBC");
+    }
 
     /* 3. Ripristino sensore interno (raw = 928 -> ~25 C) + 55 cicli puliti (1.1 s) -> recovery DEGRADED -> NORMAL! */
     g4_app_bridge_update_env(&b, 2048U, 2048U, 928U, 1733U, 10U);
@@ -947,12 +962,26 @@ static void test_h7_mag_fault_can_uart_and_isolation(void)
     }
     EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "mag test: avvio NORMAL");
 
-    /* 2. RX 0x33 H7_HEALTH con ROVER_H7_FAULT_MAG via CAN -> bit 8 -> DEGRADED_L1 */
+    /* 2a. Altri bit di 0x33 H7_HEALTH.fault_flags (0xFFFE, bit 0 = 0) NON devono accendere bit 8 */
     (void)memset(&hlth_msg, 0, sizeof(hlth_msg));
     (void)memset(&f, 0, sizeof(f));
     hlth_msg.batt_mv = 6000U;
     hlth_msg.batt_pct = 100U;
-    hlth_msg.fault_flags = ROVER_H7_FAULT_MAG;
+    hlth_msg.fault_flags = 0xFFFEU;
+    f.id = ROVER_H7_HEALTH_FRAME_ID;
+    f.dlc = ROVER_CAN_DLC;
+    (void)rover_h7_health_pack(f.data, &hlth_msg, ROVER_CAN_DLC);
+    (void)rover_msg_tx_finalize(f.data, &s_hlth);
+    EXPECT_EQ_INT(g4_app_bridge_on_can_rx(&b, &f, 70U), G4_CAN_RX_OK, "RX 0x33 fault_flags=0xFFFE");
+    (void)g4_app_bridge_build_supervisor_in(&b, 70U, &g4_supervisor_U);
+    EXPECT_EQ_INT((int)(g4_supervisor_U.sensor_fault_mask & 0x0100U), 0, "altri bit fault_flags (0xFFFE) non settano bit 8");
+
+    /* 2b. RX 0x33 H7_HEALTH con bit 0 letterale (0x0001 == ROVER_H7_FAULT_MAG) via CAN -> bit 8 -> DEGRADED_L1 */
+    (void)memset(&hlth_msg, 0, sizeof(hlth_msg));
+    (void)memset(&f, 0, sizeof(f));
+    hlth_msg.batt_mv = 6000U;
+    hlth_msg.batt_pct = 100U;
+    hlth_msg.fault_flags = 0x0001U;
     f.id = ROVER_H7_HEALTH_FRAME_ID;
     f.dlc = ROVER_CAN_DLC;
     (void)rover_h7_health_pack(f.data, &hlth_msg, ROVER_CAN_DLC);
@@ -960,7 +989,7 @@ static void test_h7_mag_fault_can_uart_and_isolation(void)
     EXPECT_EQ_INT(g4_app_bridge_on_can_rx(&b, &f, 80U), G4_CAN_RX_OK, "RX 0x33 H7_HEALTH mag_fault");
     feed_nominal_can(&b, 80U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
     (void)g4_app_bridge_build_supervisor_in(&b, 80U, &g4_supervisor_U);
-    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0100U) != 0U, "mag_fault CAN setta bit 8");
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0100U) != 0U, "mag_fault CAN (0x0001) setta bit 8");
     g4_supervisor_step();
     (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
     EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_DEGRADED_L1, "mag_fault singolo -> DEGRADED_L1");
@@ -974,6 +1003,13 @@ static void test_h7_mag_fault_can_uart_and_isolation(void)
     (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
     EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_DEGRADED_L2, "mag_fault + IMU -> DEGRADED_L2");
     EXPECT_EQ_INT((int)g4_supervisor_Y.degraded_level, 2, "mag_fault + IMU -> degraded_level 2");
+
+    /* 3b. Scadenza 0x33 oltre ROVER_TIMEOUT_BOARD_MS (100 ms): a t=180 ms ancora valido, a t=181 ms cade */
+    feed_nominal_can(&b, 180U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+    (void)g4_app_bridge_build_supervisor_in(&b, 180U, &g4_supervisor_U);
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0100U) != 0U, "0x33 ancora valido a 100 ms esatti");
+    (void)g4_app_bridge_build_supervisor_in(&b, 181U, &g4_supervisor_U);
+    EXPECT_EQ_INT((int)(g4_supervisor_U.sensor_fault_mask & 0x0100U), 0, "0x33 scaduto a 101 ms azzera bit 8");
 
     /* 4. Fallback UART: 0x33 H7_HEALTH scade su CAN (t=300 ms) ma arriva fresco via UART */
     (void)memset(&f, 0, sizeof(f));
