@@ -767,6 +767,18 @@ static void test_g4_cmd_stop_mode_handling(void)
                (snap.active_master == ROVER_MASTER_G4) &&
                (snap.stats.fwd_g4_cmds == 1U),
                "test_g4_cmd_stop", "G4 riavviata sana prima della perdita H7 guida regolarmente in DEGRADED");
+
+    /* 0x21(DEGRADED_L2) a G4 master deve restare inoltrato a 0,10 m/s senza triggerare STOP */
+    fg4_ok = make_cmd_g4_with_mode((int16_t)100, (int16_t)0, ROVER_MODE_DEGRADED_L2,
+                                   ROVER_BRAKE_NONE, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_ok, 7180U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond(act.forward_to_uart &&
+               (!act.trigger_estop) &&
+               (snap.mode == BRIDGE_ARB_MODE_DEGRADED) &&
+               (snap.active_master == ROVER_MASTER_G4) &&
+               (snap.stats.fwd_g4_cmds == 2U),
+               "test_g4_cmd_stop", "con G4 master 0x21(DEGRADED_L2) resta inoltrato senza STOP");
 }
 
 int main(void)

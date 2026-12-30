@@ -647,7 +647,6 @@ static bool bridge_can_lb_send_raw(const rover_can_frame_t *frame)
             uint32_t next_slot = ((uint32_t)slot + 1U) % BRIDGE_CAN_TX_POOL_SLOTS;
             twai_frame_t *twai_f = &s_tx_desc_pool[slot];
 
-            s_tx_pool_idx = (uint8_t)next_slot;
             (void)memset(twai_f, 0, sizeof(*twai_f));
             (void)memcpy(s_tx_pool[slot], frame->data, ROVER_CAN_DLC);
 
@@ -657,6 +656,7 @@ static bool bridge_can_lb_send_raw(const rover_can_frame_t *frame)
             twai_f->buffer_len = ROVER_CAN_DLC;
 
             if (twai_node_transmit(s_twai_node, twai_f, 0) == ESP_OK) {
+                s_tx_pool_idx = (uint8_t)next_slot;
                 ok = true;
             }
             (void)xSemaphoreGive(s_tx_mutex);
