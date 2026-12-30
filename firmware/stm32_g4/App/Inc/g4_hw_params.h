@@ -1,7 +1,7 @@
 /**
  * @file    g4_hw_params.h
  * @author  Giovanni Adinolfi (P2 - STM32G4)
- * @brief   Parametri hardware specifici della board NUCLEO-G474RE (ADC, TMP36, partitore, sonar).
+ * @brief   Parametri hardware specifici della board NUCLEO-G474RE (ADC, sensore temp MCU, partitore, sonar).
  *
  * I parametri di sistema condivisi tra tutte le board sono definiti in rover_params.h.
  *
@@ -42,9 +42,13 @@
 #define G4_SONAR_BRAKE_TARGET_MM    (850U)     /**< Target arresto frenata dolce / isteresi ESTOP [mm] */
 
 /* =========================================================================
- * 3. SENSORE TEMPERATURA TMP36 E PARTITORE BATTERIA (ADC1_IN6 / IN7)
+ * 3. SENSORE TEMPERATURA INTERNO STM32G474 (ADC1_IN16) E PARTITORE BATTERIA (ADC1_IN7)
  * ========================================================================= */
-#define G4_TMP36_OFFSET_MV          (500)      /**< Tensione TMP36 a 0,0 C [mV] (10 mV/C) */
+#define G4_MCU_TEMP_CAL_VREF_MV     (3000U)    /**< Tensione VREF+ di calibrazione ST in fabbrica [mV] */
+#define G4_MCU_TEMP_CAL1_DECI_C     (300)      /**< Temperatura calibrazione TS_CAL1: 30,0 C [0.1 C] */
+#define G4_MCU_TEMP_CAL2_DECI_C     (1300)     /**< Temperatura calibrazione TS_CAL2: 130,0 C [0.1 C] */
+#define G4_MCU_TEMP_CAL1_TYP_RAW    (1038U)    /**< TS_CAL1 tipico a 30 C / 3,0 V (0,76 V, DS12288) [LSB] */
+#define G4_MCU_TEMP_CAL2_TYP_RAW    (1379U)    /**< TS_CAL2 tipico a 130 C / 3,0 V (2,5 mV/C, DS12288) [LSB] */
 #define G4_TEMP_HYST_DECI_C         (30)       /**< Isteresi rientro temperatura: 3,0 C */
 
 #define G4_BATT_DIVIDER_R1_OHM      (33000U)   /**< Resistenza lato V_BATT+ [Ohm] */

@@ -30,7 +30,23 @@ uint16_t g4_adc_to_batt_mv(uint16_t adc_raw);
 uint8_t g4_batt_mv_to_pct(uint16_t batt_mv);
 
 /**
- * @brief Converte una lettura grezza ADC del sensore TMP36 in decimi di grado Celsius.
+ * @brief Imposta i punti di calibrazione ST di fabbrica (TS_CAL1 a 30 C, TS_CAL2 a 130 C).
+ * @param ts_cal1 Valore ADC 12 bit TS_CAL1 letto dalla ROM STM32G4 (a 3,0 V).
+ * @param ts_cal2 Valore ADC 12 bit TS_CAL2 letto dalla ROM STM32G4 (a 3,0 V).
+ */
+void g4_sensors_set_temp_cal(uint16_t ts_cal1, uint16_t ts_cal2);
+
+/**
+ * @brief Converte una lettura grezza ADC del sensore interno STM32G4 con calibrazione esplicita.
+ * @param adc_raw Valore ADC grezzo (0..4095) sul canale ADC_CHANNEL_TEMPSENSOR_ADC1.
+ * @param ts_cal1 Punto di calibrazione TS_CAL1 (30 C @ 3,0 V).
+ * @param ts_cal2 Punto di calibrazione TS_CAL2 (130 C @ 3,0 V).
+ * @return Temperatura in decimi di grado Celsius (es. 250 = 25,0 C).
+ */
+int16_t g4_adc_to_mcu_temp_dc(uint16_t adc_raw, uint16_t ts_cal1, uint16_t ts_cal2);
+
+/**
+ * @brief Converte una lettura grezza ADC del sensore temperatura interno STM32G4 in 0,1 C.
  * @param adc_raw Valore ADC grezzo (0..4095).
  * @return Temperatura in decimi di grado Celsius (es. 250 = 25,0 C).
  */

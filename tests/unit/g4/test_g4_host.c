@@ -97,22 +97,35 @@ static void test_battery_conversion(void)
     ASSERT_NEAR_INT(50, g4_batt_mv_to_pct(5000U), 1);
 }
 
-static void test_tmp36_conversion(void)
+static void test_mcu_temp_conversion(void)
 {
-    /* 0,0 C -> 500 mV -> ADC ~ 620 */
-    ASSERT_NEAR_INT(0, g4_adc_to_temp_dc(620U), 5);
+    /* Calibrazione tipica STM32G474 (TS_CAL1=1038 @ 30 C, TS_CAL2=1379 @ 130 C, VREF=3,3 V) */
+    g4_sensors_set_temp_cal(G4_MCU_TEMP_CAL1_TYP_RAW, G4_MCU_TEMP_CAL2_TYP_RAW);
 
-    /* 25,0 C -> 750 mV -> ADC ~ 931 */
-    ASSERT_NEAR_INT(250, g4_adc_to_temp_dc(931U), 5);
+    /* 0,0 C -> raw_3v ~ 936 -> raw_3v3 ~ 851 */
+    ASSERT_NEAR_INT(0, g4_adc_to_temp_dc(851U), 5);
 
-    /* Pre-allarme 45,0 C -> 950 mV -> ADC ~ 1179 */
-    ASSERT_NEAR_INT(ROVER_TEMP_WARN_DECI_C, g4_adc_to_temp_dc(1179U), 5);
+    /* 25,0 C -> raw_3v ~ 1021 -> raw_3v3 ~ 928 */
+    ASSERT_NEAR_INT(250, g4_adc_to_temp_dc(928U), 5);
 
-    /* Stop critico 55,0 C -> 1050 mV -> ADC ~ 1303 */
-    ASSERT_NEAR_INT(ROVER_TEMP_CRIT_DECI_C, g4_adc_to_temp_dc(1303U), 5);
+    /* 30,0 C (TS_CAL1) -> raw_3v = 1038 -> raw_3v3 = 944 */
+    ASSERT_NEAR_INT(300, g4_adc_to_temp_dc(944U), 5);
 
-    /* Temperatura negativa: -10,0 C -> 400 mV -> ADC ~ 496 */
-    ASSERT_NEAR_INT(-100, g4_adc_to_temp_dc(496U), 5);
+    /* Pre-allarme 45,0 C -> raw_3v ~ 1089 -> raw_3v3 ~ 990 */
+    ASSERT_NEAR_INT(ROVER_TEMP_WARN_DECI_C, g4_adc_to_temp_dc(990U), 5);
+
+    /* Stop critico 55,0 C -> raw_3v ~ 1123 -> raw_3v3 ~ 1021 */
+    ASSERT_NEAR_INT(ROVER_TEMP_CRIT_DECI_C, g4_adc_to_temp_dc(1021U), 5);
+
+    /* 130,0 C (TS_CAL2) -> raw_3v = 1379 -> raw_3v3 = 1254 */
+    ASSERT_NEAR_INT(1300, g4_adc_to_temp_dc(1254U), 5);
+
+    /* Calibrazione custom esplicita e fallback su parametri non validi */
+    ASSERT_NEAR_INT(300, g4_adc_to_mcu_temp_dc(909U, 1000U, 1300U), 5);
+    ASSERT_NEAR_INT(1300, g4_adc_to_mcu_temp_dc(1182U, 1000U, 1300U), 5);
+    ASSERT_NEAR_INT(300, g4_adc_to_mcu_temp_dc(944U, 1200U, 1000U), 5);
+    g4_sensors_set_temp_cal(0U, 0U);
+    ASSERT_NEAR_INT(300, g4_adc_to_temp_dc(944U), 5);
 }
 
 static void test_joystick_deadzone_and_scaling(void)
@@ -363,18 +376,18 @@ static void test_g4_sonar_sched(void)
 }
 
 /* =========================================================================
- * 11. Monitor analogico TMP36 / batteria / joystick: g4_env_monitor (T33)
+ * 11. Monitor analogico temperatura MCU / batteria / joystick: g4_env_monitor (T33)
  * ========================================================================= */
 static void test_g4_env_monitor(void)
 {
     g4_env_monitor_t m;
-    /* ADC grezzi nominali: joy centro 2048, temp 25 C (~931), batt 4x AA 6.0 V (~1733) */
+    /* ADC grezzi nominali: joy centro 2048, temp MCU interna (TS_CAL tipici), batt 4x AA 6.0 V (~1733) */
     const uint16_t raw_joy_ok  = 2048U;
-    const uint16_t raw_t_25c   = 931U;
-    const uint16_t raw_t_46c   = 1191U;  /* ~960 mV -> 46.0 C */
-    const uint16_t raw_t_43c   = 1154U;  /* ~930 mV -> 43.0 C (in isteresi) */
-    const uint16_t raw_t_41c   = 1129U;  /* ~910 mV -> 41.0 C (sotto isteresi) */
-    const uint16_t raw_t_56c   = 1316U;  /* ~1060 mV -> 56.0 C */
+    const uint16_t raw_t_25c   = 928U;   /* ~25.1 C */
+    const uint16_t raw_t_46c   = 994U;   /* ~46.1 C (>= 45 C WARN) */
+    const uint16_t raw_t_43c   = 984U;   /* ~42.9 C (in isteresi) */
+    const uint16_t raw_t_41c   = 978U;   /* ~41.1 C (sotto isteresi <= 42 C) */
+    const uint16_t raw_t_56c   = 1025U;  /* ~56.3 C (>= 55 C CRIT) */
     const uint16_t raw_b_full  = 1733U;  /* ~6002 mV -> 100% */
     const uint16_t raw_b_clear = 1335U;  /* ~4622 mV -> 31% (>= 30% rientro) */
     const uint16_t raw_b_hyst  = 1315U;  /* ~4553 mV -> 27% (in banda isteresi 25..30%) */
@@ -445,7 +458,7 @@ int main(void)
 {
     test_rover_params_invariants();
     test_battery_conversion();
-    test_tmp36_conversion();
+    test_mcu_temp_conversion();
     test_joystick_deadzone_and_scaling();
     test_sonar_distance_conversion();
     test_embedded_coder_safety_demo();

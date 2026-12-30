@@ -512,7 +512,7 @@ La H7 conosce le **distanze** dei sonar ma non la loro **diagnosi**: dei sonar g
 | Cosa | Proposta | Da verificare |
 |---|---|---|
 | Sonar | da scegliere dopo una prova a 3 m su un pannello 30×30 cm. Candidati: US-100 o HC-SR04P (funzionano a 3,3 V, quindi niente partitore sull'uscita ECHO verso G4); l'HC-SR04 classico spesso non arriva a 3 m | portata reale e apertura del cono |
-| Temperatura | TMP36 (funziona a 3,3 V) | – |
+| Temperatura | Sensore interno STM32G474 (`ADC1_IN16`, calibrazione ST `TS_CAL1`/`TS_CAL2`) | – |
 | Joypad | **scelto:** 8BitDo Ultimate 2C, Bluetooth LE, collegato all'ESP32 con Bluepad32 (`third_party/bluepad32`) | – |
 | Transceiver CAN | SN65HVD230 (3,3 V) previsto su tutte le schede | nelle prove sono stati usati moduli a 5 V (MCP2551 sulla G4, modulo MCP2515 sulla H7): da sostituire o adattare |
 | Batteria | 4×AA o LiPo 2S con step-down | serve per la tabella tensione → percentuale. Il partitore già presente sul G0 legge al massimo 7,26 V: va bene per il rail a 6 V o per 4×AA, non per una LiPo 2S collegata direttamente (8,4 V) |

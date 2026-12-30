@@ -110,7 +110,7 @@ t_ms,slot_id,dist_f_mm,dist_l_mm,dist_r_mm,joy_x_raw,joy_y_raw,btn_mask,temp_dc,
 | `joy_x_raw` | `uint16` | `0..4095` | Lettura ADC1_IN1 (sterzata) |
 | `joy_y_raw` | `uint16` | `0..4095` | Lettura ADC1_IN2 (avanzamento) |
 | `btn_mask` | `uint8` | bitmask | Bit 0: `BTN_ESTOP`, Bit 1: `BTN_STOP` (`1` = premuto) |
-| `temp_dc` | `int16` | `0.1 degC` | Temperatura interna `TMP36` (es. `245` = `24.5 degC`) |
+| `temp_dc` | `int16` | `0.1 degC` | Temperatura interna MCU STM32G474 (`ADC1_IN16`, es. `245` = `24.5 degC`) |
 | `batt_mv` | `uint16` | `mV` | Tensione pacco batteria stimata da `ADC1_IN7` |
 
 ---
@@ -136,7 +136,7 @@ t_ms,board_id,sys_mode,fault_flags,cmd_v_mms,cmd_w_mrads,dist_f_mm,dist_l_mm,dis
 | `pitch_deg10` | `int16` | `0.1 deg` | Angolo di beccheggio stimato da IMU (`+200` = `+20.0 deg`) |
 | `heading_deg10` | `int16` | `0.1 deg` | Orientamento stimato (`0..3599`) |
 | `vel_l_mms`, `vel_r_mms` | `int16` | `mm/s` | Velocità ruote misurate dagli encoder |
-| `temp_dc` | `int16` | `0.1 degC` | Temperatura interna `TMP36` |
+| `temp_dc` | `int16` | `0.1 degC` | Temperatura interna MCU STM32G474 (`ADC1_IN16`) |
 | `batt_mv` | `uint16` | `mV` | Tensione batteria |
 | `can_seq` | `uint8` | `0..255` | Contatore sequenza frame CAN associato |
 

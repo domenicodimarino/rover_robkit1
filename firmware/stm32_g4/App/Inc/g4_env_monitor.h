@@ -1,7 +1,7 @@
 /**
  * @file    g4_env_monitor.h
  * @author  Giovanni Adinolfi (P2 - STM32G4)
- * @brief   Monitoraggio intero di temperatura TMP36, batteria e joystick con timer di persistenza.
+ * @brief   Monitoraggio intero di temperatura MCU (ADC1_IN16), batteria e joystick con timer di persistenza.
  *
  * Implementa le soglie di Spec. Sez. 4.1 e 4.6 in aritmetica intera pura:
  *   - Temperatura >= 45.0 C per 3 s -> ROVER_TEMP_WARN (isteresi 3.0 C)
@@ -45,7 +45,7 @@ typedef enum {
 
 /** @brief Stato completo del monitor ambientale/batteria/joystick G4. */
 typedef struct {
-    int16_t            temp_deci_c;      /**< Ultima temperatura TMP36 [0.1 C]. */
+    int16_t            temp_deci_c;      /**< Ultima temperatura MCU interna [0.1 C]. */
     uint16_t           batt_mv;          /**< Ultima tensione pacco batteria [mV]. */
     uint8_t            batt_pct;         /**< Ultima carica stimata [0..100%]. */
     int16_t            joy_x_pct10;      /**< Asse X normalizzato [-1000..+1000]. */
@@ -72,14 +72,14 @@ void g4_env_monitor_init(g4_env_monitor_t *mon);
  * @param mon          Puntatore allo stato del monitor.
  * @param joy_x_raw    Lettura grezza ADC1_IN1 (0..4095).
  * @param joy_y_raw    Lettura grezza ADC1_IN2 (0..4095).
- * @param tmp36_raw    Lettura grezza ADC1_IN6 (0..4095).
+ * @param temp_raw     Lettura grezza sensore interno STM32G474 ADC1_IN16 (0..4095).
  * @param batt_raw     Lettura grezza ADC1_IN7 (0..4095).
  * @param dt_ms        Intervallo trascorso dall'ultimo aggiornamento [ms] (nominale 10 ms).
  */
 void g4_env_monitor_update(g4_env_monitor_t *mon,
                            uint16_t joy_x_raw,
                            uint16_t joy_y_raw,
-                           uint16_t tmp36_raw,
+                           uint16_t temp_raw,
                            uint16_t batt_raw,
                            uint32_t dt_ms);
 

@@ -34,6 +34,7 @@
 #if (G4_RTSA_STUB_MODE == 0U)
 #include "g4_app_bridge.h"
 #include "g4_can.h"
+#include "g4_sensors_math.h"
 #include "g4_supervisor.h"
 #include "g4_uart_backup.h"
 #include "sr04.h"
@@ -47,7 +48,7 @@
 #define G4_EVT_NON_STOP_BIT             ((EventBits_t)0x04UL)
 /** @brief Bit EventGroup attivo esclusivamente in ROVER_MODE_STOP. */
 #define G4_EVT_STOP_BIT                 ((EventBits_t)0x08UL)
-/** @brief Bit EventGroup attivo per sensori locali (sonar, TMP36/VBAT) tranne fail-silent. */
+/** @brief Bit EventGroup attivo per sensori locali (sonar, temp MCU/VBAT) tranne fail-silent. */
 #define G4_EVT_SENSORS_BIT              ((EventBits_t)0x10UL)
 /** @brief Maschera completa di tutti i bit dell'EventGroup di modo. */
 #define G4_EVT_ALL_MASK                 ((EventBits_t)0x1FUL)
@@ -74,7 +75,7 @@
 #define G4_UART_DEC_RADIX               (10U)
 
 #if (G4_RTSA_STUB_MODE == 0U)
-/** @brief Numero di canali ADC1 acquisiti in DMA circolare (IN1, IN2, IN6=TMP36, IN7=VBAT). */
+/** @brief Numero di canali ADC1 acquisiti in DMA circolare (IN1, IN2, IN16=TEMP_MCU, IN7=VBAT). */
 #define G4_ADC_DMA_CHANNELS             (4U)
 /** @brief Valore centrale nominale joystick locale inutilizzato (joystick arriva da 0x3A BLE). */
 #define G4_JOY_CENTER_RAW               (2048U)
@@ -663,7 +664,7 @@ static void task_stop_fn(void *arg)
 }
 
 /**
- * @brief Task 2 (prio 35, T = 10 ms): acquisizione ADC1 DMA (TMP36 e VBAT) via g4_env_monitor.
+ * @brief Task 2 (prio 35, T = 10 ms): acquisizione ADC1 DMA (temp MCU ADC1_IN16 e VBAT) via g4_env_monitor.
  *
  * Resta attivo anche in STOP (finche non scatta fail-silent tx_inhibited) per fornire
  * misure ambientali sempre fresche su 0x3B a H7.
@@ -697,7 +698,7 @@ static void task_temp_fn(void *arg)
             {
                 uint32_t start_us = g4_now_us();
                 uint32_t release_us = g4_clamp_release_us(expected_release_us, start_us);
-                uint16_t tmp36_raw = 0U;
+                uint16_t temp_raw = 0U;
                 uint16_t batt_raw = 0U;
 
                 /* Difesa overrun ADC1 DMA: in scansione continua l'OVR non ferma l'ADC, quindi
@@ -708,7 +709,7 @@ static void task_temp_fn(void *arg)
                     (void)g4_adc_start_dma_quiet();
                 }
 
-                tmp36_raw = s_adc_dma_buf[2];
+                temp_raw = s_adc_dma_buf[2];
                 batt_raw = s_adc_dma_buf[3];
 
                 if (s_mode_mutex != NULL) {
@@ -716,7 +717,7 @@ static void task_temp_fn(void *arg)
                         g4_app_bridge_update_env(&s_bridge,
                                                  G4_JOY_CENTER_RAW,
                                                  G4_JOY_CENTER_RAW,
-                                                 tmp36_raw,
+                                                 temp_raw,
                                                  batt_raw,
                                                  G4_PERIOD_TEMP_MS);
                         (void)xSemaphoreGive(s_mode_mutex);
@@ -1880,7 +1881,20 @@ bool g4_rtsa_tasks_start(void)
         sr04_init(&s_sonars[G4_SONAR_ID_LEFT]);
         sr04_init(&s_sonars[G4_SONAR_ID_RIGHT]);
 
-        adc_ok = g4_adc_start_dma_quiet();
+        /* Carica calibrazione fabbrica ST sensore temperatura interno (ROM 0x1FFF75A8 / 0x1FFF75CA)
+         * ed esegue l'autocalibrazione ADC1 single-ended prima dell'avvio DMA. */
+        {
+            /* Macro ST TEMPSENSOR_CAL1/2_ADDR convertono indirizzi ROM in const uint16_t*. */
+            /* cppcheck-suppress misra-c2012-11.4 */
+            uint16_t ts_cal1 = *TEMPSENSOR_CAL1_ADDR;
+            /* cppcheck-suppress misra-c2012-11.4 */
+            uint16_t ts_cal2 = *TEMPSENSOR_CAL2_ADDR;
+
+            g4_sensors_set_temp_cal(ts_cal1, ts_cal2);
+        }
+        if (HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED) == HAL_OK) {
+            adc_ok = g4_adc_start_dma_quiet();
+        }
 
         can_ok = g4_can_init(&hfdcan1, G4_CAN_MODE_NORMAL, g4_can_rx_isr_cb);
         uart_ok = g4_uart_backup_init(G4_UART_MODE_NORMAL);
