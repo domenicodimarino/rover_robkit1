@@ -746,7 +746,22 @@ function results = run_g4_supervisor_simulations()
     assert(out8k.fsm_state(100) == 3 && out8k.estop_req(100) == 1 && out8k.fault_code(100) == 8, ...
         'S8k: G0 mai arrivato entro 2.0 s -> FAULT_STOP (fault_code=8)');
 
-    fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti + G0 muto (250ms/2s) + consenso diagnostico\n');
+    % 8l: mag_fault H7 (bit 8 = 256 in sensor_fault_mask, Issue #79):
+    %     solo mag -> DEGRADED_L1; mag + IMU -> DEGRADED_L2; mag + IMU + temp -> FAULT_STOP (fc=7)
+    N8l = 40;
+    in8l = make_default_inputs(N8l, ts);
+    in8l.sensor_fault_mask(10:19) = uint16(256);           % solo mag_fault -> L1
+    in8l.sensor_fault_mask(20:29) = uint16(256 + 16);      % mag + IMU -> L2
+    in8l.sensor_fault_mask(30:40) = uint16(256 + 16 + 128); % mag + IMU + temp -> 3 guasti -> FAULT_STOP (fc=7)
+    out8l = run_one_sim(model_name, in8l, ts);
+    assert(out8l.fsm_state(15) == 2 && out8l.op_mode(15) == 2 && out8l.degraded_level(15) == 1, ...
+        'S8l: mag_fault singolo (bit 8) -> DEGRADED_L1');
+    assert(out8l.fsm_state(25) == 2 && out8l.op_mode(25) == 3 && out8l.degraded_level(25) == 2, ...
+        'S8l: mag_fault + IMU -> DEGRADED_L2');
+    assert(out8l.fsm_state(31) == 3 && out8l.estop_req(31) == 1 && out8l.fault_code(31) == 7, ...
+        'S8l: mag_fault + IMU + temp -> 3 guasti non gravi -> FAULT_STOP (fault_code=7)');
+
+    fprintf('[PASS] Scenario 8: FAULT_STOP + batt 1.98/2.00 s + 3 guasti + G0 muto (250ms/2s) + mag_fault + consenso\n');
 
     % =========================================================================
     % Esportazione 3 figure PNG ad alta risoluzione

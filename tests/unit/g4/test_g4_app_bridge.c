@@ -915,6 +915,85 @@ static void test_closed_loop_manual_escape_no_chatter(void)
     EXPECT_EQ_INT((long)brake_glitches, 0L, "8c sblocco durante rotazione: 0 rotazioni autonome opposte a stick centrato");
 }
 
+static void test_h7_mag_fault_can_uart_and_isolation(void)
+{
+    g4_app_bridge_t b;
+    uint8_t s_cmd = 1U;
+    uint8_t s_tof = 1U;
+    uint8_t s_att = 1U;
+    uint8_t s_joy = 1U;
+    uint8_t s_g0 = 1U;
+    uint8_t s_hlth = 1U;
+    rover_can_frame_t f;
+    struct rover_h7_health_t hlth_msg;
+    uint8_t uart_bytes[ROVER_UART_FRAME_LEN];
+    uint32_t k;
+
+    reset_supervisor();
+    g4_app_bridge_init(&b, G4_CAN_MODE_NORMAL, G4_UART_MODE_NORMAL);
+    g4_app_bridge_set_selftest_ok(&b, true);
+    g4_app_bridge_record_sonar(&b, G4_SONAR_ID_FRONT, G4_SONAR_READ_VALID, 2500U, false, 10U);
+    g4_app_bridge_record_sonar(&b, G4_SONAR_ID_LEFT, G4_SONAR_READ_VALID, 2200U, false, 10U);
+    g4_app_bridge_record_sonar(&b, G4_SONAR_ID_RIGHT, G4_SONAR_READ_VALID, 2100U, false, 10U);
+    g4_app_bridge_update_env(&b, 2048U, 2048U, 928U, 1733U, 10U);
+
+    /* 1. Entra in OPERATIONAL */
+    for (k = 1U; k <= 3U; k++) {
+        uint32_t t = k * 20U;
+        feed_nominal_can(&b, t, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+        (void)g4_app_bridge_build_supervisor_in(&b, t, &g4_supervisor_U);
+        g4_supervisor_step();
+        (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    }
+    EXPECT_EQ_INT((int)b.mode.mode, (int)ROVER_MODE_NORMAL, "mag test: avvio NORMAL");
+
+    /* 2. RX 0x33 H7_HEALTH con ROVER_H7_FAULT_MAG via CAN -> bit 8 -> DEGRADED_L1 */
+    (void)memset(&hlth_msg, 0, sizeof(hlth_msg));
+    (void)memset(&f, 0, sizeof(f));
+    hlth_msg.batt_mv = 6000U;
+    hlth_msg.batt_pct = 100U;
+    hlth_msg.fault_flags = ROVER_H7_FAULT_MAG;
+    f.id = ROVER_H7_HEALTH_FRAME_ID;
+    f.dlc = ROVER_CAN_DLC;
+    (void)rover_h7_health_pack(f.data, &hlth_msg, ROVER_CAN_DLC);
+    (void)rover_msg_tx_finalize(f.data, &s_hlth);
+    EXPECT_EQ_INT(g4_app_bridge_on_can_rx(&b, &f, 80U), G4_CAN_RX_OK, "RX 0x33 H7_HEALTH mag_fault");
+    feed_nominal_can(&b, 80U, 800, 0, 0U, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+    (void)g4_app_bridge_build_supervisor_in(&b, 80U, &g4_supervisor_U);
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0100U) != 0U, "mag_fault CAN setta bit 8");
+    g4_supervisor_step();
+    (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_DEGRADED_L1, "mag_fault singolo -> DEGRADED_L1");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.degraded_level, 1, "mag_fault singolo -> degraded_level 1");
+
+    /* 3. Secondo guasto non grave (IMU su G0) insieme a mag_fault -> DEGRADED_L2 */
+    feed_nominal_can(&b, 100U, 800, 0, ROVER_G0_FAULT_IMU, &s_cmd, &s_tof, &s_att, &s_joy, &s_g0);
+    (void)g4_app_bridge_build_supervisor_in(&b, 100U, &g4_supervisor_U);
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0110U) == 0x0110U, "mag_fault + IMU settano bit 8 e bit 4");
+    g4_supervisor_step();
+    (void)g4_app_bridge_apply_supervisor_out(&b, &g4_supervisor_Y);
+    EXPECT_EQ_INT((int)g4_supervisor_Y.op_mode, (int)ROVER_MODE_DEGRADED_L2, "mag_fault + IMU -> DEGRADED_L2");
+    EXPECT_EQ_INT((int)g4_supervisor_Y.degraded_level, 2, "mag_fault + IMU -> degraded_level 2");
+
+    /* 4. Fallback UART: 0x33 H7_HEALTH scade su CAN (t=300 ms) ma arriva fresco via UART */
+    (void)memset(&f, 0, sizeof(f));
+    f.id = ROVER_H7_HEALTH_FRAME_ID;
+    f.dlc = ROVER_CAN_DLC;
+    (void)rover_h7_health_pack(f.data, &hlth_msg, ROVER_CAN_DLC);
+    (void)rover_msg_tx_finalize(f.data, &s_hlth);
+    EXPECT_EQ_INT((int)rover_uart_encode(&f, uart_bytes), (int)ROVER_MSG_OK, "encode 0x33 su UART backup");
+    for (k = 0U; k < ROVER_UART_FRAME_LEN; k++) {
+        (void)g4_app_bridge_on_uart_byte(&b, uart_bytes[k], 300U);
+    }
+    (void)g4_app_bridge_build_supervisor_in(&b, 300U, &g4_supervisor_U);
+    EXPECT_TRUE((g4_supervisor_U.sensor_fault_mask & 0x0100U) != 0U, "mag_fault via UART backup setta bit 8");
+
+    /* 5. Con H7 isolata, mag_fault (residente su H7) NON va contato in sensor_fault_mask */
+    b.mode.h7_isolated = true;
+    (void)g4_app_bridge_build_supervisor_in(&b, 300U, &g4_supervisor_U);
+    EXPECT_EQ_INT((int)(g4_supervisor_U.sensor_fault_mask & 0x0100U), 0, "H7 isolata sopprime bit 8 (no doppio conteggio)");
+}
+
 int main(void)
 {
     /* In LOOPBACK, un frame non gestito da on_uart_frame (es. 0x21) non deve aggiornare stats/liveness */
@@ -943,6 +1022,7 @@ int main(void)
     test_degraded_recovery_and_temp_hw_fault();
     test_batt_4cells_hold_and_g0_silent();
     test_closed_loop_manual_escape_no_chatter();
+    test_h7_mag_fault_can_uart_and_isolation();
 
     (void)printf("Unit test g4_app_bridge host: %lu asserzioni eseguite, %lu fallite.\n",
                  (unsigned long)g_tests_run,
