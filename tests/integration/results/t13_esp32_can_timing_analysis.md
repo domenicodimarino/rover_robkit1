@@ -129,6 +129,6 @@ Con i tempi reali misurati su `ESP32-S3` in `T32-esp` e i valori aggiornati di `
 | Catena 3 (`DEGRADED` solo G4): Sonar F → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **141.49** | 250 | 108.51 | PASS |
 | Catena 4 (`DEGRADED` solo G4): Sonar L/R → G4 → ESP32 → G0 | `2.360 + 5.009 + 0.304 = 7.67` | **221.49** | 250 | 28.51 | PASS |
 | Catena 5 (`NORMAL` via H7): ToF 8x8 / Cliff → H7 → ESP32 → G0 | `2.090 + 5.009 + 0.304 = 7.40` | **119.27** | 250 | 130.73 | PASS |
-| Catena 6 (`ESTOP_G4` diretto): G4 `stop` → CAN `0x11` → ESP32 `estop` → UART → G0 | `0.910 + 0.403 + 0.304 + 0.304 = 1.92` | **4.54** | 250 | 245.46 | PASS |
+| Catena 6 (`ESTOP_G4` diretto, solo a G4 master): G4 `stop` → CAN `0x11` → ESP32 `estop` → UART → G0 | `0.910 + 0.403 + 0.304 + 0.304 = 1.92` | **4.54** | 250 | 245.46 | PASS |
 
 L'intera catena di trasporto e arbitraggio di competenza **P4** incide nel caso peggiore (`Catena 1/2`) per **`11.11 ms`**, pari al **`4.4%`** del budget massimo ammissibile di `250 ms` (di cui `5.009 ms` su ESP32 con ciclo `4 ms`, `5.800 ms` sui due salti CAN `0x38` + `0x20` e `0.304 ms` su UART `460800 baud`). Nella `Catena 6` (`4.54 ms`), la tratta P4 (`1.92 ms`) include anche il caso peggiore di blocking UART non-preemptive dietro un frame di comando gia in trasmissione (`+0.304 ms`), seguito da ricezione e arresto misurati su `G0` (`tCommRx 2.356 ms + tSafety 0.081 ms`).
