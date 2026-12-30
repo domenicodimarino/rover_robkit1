@@ -52,8 +52,12 @@
 #define G4_BATT_CELL_COUNT          (4U)       /**< Celle AA in serie sul pacco monitorato VCC1 (4x AA, 6 V nominali) */
 #define G4_BATT_CELL_EMPTY_MV       (1000U)    /**< 0% carica per cella alcalina [mV] */
 #define G4_BATT_CELL_FULL_MV        (1500U)    /**< 100% carica per cella alcalina [mV] */
-#define G4_BATT_WARN_MV             (G4_BATT_CELL_COUNT * 1200U) /**< Pre-allarme (1,2 V/cella): 4800 mV su 4x AA */
-#define G4_BATT_CRIT_MV             (G4_BATT_CELL_COUNT * 1100U) /**< Soglia critica (1,1 V/cella): 4400 mV su 4x AA */
-#define G4_BATT_HYST_MV             (300U)     /**< Isteresi rientro batteria [mV] */
+#define G4_BATT_EMPTY_MV            (G4_BATT_CELL_COUNT * G4_BATT_CELL_EMPTY_MV) /**< 0% carica pacco: 4000 mV (4x AA) */
+#define G4_BATT_FULL_MV             (G4_BATT_CELL_COUNT * G4_BATT_CELL_FULL_MV)  /**< 100% carica pacco: 6000 mV (4x AA) */
+#define G4_BATT_SPAN_MV             (G4_BATT_FULL_MV - G4_BATT_EMPTY_MV)         /**< Escursione utile 0..100%: 2000 mV */
+#define G4_BATT_CLEAR_PCT           (30U)      /**< Soglia rientro pre-allarme batteria (Spec. Sez. 4.6) [%] */
+#define G4_BATT_WARN_MV             (G4_BATT_EMPTY_MV + ((G4_BATT_SPAN_MV * ROVER_BATT_WARN_PCT) / 100U)) /**< 25% carica: 4500 mV (4x AA) */
+#define G4_BATT_CRIT_MV             (G4_BATT_EMPTY_MV + ((G4_BATT_SPAN_MV * ROVER_BATT_CRIT_PCT) / 100U)) /**< 10% carica: 4200 mV (4x AA) */
+#define G4_BATT_HYST_MV             ((G4_BATT_SPAN_MV * (G4_BATT_CLEAR_PCT - ROVER_BATT_WARN_PCT)) / 100U) /**< Isteresi rientro (+5% -> 30% = 4600 mV) [mV] */
 
 #endif /* G4_HW_PARAMS_H */

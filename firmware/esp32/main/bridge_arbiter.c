@@ -251,6 +251,7 @@ void bridge_arbiter_init(bridge_arbiter_t *arb)
         arb->stats.fwd_g4_cmds = 0U;
         arb->stats.rx_standby_g4_cmds = 0U;
         arb->stats.rx_ignored_isolated = 0U;
+        arb->stats.rx_ignored_non_master = 0U;
         arb->stats.rx_dropped_stop = 0U;
         arb->stats.failover_h7_to_g4_count = 0U;
         arb->stats.g4_isolated_count = 0U;
@@ -308,9 +309,14 @@ void bridge_arbiter_on_can_rx(bridge_arbiter_t *arb,
                     arb->stats.rx_ignored_isolated++;
                 } else {
                     arb->g4_last_hb_ms = now_ms;
-                    bridge_arbiter_enter_stop(arb, BRIDGE_ARB_STOP_CAN_ESTOP_G4);
-                    out_action->trigger_estop = true;
-                    out_action->estop_reason = BRIDGE_ARB_STOP_CAN_ESTOP_G4;
+                    /* Spec. 4.5/4.7: G4 puo fermare il rover solo quando e master attivo (H7 isolata). */
+                    if (arb->active_master == ROVER_MASTER_G4) {
+                        bridge_arbiter_enter_stop(arb, BRIDGE_ARB_STOP_CAN_ESTOP_G4);
+                        out_action->trigger_estop = true;
+                        out_action->estop_reason = BRIDGE_ARB_STOP_CAN_ESTOP_G4;
+                    } else {
+                        arb->stats.rx_ignored_non_master++;
+                    }
                 }
                 break;
 
@@ -333,7 +339,13 @@ void bridge_arbiter_on_can_rx(bridge_arbiter_t *arb,
                     struct rover_isolate_g4_t iso_g4 = {0};
                     arb->g4_last_hb_ms = now_ms;
                     if (rover_isolate_g4_unpack(&iso_g4, frame->data, ROVER_CAN_DLC) >= 0) {
-                        bridge_arbiter_isolate_target(arb, iso_g4.target_board, out_action);
+                        /* Spec. 4.5: G4 non puo isolare H7 finche H7 e viva; ammesso auto-isolamento G4. */
+                        if ((iso_g4.target_board == (uint8_t)ROVER_BOARD_H7) &&
+                            (!bridge_arbiter_is_isolated(arb, ROVER_BOARD_H7))) {
+                            arb->stats.rx_ignored_non_master++;
+                        } else {
+                            bridge_arbiter_isolate_target(arb, iso_g4.target_board, out_action);
+                        }
                     }
                 }
                 break;

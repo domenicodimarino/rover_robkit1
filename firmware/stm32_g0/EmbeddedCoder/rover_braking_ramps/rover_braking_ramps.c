@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 25.2 (R2025b) 28-Jul-2025
- * C/C++ source code generated on : Fri Dec 11 15:46:02 2026
+ * C/C++ source code generated on : Mon Dec 28 16:05:55 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -38,7 +38,7 @@ RT_MODEL_rover_braking_ramps_T *const rover_braking_ramps_M =
 /* Model step function */
 void rover_braking_ramps_step(void)
 {
-  float rtb_Switch2_n;
+  float rtb_clamp_dv_lo;
   float rtb_sw_dv_max;
   bool rtb_cmp_is_emerg;
   bool rtb_cmp_is_normal;
@@ -47,23 +47,30 @@ void rover_braking_ramps_step(void)
    *  Constant: '<Root>/const_mode_none'
    *  Inport: '<Root>/brake_mode'
    */
-  rtb_cmp_is_normal = (rover_braking_ramps_U.brake_mode == 0);
+  rtb_cmp_is_normal = (rover_braking_ramps_U.brake_mode == ((uint8_t)0));
 
   /* RelationalOperator: '<Root>/cmp_is_emerg' incorporates:
    *  Constant: '<Root>/const_mode_emerg'
    *  Inport: '<Root>/brake_mode'
    */
-  rtb_cmp_is_emerg = (rover_braking_ramps_U.brake_mode >= 2);
+  rtb_cmp_is_emerg = (rover_braking_ramps_U.brake_mode >= ((uint8_t)2));
 
   /* Switch: '<Root>/sw_reset_v' incorporates:
    *  Constant: '<Root>/const_zero_f'
    *  Inport: '<Root>/reset_ramp'
+   *  MinMax: '<Root>/clamp_dv_hi'
+   *  MinMax: '<Root>/clamp_dv_lo'
+   *  MinMax: '<Root>/clamp_dw_hi'
+   *  MinMax: '<Root>/clamp_dw_lo'
+   *  Sum: '<Root>/sum_err_v'
+   *  Sum: '<Root>/sum_err_w'
    *  Sum: '<Root>/sum_v_next'
    *  Sum: '<Root>/sum_w_next'
+   *  Switch: '<Root>/sw_dv_max'
+   *  Switch: '<Root>/sw_dv_norm_or_smooth'
    *  Switch: '<Root>/sw_reset_w'
-   *  Switch: '<Root>/sw_v_eff'
-   *  Switch: '<S1>/Switch2'
-   *  Switch: '<S2>/Switch2'
+   *  UnaryMinus: '<Root>/neg_dv_max'
+   *  UnaryMinus: '<Root>/neg_dw_max'
    *  UnitDelay: '<Root>/delay_v'
    *  UnitDelay: '<Root>/delay_w'
    */
@@ -71,84 +78,71 @@ void rover_braking_ramps_step(void)
     rover_braking_ramps_DW.delay_v_DSTATE = 0.0F;
     rover_braking_ramps_DW.delay_w_DSTATE = 0.0F;
   } else {
-    if (rtb_cmp_is_normal) {
-      /* Saturate: '<Root>/sat_v' incorporates:
-       *  Inport: '<Root>/v_target_ms'
-       *  Switch: '<Root>/sw_v_eff'
-       */
-      if (rover_braking_ramps_U.v_target_ms > 0.25F) {
-        rtb_Switch2_n = 0.25F;
-      } else if (rover_braking_ramps_U.v_target_ms < -0.25F) {
-        rtb_Switch2_n = -0.25F;
-      } else {
-        rtb_Switch2_n = rover_braking_ramps_U.v_target_ms;
-      }
-
-      /* End of Saturate: '<Root>/sat_v' */
-    } else {
-      /* Switch: '<Root>/sw_v_eff' incorporates:
-       *  Constant: '<Root>/const_zero_f'
-       */
-      rtb_Switch2_n = 0.0F;
-    }
-
-    /* Sum: '<Root>/sum_err_v' incorporates:
-     *  UnitDelay: '<Root>/delay_v'
-     */
-    rtb_Switch2_n -= rover_braking_ramps_DW.delay_v_DSTATE;
-
-    /* Switch: '<Root>/sw_dv_max' incorporates:
-     *  Constant: '<Root>/const_dv_emerg'
-     *  Constant: '<Root>/const_dv_smooth'
-     *  Switch: '<Root>/sw_dv_norm_or_smooth'
-     */
     if (rtb_cmp_is_emerg) {
+      /* Switch: '<Root>/sw_dv_max' incorporates:
+       *  Constant: '<Root>/const_dv_emerg'
+       */
       rtb_sw_dv_max = 0.01F;
     } else if (rtb_cmp_is_normal) {
       /* Switch: '<Root>/sw_dv_norm_or_smooth' incorporates:
        *  Constant: '<Root>/const_dv_acc'
+       *  Switch: '<Root>/sw_dv_max'
        */
       rtb_sw_dv_max = 0.005F;
     } else {
+      /* Switch: '<Root>/sw_dv_max' incorporates:
+       *  Constant: '<Root>/const_dv_smooth'
+       *  Switch: '<Root>/sw_dv_norm_or_smooth'
+       */
       rtb_sw_dv_max = 0.00349999988F;
     }
 
-    /* End of Switch: '<Root>/sw_dv_max' */
-
-    /* Switch: '<S1>/Switch2' incorporates:
-     *  RelationalOperator: '<S1>/LowerRelop1'
-     *  RelationalOperator: '<S1>/UpperRelop'
-     *  Switch: '<S1>/Switch'
-     *  UnaryMinus: '<Root>/neg_dv_max'
+    /* Switch: '<Root>/sw_v_eff' incorporates:
+     *  Constant: '<Root>/const_zero_f'
+     *  Switch: '<Root>/sw_dv_max'
+     *  Switch: '<Root>/sw_dv_norm_or_smooth'
      */
-    if (rtb_Switch2_n > rtb_sw_dv_max) {
-      rtb_Switch2_n = rtb_sw_dv_max;
-    } else if (rtb_Switch2_n < -rtb_sw_dv_max) {
-      /* Switch: '<S1>/Switch' incorporates:
-       *  UnaryMinus: '<Root>/neg_dv_max'
+    if (rtb_cmp_is_normal) {
+      /* Saturate: '<Root>/sat_v' incorporates:
+       *  Inport: '<Root>/v_target_ms'
        */
-      rtb_Switch2_n = -rtb_sw_dv_max;
+      if (rover_braking_ramps_U.v_target_ms > 0.25F) {
+        rtb_clamp_dv_lo = 0.25F;
+      } else if (rover_braking_ramps_U.v_target_ms < -0.25F) {
+        rtb_clamp_dv_lo = -0.25F;
+      } else {
+        rtb_clamp_dv_lo = rover_braking_ramps_U.v_target_ms;
+      }
+
+      /* End of Saturate: '<Root>/sat_v' */
+    } else {
+      rtb_clamp_dv_lo = 0.0F;
     }
 
-    rover_braking_ramps_DW.delay_v_DSTATE += rtb_Switch2_n;
+    /* End of Switch: '<Root>/sw_v_eff' */
+    rover_braking_ramps_DW.delay_v_DSTATE += fminf(fmaxf(rtb_clamp_dv_lo -
+      rover_braking_ramps_DW.delay_v_DSTATE, -rtb_sw_dv_max), rtb_sw_dv_max);
 
     /* Switch: '<Root>/sw_dw_max' incorporates:
      *  Constant: '<Root>/const_dw_emerg'
      *  Constant: '<Root>/const_dw_smooth'
+     *  MinMax: '<Root>/clamp_dv_hi'
+     *  MinMax: '<Root>/clamp_dv_lo'
+     *  Sum: '<Root>/sum_err_v'
      *  Sum: '<Root>/sum_v_next'
      *  Switch: '<Root>/sw_dw_norm_or_smooth'
-     *  Switch: '<S1>/Switch2'
+     *  UnaryMinus: '<Root>/neg_dv_max'
      *  UnitDelay: '<Root>/delay_v'
      */
     if (rtb_cmp_is_emerg) {
-      rtb_Switch2_n = 0.08F;
+      rtb_sw_dv_max = 0.08F;
     } else if (rtb_cmp_is_normal) {
       /* Switch: '<Root>/sw_dw_norm_or_smooth' incorporates:
        *  Constant: '<Root>/const_dw_norm'
        */
-      rtb_Switch2_n = 0.04F;
+      rtb_sw_dv_max = 0.04F;
     } else {
-      rtb_Switch2_n = 0.03F;
+      rtb_sw_dv_max = 0.03F;
     }
 
     /* End of Switch: '<Root>/sw_dw_max' */
@@ -161,41 +155,21 @@ void rover_braking_ramps_step(void)
        *  Inport: '<Root>/omega_target_rads'
        */
       if (rover_braking_ramps_U.omega_target_rads > 2.0F) {
-        rtb_sw_dv_max = 2.0F;
+        rtb_clamp_dv_lo = 2.0F;
       } else if (rover_braking_ramps_U.omega_target_rads < -2.0F) {
-        rtb_sw_dv_max = -2.0F;
+        rtb_clamp_dv_lo = -2.0F;
       } else {
-        rtb_sw_dv_max = rover_braking_ramps_U.omega_target_rads;
+        rtb_clamp_dv_lo = rover_braking_ramps_U.omega_target_rads;
       }
 
       /* End of Saturate: '<Root>/sat_omega' */
     } else {
-      rtb_sw_dv_max = 0.0F;
+      rtb_clamp_dv_lo = 0.0F;
     }
 
     /* End of Switch: '<Root>/sw_w_eff' */
-
-    /* Sum: '<Root>/sum_err_w' incorporates:
-     *  UnitDelay: '<Root>/delay_w'
-     */
-    rtb_sw_dv_max -= rover_braking_ramps_DW.delay_w_DSTATE;
-
-    /* Switch: '<S2>/Switch2' incorporates:
-     *  RelationalOperator: '<S2>/LowerRelop1'
-     *  RelationalOperator: '<S2>/UpperRelop'
-     *  Switch: '<S2>/Switch'
-     *  UnaryMinus: '<Root>/neg_dw_max'
-     */
-    if (rtb_sw_dv_max > rtb_Switch2_n) {
-      rtb_sw_dv_max = rtb_Switch2_n;
-    } else if (rtb_sw_dv_max < -rtb_Switch2_n) {
-      /* Switch: '<S2>/Switch' incorporates:
-       *  UnaryMinus: '<Root>/neg_dw_max'
-       */
-      rtb_sw_dv_max = -rtb_Switch2_n;
-    }
-
-    rover_braking_ramps_DW.delay_w_DSTATE += rtb_sw_dv_max;
+    rover_braking_ramps_DW.delay_w_DSTATE += fminf(fmaxf(rtb_clamp_dv_lo -
+      rover_braking_ramps_DW.delay_w_DSTATE, -rtb_sw_dv_max), rtb_sw_dv_max);
   }
 
   /* End of Switch: '<Root>/sw_reset_v' */

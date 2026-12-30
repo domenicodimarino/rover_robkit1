@@ -105,7 +105,7 @@
 #define G4_SCEN_POST_RESUME_MS          (1000U)
 /** @brief Durata attesa post E-Stop diretto [ms]. */
 #define G4_SCEN_ESTOP_WAIT_MS           (500U)
-/** @brief Carico extra iniettato su task_joy_temp (D = 10 ms) nello Scenario 5 [us]. */
+/** @brief Carico extra iniettato su task_temp (D = 10 ms) nello Scenario 5 [us]. */
 #define G4_SCEN_FAULT_EXTRA_US          (12000U)
 /** @brief Attesa rilevamento 3 deadline miss consecutivi nello Scenario 5 [ms]. */
 #define G4_SCEN_FAULT_WAIT_MS           (500U)
@@ -668,9 +668,9 @@ static void task_stop_fn(void *arg)
  * Resta attivo anche in STOP (finche non scatta fail-silent tx_inhibited) per fornire
  * misure ambientali sempre fresche su 0x3B a H7.
  */
-static void task_joy_temp_fn(void *arg)
+static void task_temp_fn(void *arg)
 {
-    const uint32_t period_us = G4_PERIOD_JOY_TEMP_MS * G4_US_PER_MS;
+    const uint32_t period_us = G4_PERIOD_TEMP_MS * G4_US_PER_MS;
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t expected_release_us = g4_now_us();
     bool was_blocked = true;
@@ -691,7 +691,7 @@ static void task_joy_temp_fn(void *arg)
                 was_blocked = false;
             }
 
-            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(G4_PERIOD_JOY_TEMP_MS));
+            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(G4_PERIOD_TEMP_MS));
             expected_release_us += period_us;
 
             {
@@ -718,14 +718,14 @@ static void task_joy_temp_fn(void *arg)
                                                  G4_JOY_CENTER_RAW,
                                                  tmp36_raw,
                                                  batt_raw,
-                                                 G4_PERIOD_JOY_TEMP_MS);
+                                                 G4_PERIOD_TEMP_MS);
                         (void)xSemaphoreGive(s_mode_mutex);
                     }
                 }
 
                 {
                     uint32_t finish_us = g4_now_us();
-                    bool fault = g4_record_job_locked(G4_TASK_JOY_TEMP, release_us,
+                    bool fault = g4_record_job_locked(G4_TASK_TEMP, release_us,
                                                       start_us, finish_us);
                     if (fault) {
                         g4_rtsa_trigger_stop(G4_STOP_DEADLINE_MISS);
@@ -1305,9 +1305,9 @@ static void task_stop_fn(void *arg)
     }
 }
 
-static void task_joy_temp_fn(void *arg)
+static void task_temp_fn(void *arg)
 {
-    const uint32_t period_us = G4_PERIOD_JOY_TEMP_MS * G4_US_PER_MS;
+    const uint32_t period_us = G4_PERIOD_TEMP_MS * G4_US_PER_MS;
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t expected_release_us = g4_now_us();
     bool was_blocked = true;
@@ -1328,7 +1328,7 @@ static void task_joy_temp_fn(void *arg)
                 was_blocked = false;
             }
 
-            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(G4_PERIOD_JOY_TEMP_MS));
+            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(G4_PERIOD_TEMP_MS));
             expected_release_us += period_us;
 
             {
@@ -1339,12 +1339,12 @@ static void task_joy_temp_fn(void *arg)
                     uint32_t start_us = g4_now_us();
                     uint32_t release_us = g4_clamp_release_us(expected_release_us, start_us);
 
-                    g4_stub_burn_cpu_us(G4_BUDGET_JOY_TEMP_US +
-                                        g4_get_extra_load_locked(G4_TASK_JOY_TEMP));
+                    g4_stub_burn_cpu_us(G4_BUDGET_TEMP_US +
+                                        g4_get_extra_load_locked(G4_TASK_TEMP));
 
                     {
                         uint32_t finish_us = g4_now_us();
-                        bool fault = g4_record_job_locked(G4_TASK_JOY_TEMP, release_us,
+                        bool fault = g4_record_job_locked(G4_TASK_TEMP, release_us,
                                                           start_us, finish_us);
                         if (fault) {
                             g4_rtsa_trigger_stop(G4_STOP_DEADLINE_MISS);
@@ -1703,9 +1703,9 @@ static void task_rtsa_runner_fn(void *arg)
     g4_print_rtsa_summary("SCENARI 1..4 - CUMULATIVO 0 MISS");
 
     (void)g4_scen_request_resume(true, true);
-    g4_set_extra_load_locked(G4_TASK_JOY_TEMP, G4_SCEN_FAULT_EXTRA_US);
+    g4_set_extra_load_locked(G4_TASK_TEMP, G4_SCEN_FAULT_EXTRA_US);
     vTaskDelay(pdMS_TO_TICKS(G4_SCEN_FAULT_WAIT_MS));
-    g4_set_extra_load_locked(G4_TASK_JOY_TEMP, 0U);
+    g4_set_extra_load_locked(G4_TASK_TEMP, 0U);
     {
         g4_mode_state_t snap;
         bool ok_snap = g4_rtsa_get_mode_snapshot(&snap);
@@ -1807,8 +1807,8 @@ bool g4_rtsa_tasks_start(void)
 
     static StackType_t  s_stack_stop[G4_STACK_RT_WORDS];
     static StaticTask_t s_tcb_stop;
-    static StackType_t  s_stack_joy[G4_STACK_RT_WORDS];
-    static StaticTask_t s_tcb_joy;
+    static StackType_t  s_stack_temp[G4_STACK_RT_WORDS];
+    static StaticTask_t s_tcb_temp;
     static StackType_t  s_stack_sup[G4_STACK_SUP_WORDS];
     static StaticTask_t s_tcb_sup;
     static StackType_t  s_stack_deg[G4_STACK_SUP_WORDS];
@@ -1903,7 +1903,7 @@ bool g4_rtsa_tasks_start(void)
     s_mode_evt = xEventGroupCreateStatic(&s_mode_evt_buf);
 
     if ((s_mode_mutex != NULL) && (s_mode_evt != NULL)) {
-        TaskHandle_t h_joy = NULL;
+        TaskHandle_t h_temp = NULL;
         TaskHandle_t h_sup = NULL;
         TaskHandle_t h_deg = NULL;
         TaskHandle_t h_sonar = NULL;
@@ -1918,9 +1918,9 @@ bool g4_rtsa_tasks_start(void)
             task_stop_fn, "task_stop", G4_STACK_RT_WORDS, NULL,
             G4_PRIO_STOP, s_stack_stop, &s_tcb_stop);
 
-        h_joy = xTaskCreateStatic(
-            task_joy_temp_fn, "task_joy_temp", G4_STACK_RT_WORDS, NULL,
-            G4_PRIO_JOY_TEMP, s_stack_joy, &s_tcb_joy);
+        h_temp = xTaskCreateStatic(
+            task_temp_fn, "task_temp", G4_STACK_RT_WORDS, NULL,
+            G4_PRIO_TEMP, s_stack_temp, &s_tcb_temp);
 
         h_sup = xTaskCreateStatic(
             task_supervision_fn, "task_supervision", G4_STACK_SUP_WORDS, NULL,
@@ -1948,7 +1948,7 @@ bool g4_rtsa_tasks_start(void)
             G4_PRIO_SCENARIO, s_stack_runner, &s_tcb_runner);
 #endif
 
-        if ((s_handle_stop != NULL) && (h_joy != NULL) && (h_sup != NULL) &&
+        if ((s_handle_stop != NULL) && (h_temp != NULL) && (h_sup != NULL) &&
             (h_deg != NULL) && (s_handle_tx != NULL) && (h_sonar != NULL) &&
             (h_diag != NULL)
 #if (G4_RTSA_STUB_MODE != 0U)

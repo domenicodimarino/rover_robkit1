@@ -89,6 +89,15 @@ void app_main(void)
         ESP_LOGE(TAG, "Errore critico: impossibile avviare il bench fault injection T36.");
         board_io_led_set_rgb(true, false, false);
     }
+#elif defined(CONFIG_BRIDGE_FAULT_INJ_G0_LIVE_TEST)
+    if ((!bridge_can_init(BRIDGE_CAN_MODE_LOOPBACK)) ||
+        (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||
+        (!bridge_tasks_start()) ||
+        (!bridge_tasks_arbiter_start_normal(bridge_timing_now_ms())) ||
+        (!bridge_fault_inj_g0_live_start())) {
+        ESP_LOGE(TAG, "Errore critico: impossibile avviare il bench fault injection live ESP32 <-> G0.");
+        board_io_led_set_rgb(true, false, false);
+    }
 #else
     if ((!bridge_can_init(BRIDGE_CAN_MODE_NORMAL)) ||
         (!bridge_uart_init(BRIDGE_UART_MODE_NORMAL)) ||

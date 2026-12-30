@@ -4,6 +4,7 @@
 idf_component_register(
     SRCS
         "main.c"
+        "sim_protocol.c"
         "../../common/src/rover_msg.c"
         "../../common/cantools/rover.c"
     INCLUDE_DIRS
