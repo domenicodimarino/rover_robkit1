@@ -231,7 +231,6 @@ bridge_can_tx_status_t bridge_can_send_frame(const rover_can_frame_t *frame,
                     twai_frame_t *twai_f = &s_tx_desc_pool[slot];
                     esp_err_t tx_err = ESP_FAIL;
 
-                    s_tx_pool_idx = (uint8_t)next_slot;
                     (void)memset(twai_f, 0, sizeof(*twai_f));
                     (void)memcpy(s_tx_pool[slot], tx_frame.data, ROVER_CAN_DLC);
 
@@ -242,6 +241,8 @@ bridge_can_tx_status_t bridge_can_send_frame(const rover_can_frame_t *frame,
 
                     tx_err = twai_node_transmit(s_twai_node, twai_f, 0);
                     if (tx_err == ESP_OK) {
+                        /* Avanza lo slot solo se il driver ha accettato il descrittore in coda. */
+                        s_tx_pool_idx = (uint8_t)next_slot;
                         if (xSemaphoreTake(s_link_mutex, pdMS_TO_TICKS(BRIDGE_CAN_LOCK_TIMEOUT_MS)) == pdTRUE) {
                             bridge_can_link_record_tx(&s_link, now_ms);
                             (void)xSemaphoreGive(s_link_mutex);

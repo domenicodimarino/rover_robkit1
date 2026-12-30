@@ -61,6 +61,28 @@ static rover_can_frame_t make_cmd_frame(bool is_h7, int16_t v_mms, int16_t w_mra
     return frame;
 }
 
+static rover_can_frame_t make_cmd_g4_with_mode(int16_t v_mms,
+                                               int16_t w_mrads,
+                                               rover_op_mode_t op_mode,
+                                               rover_brake_mode_t brake_mode,
+                                               uint8_t *seq)
+{
+    rover_can_frame_t frame = {0};
+    struct rover_cmd_g4_t m = {0};
+
+    frame.dlc = ROVER_CAN_DLC;
+    frame.id = (uint16_t)ROVER_CMD_G4_FRAME_ID;
+    m.v_cmd_mms = v_mms;
+    m.omega_cmd_mrads = w_mrads;
+    m.brake_mode = (uint8_t)brake_mode;
+    m.op_mode = (uint8_t)op_mode;
+    m.fsm_state = (op_mode == ROVER_MODE_STOP) ? 4U : 2U;
+    (void)rover_cmd_g4_pack(frame.data, &m, ROVER_CAN_DLC);
+    (void)rover_msg_tx_finalize(frame.data, seq);
+
+    return frame;
+}
+
 static rover_can_frame_t make_estop_frame(bool is_h7, uint8_t reason, uint8_t *seq)
 {
     rover_can_frame_t frame = {0};
@@ -659,6 +681,94 @@ static void test_g0_liveness_in_stop_mode(void)
                "test_g0_liveness_stop", "ripresa G0 in STOP pulisce G0_TIMEOUT restando in STOP");
 }
 
+/* 14. 0x21 CMD_G4 con op_mode=STOP (follow-up PR #72, Spec. 4.5/4.6) */
+static void test_g4_cmd_stop_mode_handling(void)
+{
+    bridge_arbiter_t arb;
+    bridge_arbiter_action_t act = {0};
+    bridge_arbiter_snapshot_t snap = {0};
+    uint8_t seq_h7 = 0U;
+    uint8_t seq_g4 = 0U;
+    rover_can_frame_t fh7;
+    rover_can_frame_t fg4_stop;
+    rover_can_frame_t fg4_ok;
+    rover_can_frame_t festop_g4;
+
+    /* Caso A: G4 va in STOP mentre H7 e viva, poi H7 cade -> 0x21(STOP) chiude in STOP */
+    bridge_arbiter_init(&arb);
+    (void)bridge_arbiter_start(&arb, 1000U);
+
+    festop_g4 = make_estop_frame(false, 4U, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &festop_g4, 1020U, &act);
+    fg4_stop = make_cmd_g4_with_mode((int16_t)0, (int16_t)0, ROVER_MODE_STOP,
+                                     ROVER_BRAKE_EMERGENCY, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_stop, 1040U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((snap.mode == BRIDGE_ARB_MODE_NORMAL) &&
+               (snap.active_master == ROVER_MASTER_H7) &&
+               (!act.trigger_estop) && (!act.forward_to_uart) &&
+               (snap.stats.rx_standby_g4_cmds == 1U),
+               "test_g4_cmd_stop", "con H7 viva 0x21(STOP) resta standby senza fermare H7");
+
+    /* H7 scade a 150 ms -> DEGRADED con master G4 */
+    bridge_arbiter_tick(&arb, 1150U, true, &act);
+    check_cond(act.entered_degraded, "test_g4_cmd_stop", "failover H7 -> G4 dopo 150 ms");
+
+    /* Arriva il successivo 0x21(STOP) con G4 master -> ingresso immediato in STOP */
+    fg4_stop = make_cmd_g4_with_mode((int16_t)0, (int16_t)0, ROVER_MODE_STOP,
+                                     ROVER_BRAKE_EMERGENCY, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_stop, 1160U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond(act.trigger_estop &&
+               (act.estop_reason == BRIDGE_ARB_STOP_CAN_ESTOP_G4) &&
+               (!act.forward_to_uart) &&
+               (snap.mode == BRIDGE_ARB_MODE_STOP) &&
+               (snap.active_master == ROVER_MASTER_NONE) &&
+               (snap.stop_reason == BRIDGE_ARB_STOP_CAN_ESTOP_G4) &&
+               (snap.stats.fwd_g4_cmds == 0U),
+               "test_g4_cmd_stop", "con G4 master 0x21(STOP) porta arbitro in STOP e attiva E-Stop");
+
+    /* Se G4 si riavvia sana (0x21 DEGRADED_L1 a 120 mm/s), arbitro resta in STOP */
+    fg4_ok = make_cmd_g4_with_mode((int16_t)120, (int16_t)0, ROVER_MODE_DEGRADED_L1,
+                                   ROVER_BRAKE_NONE, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_ok, 1180U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((!act.forward_to_uart) &&
+               (snap.mode == BRIDGE_ARB_MODE_STOP) &&
+               (snap.stats.rx_dropped_stop == 1U),
+               "test_g4_cmd_stop", "riavvio G4 dopo STOP non fa ripartire il rover");
+
+    /* Caso B: G4 va in STOP con H7 viva, poi G4 si riavvia sana PRIMA che H7 cada -> nessun falso STOP */
+    bridge_arbiter_init(&arb);
+    (void)bridge_arbiter_start(&arb, 2000U);
+
+    festop_g4 = make_estop_frame(false, 4U, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &festop_g4, 2020U, &act);
+    fg4_stop = make_cmd_g4_with_mode((int16_t)0, (int16_t)0, ROVER_MODE_STOP,
+                                     ROVER_BRAKE_EMERGENCY, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_stop, 2040U, &act);
+
+    /* H7 resta viva e G4 torna sana a t=7000 ms */
+    fh7 = make_cmd_frame(true, (int16_t)150, (int16_t)0, &seq_h7);
+    bridge_arbiter_on_can_rx(&arb, &fh7, 7000U, &act);
+    fg4_ok = make_cmd_g4_with_mode((int16_t)120, (int16_t)0, ROVER_MODE_DEGRADED_L1,
+                                   ROVER_BRAKE_NONE, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_ok, 7010U, &act);
+
+    /* H7 cade 150 ms dopo -> DEGRADED con G4 sana -> 0x21(DEGRADED_L1) inoltrato normalmente */
+    bridge_arbiter_tick(&arb, 7150U, true, &act);
+    fg4_ok = make_cmd_g4_with_mode((int16_t)120, (int16_t)0, ROVER_MODE_DEGRADED_L1,
+                                   ROVER_BRAKE_NONE, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4_ok, 7160U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond(act.forward_to_uart &&
+               (!act.trigger_estop) &&
+               (snap.mode == BRIDGE_ARB_MODE_DEGRADED) &&
+               (snap.active_master == ROVER_MASTER_G4) &&
+               (snap.stats.fwd_g4_cmds == 1U),
+               "test_g4_cmd_stop", "G4 riavviata sana prima della perdita H7 guida regolarmente in DEGRADED");
+}
+
 int main(void)
 {
     test_init_and_null_safety();
@@ -674,6 +784,7 @@ int main(void)
     test_tick_wraparound_rollover_safe();
     test_build_status_frame_and_dbc_roundtrip();
     test_g0_liveness_in_stop_mode();
+    test_g4_cmd_stop_mode_handling();
 
     printf("\nRisultato unit test esp32_arbiter: %u/%u PASS, %u FAIL\n",
            (unsigned int)(g_tests_run - g_tests_failed),

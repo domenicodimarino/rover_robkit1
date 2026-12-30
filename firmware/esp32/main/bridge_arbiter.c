@@ -373,8 +373,17 @@ void bridge_arbiter_on_can_rx(bridge_arbiter_t *arb,
                     arb->g4_last_hb_ms = now_ms;
                     if ((arb->mode == BRIDGE_ARB_MODE_DEGRADED) &&
                         (arb->active_master == ROVER_MASTER_G4)) {
-                        out_action->forward_to_uart = true;
-                        arb->stats.fwd_g4_cmds++;
+                        struct rover_cmd_g4_t cmd_g4 = {0};
+                        /* Spec. 4.6: se G4 e in STOP mentre e master (es. 0x11 perso con H7 viva), entra in STOP. */
+                        if ((rover_cmd_g4_unpack(&cmd_g4, frame->data, ROVER_CAN_DLC) >= 0) &&
+                            (cmd_g4.op_mode == (uint8_t)ROVER_MODE_STOP)) {
+                            bridge_arbiter_enter_stop(arb, BRIDGE_ARB_STOP_CAN_ESTOP_G4);
+                            out_action->trigger_estop = true;
+                            out_action->estop_reason = BRIDGE_ARB_STOP_CAN_ESTOP_G4;
+                        } else {
+                            out_action->forward_to_uart = true;
+                            arb->stats.fwd_g4_cmds++;
+                        }
                     } else if (arb->mode == BRIDGE_ARB_MODE_NORMAL) {
                         arb->stats.rx_standby_g4_cmds++;
                     } else {

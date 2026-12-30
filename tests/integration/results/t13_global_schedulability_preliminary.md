@@ -147,7 +147,7 @@
 | Catena 3 (DEGRADED solo G4): Sonar frontale -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID | **141.49** | 250 | 108.51 | PASS |
 | Catena 4 (DEGRADED solo G4): Sonar laterale +/-45 deg -> G4 -> CAN CMD_G4 -> ESP32 -> UART -> G0 PID | **221.49** | 250 | 28.51 | PASS |
 | Catena 5 (NORMAL via H7): ToF 8x8 / Cliff -> H7 -> CAN CMD_H7 -> ESP32 -> UART -> G0 PID | **119.27** | 250 | 130.73 | PASS |
-| Catena 6 (E-Stop diretto): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety | **4.54** | 250 | 245.46 | PASS |
+| Catena 6 (E-Stop diretto, solo a G4 master): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety | **4.54** | 250 | 245.46 | PASS |
 
 ### Scomposizione contributi end-to-end
 
@@ -207,7 +207,7 @@
   - `UART_ESP32_G0_14B`: `0.304 ms`
   - `WCRT_G0_tCommRx`: `2.356 ms`
   - `G0_periodo_plus_WCRT_pid`: `10.665 ms`
-- **Catena 6 (E-Stop diretto): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety** (`4.54 ms`):
+- **Catena 6 (E-Stop diretto, solo a G4 master): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety** (`4.54 ms`):
   - `WCRT_G4_task_stop`: `0.181 ms`
   - `WCRT_CAN_ESTOP_G4_0x011`: `0.910 ms`
   - `WCRT_ESP32_task_estop`: `0.403 ms`

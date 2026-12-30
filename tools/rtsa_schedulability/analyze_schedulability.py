@@ -311,7 +311,7 @@ def compute_end_to_end_chains(
             },
         },
         {
-            "name": "Catena 6 (E-Stop diretto): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety",
+            "name": "Catena 6 (E-Stop diretto, solo a G4 master): Pulsante/Emergenza G4 -> CAN ESTOP_G4 -> ESP32 E-Stop -> UART -> G0 Safety",
             "components_ms": {
                 "WCRT_G4_task_stop": _lookup_rta_ms(g4_norm, "task_stop"),
                 "WCRT_CAN_ESTOP_G4_0x011": _lookup_can_ms(can_res, "ESTOP_G4"),

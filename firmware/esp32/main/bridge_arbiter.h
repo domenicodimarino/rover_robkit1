@@ -58,7 +58,7 @@ typedef enum {
 typedef enum {
     BRIDGE_ARB_STOP_NONE          = 0, /**< Nessuna condizione di arresto attiva. */
     BRIDGE_ARB_STOP_CAN_ESTOP_H7  = 1, /**< Ricevuto ESTOP_H7 (0x10) su CAN. */
-    BRIDGE_ARB_STOP_CAN_ESTOP_G4  = 2, /**< Ricevuto ESTOP_G4 (0x11) su CAN. */
+    BRIDGE_ARB_STOP_CAN_ESTOP_G4  = 2, /**< Ricevuto ESTOP_G4 (0x11) o CMD_G4 STOP (0x21) a G4 master. */
     BRIDGE_ARB_STOP_DUAL_TIMEOUT  = 3, /**< Perdita entrambe le board o board attiva (200 ms). */
     BRIDGE_ARB_STOP_DEADLINE_MISS = 4, /**< Tre deadline miss consecutivi su task RT. */
     BRIDGE_ARB_STOP_BOTH_ISOLATED = 5, /**< Entrambe le board isolate permanentemente. */
