@@ -124,6 +124,15 @@ static void test_mcu_temp_conversion(void)
     ASSERT_NEAR_INT(300, g4_adc_to_mcu_temp_dc(909U, 1000U, 1300U), 5);
     ASSERT_NEAR_INT(1300, g4_adc_to_mcu_temp_dc(1182U, 1000U, 1300U), 5);
     ASSERT_NEAR_INT(300, g4_adc_to_mcu_temp_dc(944U, 1200U, 1000U), 5);
+
+    /* Verifica che g4_sensors_set_temp_cal applichi davvero i valori ROM caricati */
+    g4_sensors_set_temp_cal(1000U, 1300U);
+    ASSERT_NEAR_INT(300, g4_adc_to_temp_dc(909U), 5);
+    ASSERT_NEAR_INT(1300, g4_adc_to_temp_dc(1182U), 5);
+
+    /* Valori invertiti o nulli ripristinano i tipici da datasheet */
+    g4_sensors_set_temp_cal(1300U, 1000U);
+    ASSERT_NEAR_INT(300, g4_adc_to_temp_dc(944U), 5);
     g4_sensors_set_temp_cal(0U, 0U);
     ASSERT_NEAR_INT(300, g4_adc_to_temp_dc(944U), 5);
 }

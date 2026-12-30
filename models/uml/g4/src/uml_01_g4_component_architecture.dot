@@ -33,8 +33,8 @@ digraph G4_Component_Architecture {
 
         hw_analog [label=<
             <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="0" CELLPADDING="5" COLOR="#0284c7" BGCOLOR="#e0f2fe" STYLE="ROUNDED">
-            <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;sensor&raquo;</FONT><BR/><B>TMP36 + Partitore Batt.</B></TD></TR>
-            <TR><TD>ADC1 4 canali DMA</TD></TR>
+            <TR><TD BGCOLOR="#bae6fd"><FONT POINT-SIZE="8">&laquo;sensor&raquo;</FONT><BR/><B>Temp. MCU + Partitore Batt.</B></TD></TR>
+            <TR><TD>ADC1_IN16 (interno) + IN7 DMA</TD></TR>
             </TABLE>>];
 
         hw_sonar [label=<

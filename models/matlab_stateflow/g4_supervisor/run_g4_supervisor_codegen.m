@@ -85,7 +85,7 @@ function run_g4_supervisor_codegen()
     % Scrittura GENERATED_INFO.md
     write_generated_info(fullfile(ec_out_dir, 'GENERATED_INFO.md'), copied);
 
-    % 2. Generazione vettori SIL multi-episodio (14 episodi, copertura completa Spec v1.7 + review #61)
+    % 2. Generazione vettori SIL multi-episodio (15 episodi, copertura completa Spec v1.7 + review #61/#81)
     cd(script_dir);
     p  = g4_supervisor_params();
     ts = p.ts_s;
@@ -104,10 +104,11 @@ function run_g4_supervisor_codegen()
     [in_e12, out_e12] = build_sil_episode_12(model_name, ts); % Spec v1.7: ostacolo improvviso sonar SX da fermo (>=45 deg + rearm) + G0 muto (fc=8)
     [in_e13, out_e13] = build_sil_episode_13(model_name, ts); % Spec v1.7: guida manuale Regole 1-3-6 + AUTO graduale <=1m -> rotazione >=45 deg
     [in_e14, out_e14] = build_sil_episode_14(model_name, ts); % Review #61: pareti vicine 800/650 mm (retro/rotazione/sblocco) + curva + sfondo 2.8m + ToF
+    [in_e15, out_e15] = build_sil_episode_15(model_name, ts); % Review #81 (Issue #79): mag_fault bit 8 -> L1, +IMU -> L2, +temp -> FAULT_STOP (fc=7)
 
     write_sil_vectors_header(fullfile(sil_dir, 'sil_vectors.h'), ...
-        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10, in_e11, in_e12, in_e13, in_e14}, ...
-        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10, out_e11, out_e12, out_e13, out_e14});
+        {in_e1, in_e2, in_e3, in_e4, in_e5, in_e6, in_e7, in_e8, in_e9, in_e10, in_e11, in_e12, in_e13, in_e14, in_e15}, ...
+        {out_e1, out_e2, out_e3, out_e4, out_e5, out_e6, out_e7, out_e8, out_e9, out_e10, out_e11, out_e12, out_e13, out_e14, out_e15});
 
     fprintf('=== Codegen ed export vettori SIL completati (%d file copiati) ===\n', numel(copied));
 end
@@ -492,6 +493,17 @@ function [inp, out] = build_sil_episode_14(model_name, ts)
     % k=88..145: DEGRADED AUTONOMOUS + 2 cicli ToF basso -> completa 33 cicli (~45 deg)
     inp.sensor_fault_mask(88:145) = uint16(16);
     inp.tof_min_mm(92:93)      = uint16(120);
+    out = sim_episode(model_name, inp);
+end
+
+function [inp, out] = build_sil_episode_15(model_name, ts)
+    % Review PR #81 (Issue #79): mag_fault (bit 8 = 256) in sensor_fault_mask
+    % k=1..9 NORMAL, k=10..19 mag -> L1, k=20..29 mag+IMU -> L2, k=30..40 mag+IMU+temp -> FAULT_STOP (fc=7)
+    N = 40;
+    inp = base_inp(N, ts);
+    inp.sensor_fault_mask(10:19) = uint16(256);
+    inp.sensor_fault_mask(20:29) = uint16(256 + 16);
+    inp.sensor_fault_mask(30:40) = uint16(256 + 16 + 128);
     out = sim_episode(model_name, inp);
 end
 

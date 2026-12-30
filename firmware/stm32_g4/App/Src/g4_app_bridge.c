@@ -29,6 +29,10 @@
 #define G4_TEMP_HW_MIN_RAW      (600U)
 #define G4_TEMP_HW_MAX_RAW      (1400U)
 
+/** @brief Limiti DBC del campo temp_deci_c in 0x39 G4_SONAR_TEMP [-40.0..+125.0 C]. */
+#define G4_DBC_TEMP_MIN_DECI_C  (-400)
+#define G4_DBC_TEMP_MAX_DECI_C  (1250)
+
 /** @brief Limite scala permille joystick [-1000..+1000]. */
 #define G4_JOY_PERMILLE_LIMIT   (1000)
 
@@ -226,7 +230,9 @@ static bool pack_tx_frame(const g4_app_bridge_t *ctx,
                 msg.sudden_obs_flags = ctx->sonar.sudden_obs_flags;
                 msg.sonar_health = ctx->sonar.sonar_health;
                 msg.sonar_age_ms = g4_sonar_sched_front_age_ms(&ctx->sonar, now_ms);
-                msg.temp_deci_c = ctx->env.temp_deci_c;
+                msg.temp_deci_c = clamp_i32_to_i16((int32_t)ctx->env.temp_deci_c,
+                                                   G4_DBC_TEMP_MIN_DECI_C,
+                                                   G4_DBC_TEMP_MAX_DECI_C);
                 pack_rc = rover_g4_sonar_temp_pack(out_frame->data, &msg, ROVER_CAN_DLC);
                 break;
             }
