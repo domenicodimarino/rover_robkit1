@@ -157,6 +157,8 @@ bool bridge_can_init(bridge_can_mode_t mode)
             cfg.io_cfg.bus_off_indicator = GPIO_NUM_NC;
             cfg.bit_timing.bitrate = ROVER_CAN_BITRATE_BPS;
             cfg.tx_queue_depth = BRIDGE_CAN_TX_QUEUE_DEPTH;
+            /* In NORMAL abilita retry hardware su arbitraggio/errori (descrittori in pool statico). */
+            cfg.fail_retry_cnt = is_loopback ? 0 : -1;
             cfg.flags.enable_self_test = is_loopback ? 1U : 0U;
             cfg.flags.enable_loopback = is_loopback ? 1U : 0U;
 

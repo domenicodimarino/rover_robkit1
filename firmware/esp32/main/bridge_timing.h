@@ -133,6 +133,12 @@ uint32_t bridge_timing_get_extra_load(bridge_task_id_t id);
 void bridge_timing_probe_set(bool high);
 
 /**
+ * @brief Restituisce il numero totale di deadline miss cumulati su tutti i task RT.
+ * @return Somma dei deadline miss registrati nei 5 task di Core 1.
+ */
+uint32_t bridge_timing_get_total_misses(void);
+
+/**
  * @brief Stampa su seriale (da Core 0) la tabella WCET/WCRT/Miss e le stats FreeRTOS.
  * @param title Titolo descrittivo dello scenario o checkpoint.
  */

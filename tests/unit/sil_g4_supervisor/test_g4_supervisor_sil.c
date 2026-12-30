@@ -60,6 +60,7 @@ static uint8_t check_vector(uint32_t idx, const g4_sil_vec_t *vec)
     g4_supervisor_U.h7_cmd_v_mms      = vec->h7_cmd_v_mms;
     g4_supervisor_U.h7_cmd_w_mrads    = vec->h7_cmd_w_mrads;
     g4_supervisor_U.h7_mode           = vec->h7_mode;
+    g4_supervisor_U.g0_alive          = vec->g0_alive;
 
     g4_supervisor_step();
 

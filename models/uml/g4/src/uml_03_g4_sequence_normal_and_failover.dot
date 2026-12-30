@@ -25,7 +25,7 @@ digraph G4_Sequence_Failover {
         fillcolor="#f0f9ff";
 
         a_snr [label="task_sonar (40 ms)\nSlot F-L-F-R + TIM1 IC\n-> dist F/L/R, sudden, health", fillcolor="white", color="#0284c7"];
-        a_env [label="task_joy_temp (10 ms)\nADC1 DMA + g4_env_monitor\n-> temp_deci_c, batt_pct", fillcolor="white", color="#0284c7"];
+        a_env [label="task_temp (10 ms)\nADC1 DMA + g4_env_monitor\n-> temp_deci_c, batt_pct", fillcolor="white", color="#0284c7"];
         a_rx  [label="RX CAN (FDCAN1) + RX Backup (USART3)\ng4_uart_link_select_source(can_ok, uart_ok)\n-> H7 (0x20, 0x30..33) + ESP32 (0x3A, 0x40)", fillcolor="#e0f2fe", color="#0284c7"];
     }
 
@@ -64,7 +64,7 @@ digraph G4_Sequence_Failover {
         fillcolor="#fffbeb";
 
         deg_iso [label="h7_isolated = 1 (permanente fino a power-off)\nEventGroup -> task_degraded (DEGRADED_L1)\nMax 120 mm/s, no retro, emergenza <= 1000 mm", fillcolor="white", color="#d97706"];
-        deg_esp [label="ESP32-S3 Failover (150 ms)\nCommuta sorgente da 0x20 (H7) a 0x21 (G4)\nCatena 3 end-to-end: 140.52 ms <= 250 ms", fillcolor="#fef3c7", color="#d97706"];
+        deg_esp [label="ESP32-S3 Failover (150 ms)\nCommuta sorgente da 0x20 (H7) a 0x21 (G4)\nCatena 3 end-to-end: 141.49 ms <= 250 ms", fillcolor="#fef3c7", color="#d97706"];
     }
 
     // Ramo C: Disaccordo 3 cicli o Guasto Grave -> FAULT_STOP
@@ -75,7 +75,7 @@ digraph G4_Sequence_Failover {
         fillcolor="#fef2f2";
 
         st_trip [label="dis_cnt == 3 -> Unit Delay -> FAULT_STOP\n(o task_stop prio 40 su EXTI / 3x Miss)\nh7_isolated = 1, estop_req = 1, v_cmd = 0", fillcolor="white", color="#dc2626"];
-        st_estop [label="TX immediata 0x11 ESTOP_G4 (CAN)\nESP32 -> 0x12 ESTOP_ESP32 -> UART -> G0 Safety\nCatena 6 E-Stop end-to-end: 2.06 ms", fillcolor="#fee2e2", color="#dc2626"];
+        st_estop [label="TX immediata 0x11 ESTOP_G4 (CAN)\nESP32 -> 0x12 ESTOP_ESP32 -> UART -> G0 Safety\nCatena 6 E-Stop end-to-end: 4.54 ms", fillcolor="#fee2e2", color="#dc2626"];
     }
 
     // Collegamenti principali

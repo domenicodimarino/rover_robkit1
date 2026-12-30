@@ -6,7 +6,7 @@
  * Implementa le soglie di Spec. Sez. 4.1 e 4.6 in aritmetica intera pura:
  *   - Temperatura >= 45.0 C per 3 s -> ROVER_TEMP_WARN (isteresi 3.0 C)
  *   - Temperatura >= 55.0 C per 5 s -> ROVER_TEMP_CRIT (latched -> STOP)
- *   - Batteria <= 25% per 2 s       -> G4_BATT_WARN (isteresi 300 mV)
+ *   - Batteria <= 25% per 2 s       -> G4_BATT_WARN (rientro >= 30%, 4600 mV su 4x AA)
  *   - Batteria <= 10% per 2 s       -> G4_BATT_CRIT (latched -> STOP)
  *   - Joystick fuori [100..3995] per 100 ms -> joy_fault (STOP)
  *

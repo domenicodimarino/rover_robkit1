@@ -294,7 +294,7 @@ static void test_dual_timeout_stop(void)
                "test_dual_timeout", "salto diretto >= 200 ms in NORMAL -> STOP");
 }
 
-/* 6. Comandi espliciti ISOLATE_H7 (0x18) e ISOLATE_G4 (0x19) */
+/* 6. Comandi espliciti ISOLATE_H7 (0x18) e ISOLATE_G4 (0x19) - Spec. 4.5 */
 static void test_isolate_commands_and_mutual_stop(void)
 {
     bridge_arbiter_t arb;
@@ -307,20 +307,33 @@ static void test_isolate_commands_and_mutual_stop(void)
     rover_can_frame_t fh7;
     rover_can_frame_t fg4;
 
-    /* 0x19 da G4 isola H7 -> DEGRADED su G4 */
+    /* Spec. 4.5: con H7 viva, 0x19 ISOLATE_G4(H7) NON puo isolare H7 */
     bridge_arbiter_init(&arb);
     (void)bridge_arbiter_start(&arb, 1000U);
     fiso_g4 = make_isolate_frame(false, (uint8_t)ROVER_BOARD_H7, &seq_g4);
     bridge_arbiter_on_can_rx(&arb, &fiso_g4, 1020U, &act);
     (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((!act.entered_degraded) &&
+               (!act.trigger_estop) &&
+               (snap.mode == BRIDGE_ARB_MODE_NORMAL) &&
+               (snap.active_master == ROVER_MASTER_H7) &&
+               (snap.isolated_mask == 0U) &&
+               (snap.g4_last_hb_ms == 1020U) &&
+               (snap.stats.rx_ignored_non_master == 1U),
+               "test_isolate_cmds", "0x19 ISOLATE_G4(H7) ignorato finche H7 e viva (Spec. 4.5)");
+
+    /* Auto-isolamento 0x19 ISOLATE_G4(G4) ammesso -> DEGRADED su H7 */
+    fiso_g4 = make_isolate_frame(false, (uint8_t)ROVER_BOARD_G4, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fiso_g4, 1030U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
     check_cond(act.entered_degraded &&
                (snap.mode == BRIDGE_ARB_MODE_DEGRADED) &&
-               (snap.active_master == ROVER_MASTER_G4) &&
-               (snap.isolated_mask == ROVER_ISOLATED_H7_BIT) &&
-               ((snap.fault_flags & BRIDGE_ARB_FAULT_H7_ISOLATED_CMD) != 0U),
-               "test_isolate_cmds", "0x19 ISOLATE_G4(H7) passa a DEGRADED su G4");
+               (snap.active_master == ROVER_MASTER_H7) &&
+               (snap.isolated_mask == ROVER_ISOLATED_G4_BIT) &&
+               ((snap.fault_flags & BRIDGE_ARB_FAULT_G4_ISOLATED_CMD) != 0U),
+               "test_isolate_cmds", "0x19 ISOLATE_G4(G4) auto-isolamento ammesso -> DEGRADED/H7");
 
-    /* 0x18 da H7 isola G4 -> DEGRADED su H7, poi 0x19 -> STOP */
+    /* 0x18 da H7 isola G4 -> DEGRADED su H7, poi auto-isolamento H7 -> STOP */
     bridge_arbiter_init(&arb);
     (void)bridge_arbiter_start(&arb, 1000U);
     seq_h7 = 0U;
@@ -342,7 +355,7 @@ static void test_isolate_commands_and_mutual_stop(void)
     bridge_arbiter_on_can_rx(&arb, &fg4, 1045U, &act);
     check_cond(!act.forward_to_uart, "test_isolate_cmds", "0x21 G4 isolata ignorato");
 
-    /* Se ora G4 viene vista ancora non isolata no, proviamo H7 che isola se stessa */
+    /* H7 isola se stessa con G4 gia isolata -> STOP BOTH_ISOLATED */
     fiso_h7 = make_isolate_frame(true, (uint8_t)ROVER_BOARD_H7, &seq_h7);
     bridge_arbiter_on_can_rx(&arb, &fiso_h7, 1060U, &act);
     (void)bridge_arbiter_get_snapshot(&arb, &snap);
@@ -387,7 +400,7 @@ static void test_g4_timeout_with_h7_alive(void)
                "test_g4_timeout", "perdita successiva H7 a 200 ms -> STOP");
 }
 
-/* 8. ESTOP CAN (0x10 / 0x11) e scarto comandi in STOP */
+/* 8. ESTOP CAN (0x10 / 0x11) secondo Spec. 4.5/4.7 e scarto comandi in STOP */
 static void test_can_estop_and_drop_in_stop(void)
 {
     bridge_arbiter_t arb;
@@ -402,10 +415,22 @@ static void test_can_estop_and_drop_in_stop(void)
     bridge_arbiter_init(&arb);
     (void)bridge_arbiter_start(&arb, 1000U);
 
+    /* Spec. 4.5/4.7: con H7 viva (master), 0x11 ESTOP_G4 viene ignorato */
     festop = make_estop_frame(false, 4U, &seq_g4);
     bridge_arbiter_on_can_rx(&arb, &festop, 1020U, &act);
-    check_cond(act.trigger_estop && (act.estop_reason == BRIDGE_ARB_STOP_CAN_ESTOP_G4),
-               "test_can_estop", "0x11 ESTOP_G4 porta immediatamente in STOP");
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond((!act.trigger_estop) &&
+               (snap.mode == BRIDGE_ARB_MODE_NORMAL) &&
+               (snap.active_master == ROVER_MASTER_H7) &&
+               (snap.g4_last_hb_ms == 1020U) &&
+               (snap.stats.rx_ignored_non_master == 1U),
+               "test_can_estop", "0x11 ESTOP_G4 ignorato in NORMAL finche H7 e viva");
+
+    /* 0x10 ESTOP_H7 da master H7 porta immediatamente in STOP */
+    festop = make_estop_frame(true, 1U, &seq_h7);
+    bridge_arbiter_on_can_rx(&arb, &festop, 1030U, &act);
+    check_cond(act.trigger_estop && (act.estop_reason == BRIDGE_ARB_STOP_CAN_ESTOP_H7),
+               "test_can_estop", "0x10 ESTOP_H7 porta immediatamente in STOP");
 
     fh7 = make_cmd_frame(true, (int16_t)200, (int16_t)0, &seq_h7);
     fg4 = make_cmd_frame(false, (int16_t)100, (int16_t)0, &seq_g4);
@@ -419,6 +444,21 @@ static void test_can_estop_and_drop_in_stop(void)
                (snap.active_master == ROVER_MASTER_NONE) &&
                (snap.stats.rx_dropped_stop == 2U),
                "test_can_estop", "rx_dropped_stop == 2");
+
+    /* Dopo failover su G4 (H7 isolata), 0x11 ESTOP_G4 e invece accettato */
+    bridge_arbiter_init(&arb);
+    (void)bridge_arbiter_start(&arb, 2000U);
+    seq_g4 = 0U;
+    fg4 = make_cmd_frame(false, (int16_t)100, (int16_t)0, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &fg4, 2100U, &act);
+    bridge_arbiter_tick(&arb, 2150U, true, &act);
+    festop = make_estop_frame(false, 4U, &seq_g4);
+    bridge_arbiter_on_can_rx(&arb, &festop, 2160U, &act);
+    (void)bridge_arbiter_get_snapshot(&arb, &snap);
+    check_cond(act.trigger_estop &&
+               (act.estop_reason == BRIDGE_ARB_STOP_CAN_ESTOP_G4) &&
+               (snap.mode == BRIDGE_ARB_MODE_STOP),
+               "test_can_estop", "0x11 ESTOP_G4 accettato quando G4 e master attivo");
 }
 
 /* 9. Recovery: permessi, negazioni e persistenza isolated_mask */

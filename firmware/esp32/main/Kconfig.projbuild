@@ -49,6 +49,15 @@ menu "Mini Rover ESP32 Bridge"
             Abilita su Core 0 il bench di verifica hardware degli hook T36
             (corruzione CRC/seq, failover H7->G4, drop UART TX e dual timeout).
 
+    config BRIDGE_FAULT_INJ_G0_LIVE_TEST
+        bool "Esegui bench hardware fault injection live ESP32 <-> STM32G0 (TWAI loopback + UART1 reale)"
+        depends on BRIDGE_FAULT_INJECTION && !BRIDGE_CAN_LOOPBACK_TEST && !BRIDGE_UART_LOOPBACK_TEST && !BRIDGE_RTSA_SCENARIOS_TEST && !BRIDGE_ARBITER_BENCH_TEST && !BRIDGE_FAULT_INJ_BENCH_TEST
+        default n
+        help
+            Abilita su Core 0 il bench di verifica hardware bidirezionale verso STM32G0
+            reale su UART1 (corruzioni UART TX CRC/seq, blackout UART TX > 250 ms,
+            perdita UART RX da G0, failover H7->G4, dual timeout ed ESTOP 0x12).
+
     config BRIDGE_LED_WS2812
         bool "Usa LED RGB indirizzabile WS2812 integrato (anziche GPIO R/G/B discreti)"
         default y if IDF_TARGET_ESP32S3

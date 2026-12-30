@@ -120,6 +120,14 @@ static void prova_comandi(void)
     verifica(cmd.v_mms == 120, "comando non toccato dagli scarti");
     verifica((rx.stat.err_valore == 3U) && (rx.stat.err_seq == 1U) && (rx.stat.comandi == 6U),
              "contatori dei comandi");
+
+    /* CRC del messaggio errato, CRC della cornice giusto */
+    cornice_cmd((uint16_t)ROVER_CMD_G4_FRAME_ID, 60, 0, 0U, 94U, buf);
+    buf[5] ^= 0x01U;
+    buf[13] = rover_crc8(buf, 13U);
+    verifica(manda(&rx, buf, &cmd) == G0_LINK_RX_SCARTATO, "comando con CRC del messaggio errato");
+    verifica((cmd.v_mms == 120) && (rx.stat.err_crc == 1U) && (rx.stat.comandi == 6U),
+             "comando di prima e contatore del CRC");
 }
 
 static void prova_sequenze(void)
@@ -190,9 +198,13 @@ static void prova_estop(void)
 
     /* CRC del messaggio errato, CRC della cornice giusto */
     buf[5] ^= 0x01U;
-    buf[13] = rover_crc8(&buf[2], 11U);
+    buf[13] = rover_crc8(buf, 13U);
     verifica(manda(&rx, buf, &cmd) == G0_LINK_RX_SCARTATO, "stop con CRC del messaggio errato");
     verifica((rx.stat.estop == 7U) && (rx.stat.err_crc == 1U), "contatori dello stop");
+
+    buf[13] ^= 0x01U;
+    verifica(manda(&rx, buf, &cmd) == G0_LINK_RX_SCARTATO, "stop con CRC della cornice errato");
+    verifica((rx.stat.estop == 7U) && (rx.stat.err_crc == 2U), "contatore del CRC della cornice");
 }
 
 static void prova_disturbi(void)
